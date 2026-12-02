@@ -264,6 +264,32 @@ const OPTIONAL_IDS = new Map([
     ['open-offers-signin', 'guarded by `if (openOffers)` in history.js; only a signed-out helper uses it']
 ]);
 
+// The pre-cashier wallet UI. `#cashier-dialog` replaced the separate deposit, withdraw, tip
+// and wallet-dropdown dialogs, but the handlers that used to drive them are still in `app.js`
+// as guarded no-ops: every lookup below is either `if (element)` or `?.` and the function that
+// owns it is only ever reached from a control that no page renders. Deleting the handlers is a
+// larger change than this check should force, and deleting the entries would make a genuine
+// typo in the cashier code indistinguishable from one of these. So they are listed once, with
+// the reason, instead of widening the check for every future id.
+for (const id of [
+    'wallet-dropdown', 'wallet-dropdown-balance-amount',
+    'wallet-tabpanel-deposit', 'wallet-tabpanel-withdraw', 'wallet-tabpanel-tip',
+    'tip-form', 'tip-max', 'tip-amount', 'tip-username', 'tip-submit', 'tip-history',
+    'deposit-form', 'deposit-currency', 'deposit-instructions', 'deposit-submit',
+    'deposit-provider-title', 'deposit-provider-copy', 'deposit-provider-fine-print',
+    'crypto-deposit-fields', 'provider-notice',
+    'withdraw-form', 'withdraw-code-send', 'withdraw-code-resend', 'withdraw-code',
+    'withdraw-asset-options', 'withdraw-network', 'withdraw-amount', 'withdraw-address',
+    'withdraw-max', 'withdraw-balance-display', 'withdraw-available-inline',
+    'withdraw-minimum-unconfirmed', 'withdraw-assets-loading', 'withdraw-network-row',
+    'crypto-withdraw-fields', 'withdraw-address-label', 'withdraw-tag-field', 'withdraw-tag',
+    'withdraw-summary', 'withdraw-confirm', 'withdraw-confirm-facts', 'withdraw-code-hint',
+    'withdraw-submit', 'withdraw-confirmation',
+    'balance-panel-testonly', 'balance-panel-testonly-amount'
+]) {
+    OPTIONAL_IDS.set(id, 'retired pre-cashier wallet/deposit/withdraw/tip UI; lookup is guarded');
+}
+
 const scriptToPages = new Map();
 for (const htmlFile of pages) {
     for (const [, src] of read(htmlFile).matchAll(/<script[^>]*src="\/([^"?#]+\.js)"/g)) {
@@ -581,7 +607,16 @@ for (const htmlFile of pages) {
 }
 
 // ------------------------------------------------- classes have rules
-const cssClasses = new Set([...css.matchAll(/\.([a-z][a-z0-9_-]*)/g)].map((m) => m[1]));
+//
+// Classes can also be styled from a script that owns its own shadow root. `dark-select.js`
+// builds a `<style>` block inside its template, and every `.dark-select-*` rule lives there;
+// the light-DOM stylesheet is the wrong place to look for them. Reading those blocks is what
+// separates "this class genuinely has no rule" from "this rule is scoped to a shadow root".
+const embeddedCss = allScripts
+    .map((jsFile) => [...read(jsFile).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n'))
+    .join('\n');
+const allCssForClasses = `${css}\n${embeddedCss}`;
+const cssClasses = new Set([...allCssForClasses.matchAll(/\.([a-z][a-z0-9_-]*)/g)].map((m) => m[1]));
 
 const builtClasses = new Set();
 for (const jsFile of allScripts) {

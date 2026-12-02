@@ -373,6 +373,94 @@ router.patch('/withdrawal-code-preference', async (req, res) => {
     }
 });
 
+/**
+ * Gets all wallet settings for the current user.
+ *
+ * Returns show_fiat_values, hide_empty_balances, sounds_enabled, and withdrawal_code_required
+ * as a single object so the frontend can paint every switch from one request.
+ */
+router.get('/wallet-settings', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required
+             FROM users WHERE id = $1`,
+            [req.user.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+        const row = result.rows[0];
+        return res.json({
+            showFiatValues: row.show_fiat_values !== false,
+            hideEmptyBalances: row.hide_empty_balances === true,
+            sounds: row.sounds_enabled === true,
+            requireWithdrawalCode: row.withdrawal_code_required !== false
+        });
+    } catch (error) {
+        console.error('Wallet Settings Error:', error);
+        return sendDatabaseFailure(res, 'Wallet Settings Error', error);
+    }
+});
+
+/**
+ * Sets one or more wallet settings for the current user.
+ *
+ * Accepts any subset of showFiatValues, hideEmptyBalances, sounds, requireWithdrawalCode.
+ * Returns the full updated settings object so the client can paint from the response.
+ */
+router.patch('/wallet-settings', async (req, res) => {
+    try {
+        const updates = [];
+        const values = [];
+        let param = 1;
+
+        const body = req.body || {};
+        if (typeof body.showFiatValues === 'boolean') {
+            updates.push(`show_fiat_values = $${param++}`);
+            values.push(body.showFiatValues);
+        }
+        if (typeof body.hideEmptyBalances === 'boolean') {
+            updates.push(`hide_empty_balances = $${param++}`);
+            values.push(body.hideEmptyBalances);
+        }
+        if (typeof body.sounds === 'boolean') {
+            updates.push(`sounds_enabled = $${param++}`);
+            values.push(body.sounds);
+        }
+        if (typeof body.requireWithdrawalCode === 'boolean') {
+            updates.push(`withdrawal_code_required = $${param++}`);
+            values.push(body.requireWithdrawalCode);
+        }
+
+        if (updates.length === 0) {
+            return res.status(400).json({ error: 'No valid settings to update.' });
+        }
+
+        values.push(req.user.id);
+        const result = await pool.query(
+            `UPDATE users SET ${updates.join(', ')} WHERE id = $${param}
+             RETURNING show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required`,
+            values
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+
+        const row = result.rows[0];
+        return res.json({
+            showFiatValues: row.show_fiat_values !== false,
+            hideEmptyBalances: row.hide_empty_balances === true,
+            sounds: row.sounds_enabled === true,
+            requireWithdrawalCode: row.withdrawal_code_required !== false
+        });
+    } catch (error) {
+        console.error('Wallet Settings Save Error:', error);
+        return sendDatabaseFailure(res, 'Wallet Settings Save Error', error);
+    }
+});
+
+
 // ---------------------------------------------------------------------------
 // Profile
 // ---------------------------------------------------------------------------
@@ -1276,6 +1364,7 @@ registerMethod(/^\/api\/user\/deposits\/addresses\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/email-preferences\/?$/, ['GET', 'PATCH']);
+registerMethod(/^\/api\/user\/wallet-settings\/?$/, ['GET', 'PATCH']);
 
 // ---------------------------------------------------------------------------
 // Referrals

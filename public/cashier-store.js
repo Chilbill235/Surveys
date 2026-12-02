@@ -113,8 +113,12 @@ class CashierStore {
 
     // Private fetch methods
     async _fetchDepositOptions() {
-        const { requestJson, authHeaders } = await import('./app.js');
-        const response = await requestJson('/api/user/payment-options', { headers: authHeaders() });
+        // app.js is a classic script, not a module: `requestJson` and `authHeaders` are globals
+        // there, not exports. Importing it as a module would run it a second time in a separate
+        // realm and still find nothing to destructure.
+        const requestJson = _cashierRequestJson();
+        const headers = _cashierAuthHeaders();
+        const response = await requestJson('/api/user/payment-options', { headers });
         
         return {
             cryptoCurrencies: response.cryptoCurrencies || [],
@@ -129,8 +133,9 @@ class CashierStore {
     }
 
     async _fetchWithdrawalOptions() {
-        const { requestJson, authHeaders } = await import('./app.js');
-        const response = await requestJson('/api/user/withdrawal-options', { headers: authHeaders() });
+        const requestJson = _cashierRequestJson();
+        const headers = _cashierAuthHeaders();
+        const response = await requestJson('/api/user/withdrawal-options', { headers });
         
         return {
             assets: response.assets || [],
@@ -141,6 +146,26 @@ class CashierStore {
             fees: response.fees || {},
         };
     }
+}
+
+/** `requestJson` from app.js when it is loaded; a minimal fetch wrapper otherwise. */
+function _cashierRequestJson() {
+    const globalScope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    if (typeof globalScope.requestJson === 'function') return globalScope.requestJson;
+    if (typeof requestJson === 'function') return requestJson;
+    return async (url, options = {}) => {
+        const response = await fetch(url, options);
+        if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+        return response.json();
+    };
+}
+
+/** `authHeaders` from app.js when it is loaded; no headers otherwise. */
+function _cashierAuthHeaders() {
+    const globalScope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    if (typeof globalScope.authHeaders === 'function') return globalScope.authHeaders();
+    if (typeof authHeaders === 'function') return authHeaders();
+    return {};
 }
 
 // Singleton instance

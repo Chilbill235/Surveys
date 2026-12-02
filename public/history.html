@@ -8,6 +8,7 @@
     <meta name="description" content="View your deposit, withdrawal, and reward history.">
     <title>History | RewardZone</title>
     <link rel="stylesheet" href="/style.css?v=20261201-17">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -23,8 +24,7 @@
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
-    <script src="/cashier-store.js" defer></script>
-    <script src="/cashier-modal.js" defer></script>
+<script src="/cashier-modal.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/history.js" defer></script>
@@ -327,12 +327,8 @@
         <div class="dialog-panel cashier-panel">
             <!-- Cashier Header -->
             <div class="cashier-header">
-                <div class="cashier-title-block">
-                    <div class="cashier-icon-wrapper">
-                        <svg class="cashier-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
-                        </svg>
-                    </div>
+                    <div class="cashier-title-block">
+                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5M12 13r1'/%3E%3C/svg%3E" alt="" aria-hidden="true">
                     <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
                     <div class="cashier-balance">
                         <span class="cashier-balance-label">Balance:</span>
@@ -349,10 +345,10 @@
 
             <!-- Cashier Tab Bar -->
             <div class="cashier-tabs" role="tablist" aria-label="Cashier sections">
-                <button type="button" class="cashier-tab is-active" role="tab" aria-selected="true" data-cashier-tab="deposit" aria-controls="cashier-panel-deposit">Deposit</button>
-                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="withdraw" aria-controls="cashier-panel-withdraw">Withdraw</button>
-                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="tip" aria-controls="cashier-panel-tip">Tip</button>
-                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="redeem" aria-controls="cashier-panel-redeem">Redeem</button>
+                <button type="button" class="cashier-tab is-active" id="cashier-tab-deposit" role="tab" aria-selected="true" data-cashier-tab="deposit" aria-controls="cashier-panel-deposit">Deposit</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-withdraw" role="tab" aria-selected="false" data-cashier-tab="withdraw" aria-controls="cashier-panel-withdraw">Withdraw</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-tip" role="tab" aria-selected="false" data-cashier-tab="tip" aria-controls="cashier-panel-tip">Tip</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-redeem" role="tab" aria-selected="false" data-cashier-tab="redeem" aria-controls="cashier-panel-redeem">Redeem</button>
             </div>
 
             <!-- Deposit Panel -->
@@ -361,14 +357,19 @@
                     <div class="cashier-section">
                         <div class="cashier-field-row">
                             <div class="cashier-field">
-                                <label class="cashier-field-label" for="cashier-deposit-currency">Coin / Payment Method</label>
+                                <label class="cashier-field-label" for="cashier-deposit-currency">Coin</label>
                                 <dark-select id="cashier-deposit-currency" placeholder="Select coin" required></dark-select>
                             </div>
                             <div class="cashier-field">
-                                <label class="cashier-field-label" for="cashier-deposit-network">Network / Chain</label>
+                                <label class="cashier-field-label" for="cashier-deposit-network">Network</label>
                                 <dark-select id="cashier-deposit-network" placeholder="Select coin first" required disabled></dark-select>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="cashier-section cashier-qr-block" id="cashier-deposit-qr" hidden>
+                        <div class="cashier-qr-image" id="cashier-deposit-qr-image"></div>
+                        <p class="cashier-qr-caption">Scan to deposit</p>
                     </div>
 
                     <div class="cashier-section cashier-address-section" id="cashier-deposit-address-section" hidden>
@@ -384,16 +385,11 @@
                                 </button>
                             </div>
                             <div class="cashier-address-value" id="cashier-deposit-address"></div>
-                            <div class="cashier-address-notes" id="cashier-deposit-network-note"></div>
-                        </div>
-                        <div class="cashier-qr-block" id="cashier-deposit-qr" hidden>
-                            <div class="cashier-qr-image" id="cashier-deposit-qr-image"></div>
-                            <p class="cashier-qr-caption">Scan to deposit</p>
+                            <div class="cashier-address-notes" id="cashier-deposit-notes"></div>
                         </div>
                     </div>
 
                     <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
-                    <button type="submit" class="cashier-submit-btn" id="cashier-deposit-submit" disabled>Generate deposit address</button>
                     <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
                 </form>
             </div>
@@ -401,47 +397,67 @@
             <!-- Withdraw Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
                 <form id="cashier-withdraw-form" novalidate>
-                    <div class="cashier-section">
-                        <div class="cashier-field-row">
-                            <div class="cashier-field">
-                                <label class="cashier-field-label" for="cashier-withdraw-currency">Coin</label>
-                                <dark-select id="cashier-withdraw-currency" placeholder="Select coin" required></dark-select>
+                    <!-- The editable half of the flow. Hiding this wrapper -- rather than the
+                         form -- is what lets the confirmation panel below stay visible: it used
+                         to be a child of the form, so hiding the form to show it hid the panel
+                         too, and the withdrawal could never be confirmed. -->
+                    <div class="cashier-withdraw-entry" id="cashier-withdraw-entry">
+                        <div class="cashier-section">
+                            <div class="cashier-field-row">
+                                <div class="cashier-field">
+                                    <label class="cashier-field-label" for="cashier-withdraw-currency">Coin</label>
+                                    <dark-select id="cashier-withdraw-currency" placeholder="Select coin" required></dark-select>
+                                </div>
+                                <div class="cashier-field">
+                                    <label class="cashier-field-label" for="cashier-withdraw-network">Network</label>
+                                    <dark-select id="cashier-withdraw-network" placeholder="Select coin first" required disabled></dark-select>
+                                </div>
                             </div>
-                            <div class="cashier-field">
-                                <label class="cashier-field-label" for="cashier-withdraw-network">Network</label>
-                                <dark-select id="cashier-withdraw-network" placeholder="Select coin first" required disabled></dark-select>
+                        </div>
+
+                        <div class="cashier-section">
+                            <label class="cashier-field-label" for="cashier-withdraw-address">Withdraw address</label>
+                            <div class="cashier-withdraw-address-row">
+                                <input class="cashier-field-input cashier-withdraw-address-input" id="cashier-withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Your wallet address" required>
+                                <button type="button" class="cashier-copy-btn cashier-withdraw-address-btn" id="cashier-withdraw-paste" aria-label="Paste address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 2H6a2 2 0 0 0-2 2v16H4a2 2 0 0 0-2-2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2z"/><path d="M19 2H16a2 2 0 0 0-2 2v2h-2V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/></svg>
+                                </button>
+                                <button type="button" class="cashier-copy-btn cashier-withdraw-address-btn" id="cashier-withdraw-copy" aria-label="Copy address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    <span class="cashier-copy-text">Copy</span>
+                                </button>
+                            </div>
+                            <p class="cashier-field-hint" id="cashier-withdraw-address-hint"></p>
+                            <div class="cashier-tag-field" id="cashier-withdraw-tag-field" hidden>
+                                <label class="cashier-field-label" for="cashier-withdraw-tag">Destination tag / Memo</label>
+                                <input class="cashier-field-input" id="cashier-withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
+                                <p class="cashier-field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="cashier-section">
-                        <label class="cashier-field-label" for="cashier-withdraw-address">Withdraw address</label>
-                        <input class="cashier-field-input" id="cashier-withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Your wallet address" required>
-                        <p class="cashier-field-hint" id="cashier-withdraw-address-hint"></p>
-                        <div class="cashier-tag-field" id="cashier-withdraw-tag-field" hidden>
-                            <label class="cashier-field-label" for="cashier-withdraw-tag">Destination tag / Memo</label>
-                            <input class="cashier-field-input" id="cashier-withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
-                            <p class="cashier-field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
+                        <div class="cashier-section cashier-amount-section">
+                            <div class="cashier-amount-header">
+                                <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
+                                <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                            </div>
+                            <div class="cashier-amount-input-wrapper">
+                                <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
+                                <input class="cashier-field-input cashier-amount-input" id="cashier-withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                                <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
+                            </div>
+                            <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
+                                <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" src="" alt="" aria-hidden="true">
+                                <span class="cashier-conversion-label">≈</span>
+                                <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
+                            </div>
+                            <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
+                            <p class="cashier-fee-hint" id="cashier-withdraw-fee-hint">Network fee: $0.01</p>
+                            <p class="cashier-callout is-warning is-compact" id="cashier-withdraw-minimum-unconfirmed" hidden></p>
                         </div>
-                    </div>
 
-                    <div class="cashier-section cashier-amount-section">
-                        <div class="cashier-amount-header">
-                            <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
-                            <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                        <div class="cashier-submit-section">
+                            <button type="submit" class="cashier-submit-btn" id="cashier-withdraw-submit">Withdraw <span id="cashier-withdraw-coin">COIN</span></button>
                         </div>
-                        <div class="cashier-amount-input-wrapper">
-                            <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
-                            <input class="cashier-field-input cashier-amount-input" id="cashier-withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
-                            <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
-                        </div>
-                        <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
-                            <span class="cashier-conversion-label">≈</span>
-                            <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
-                        </div>
-                        <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
-                        <p class="cashier-fee-hint" id="cashier-withdraw-fee-hint">Network fee: $0.01</p>
-                        <p class="cashier-callout is-warning is-compact" id="cashier-withdraw-minimum-unconfirmed" hidden></p>
                     </div>
 
                     <div class="cashier-confirm-section" id="cashier-withdraw-confirm" hidden>
@@ -455,14 +471,15 @@
                         <div class="cashier-confirm-actions">
                             <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-send">Email me a code</button>
                             <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-resend" hidden>Send another</button>
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-cancel">Back</button>
                         </div>
                         <p class="cashier-field-hint" id="cashier-withdraw-code-hint" hidden></p>
+                        <button type="button" class="cashier-submit-btn cashier-submit-btn-coral" id="cashier-withdraw-confirm-btn">Confirm withdrawal</button>
                     </div>
 
                     <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
 
                     <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
-                    <button type="submit" class="cashier-submit-btn cashier-submit-btn-coral" id="cashier-withdraw-submit">Withdraw</button>
                 </form>
             </div>
 
@@ -496,7 +513,12 @@
                     </div>
 
                     <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
-                    <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">Send tip</button>
+                    <div class="cashier-submit-section">
+                        <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">
+                            <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12l-4 6M22 12l-4-6M22 12H4"/></svg>
+                            Send tip
+                        </button>
+                    </div>
                 </form>
 
                 <div class="cashier-tip-history" id="cashier-tip-history" hidden>
@@ -505,15 +527,26 @@
                 </div>
             </div>
 
-            <!-- Redeem Panel (placeholder) -->
+            <!-- Redeem Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-redeem" role="tabpanel" aria-labelledby="cashier-tab-redeem" hidden>
-                <div class="cashier-placeholder">
-                    <div class="cashier-placeholder-icon">🎁</div>
-                    <h3 class="cashier-placeholder-title">Redeem</h3>
-                    <p class="cashier-placeholder-text">Redeem codes and gift cards coming soon.</p>
-                </div>
+                <form id="cashier-redeem-form" novalidate>
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-redeem-code">Code</label>
+                        <input class="cashier-field-input" id="cashier-redeem-code" type="text" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Enter your code" required>
+                        <p class="cashier-field-hint" id="cashier-redeem-code-hint">Enter the gift or reward code exactly as shown.</p>
+                    </div>
+
+                    <p id="cashier-redeem-message" class="cashier-message" role="status" hidden></p>
+                    <div class="cashier-submit-section">
+                        <button type="submit" class="cashier-submit-btn" id="cashier-redeem-submit">
+                            <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-8-4-8 4z"/><path d="M13 6v8M7 10l6 6M19 10l-6 6"/></svg>
+                            Redeem
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
+    </dialog>
 
     <!-- Wallet Settings Dialog -->
     <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">

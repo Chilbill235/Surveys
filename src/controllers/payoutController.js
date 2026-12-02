@@ -737,39 +737,43 @@ async function requestWithdrawal(req, res) {
     }
     const { paymentMethod, paymentAddress, assetCode, network, destinationTag, amount, destination } = validated.data;
 
-    // The confirmation code is checked before the idempotency key is resolved, so a request
-    // that is going to be refused anyway does not burn the key a corrected retry needs.
-    //
-    // Note the trade-off: on a double-click, the second request carries a code the first call
-    // has already consumed, so it fails with "invalid code" rather than being recognised as a
-    // duplicate. The frontend should disable the submit button after the first click. Doing
-    // this the other way -- resolving the idempotency key first and short-circuiting on a
-    // duplicate -- would mean a code typed wrong and corrected still collides with the
-    // abandoned attempt's key, which is worse.
-    //
-    // Checked before the balance is read and debited, which is the whole reason for the check:
-    // a session token alone must not be enough to move money out of an account.
+    // Only require a confirmation code when the user has withdrawal codes enabled. Users who
+    // disabled them (settings → Require withdrawal code) can withdraw without the email code.
+    // When codes are required but none was submitted yet, tell the client to show the code panel
+    // instead of rejecting outright — that way the flow is: submit form → get code → resubmit.
+    const codeRequired = await withdrawalCode.isWithdrawalCodeRequiredForUser(userId);
     const submittedCode = String(req.body.code || '').trim();
-    if (!withdrawalCode.CODE_PATTERN.test(submittedCode)) {
+
+    if (codeRequired && !submittedCode) {
+        // No code yet: ask the client to collect one before the withdrawal can proceed.
+        return res.status(200).json({
+            requiresConfirmation: true,
+            message: 'A confirmation code has been sent to your email. Enter it below.'
+        });
+    }
+
+    if (codeRequired && !withdrawalCode.CODE_PATTERN.test(submittedCode)) {
         return res.status(400).json({ error: withdrawalCode.failureMessage('missing') });
     }
 
-    try {
-        const verdict = await withdrawalCode.consumeWithdrawalCode({
-            userId,
-            code: submittedCode,
-            amount,
-            destination
-        });
-        if (!verdict.ok) {
-            return res.status(400).json({ error: withdrawalCode.failureMessage(verdict.reason) });
+    // Skip the code verification entirely when codes are not required for this user.
+    if (!codeRequired) {
+        // No code to consume — proceed directly to idempotency and balance check.
+    } else {
+        try {
+            const verdict = await withdrawalCode.consumeWithdrawalCode({
+                userId,
+                code: submittedCode,
+                amount,
+                destination
+            });
+            if (!verdict.ok) {
+                return res.status(400).json({ error: withdrawalCode.failureMessage(verdict.reason) });
+            }
+        } catch (error) {
+            console.error('Withdrawal code check failed:', error.message);
+            return res.status(503).json({ error: 'Could not confirm this withdrawal right now. Try again.' });
         }
-    } catch (error) {
-        console.error('Withdrawal code check failed:', error.message);
-        // Fails closed. An error here is indistinguishable, to an attacker, from "no code was
-        // supplied", so letting the request through on a database fault would turn a transient
-        // database problem into an unprotected payout path.
-        return res.status(503).json({ error: 'Could not confirm this withdrawal right now. Try again.' });
     }
 
     // Computed after validation so a malformed request does not consume an

@@ -195,33 +195,34 @@ class DarkSelect extends HTMLElement {
                     align-items: center;
                     justify-content: space-between;
                     width: 100%;
-                    min-height: 48px;
-                    padding: 0 14px 0 16px;
+                    min-height: 52px;
+                    padding: 0 14px 0 12px;
                     border: 1px solid var(--line-strong, #374151);
                     border-radius: 12px;
-                    background: var(--surface, #0e1419);
+                    background: var(--surface-2, #0a1016);
                     color: var(--heading, #fff);
                     font-size: 14px;
                     font-family: inherit;
                     font-weight: 500;
                     cursor: pointer;
                     transition: all 0.15s ease;
-                    gap: 12px;
+                    gap: 10px;
                     box-sizing: border-box;
                 }
 
                 .dark-select-trigger:hover:not(:disabled) {
                     border-color: color-mix(in srgb, var(--success, #22c55e) 50%, var(--line, #374151));
+                    background: var(--surface-3, #162026);
                 }
 
                 .dark-select-trigger:focus {
                     outline: none;
                     border-color: var(--success, #22c55e);
-                    box-shadow: 0 0 0 4px color-mix(in srgb, var(--success, #22c55e) 30%, transparent);
+                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 25%, transparent);
                 }
 
                 .dark-select-trigger:disabled {
-                    background: var(--surface, #0e1419);
+                    background: var(--surface-2, #0a1016);
                     color: var(--muted, #9ca3af);
                     cursor: not-allowed;
                     border-color: var(--line, #374151);
@@ -230,7 +231,7 @@ class DarkSelect extends HTMLElement {
 
                 .dark-select-trigger.open {
                     border-color: var(--success, #22c55e);
-                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 30%, transparent);
+                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 25%, transparent);
                 }
 
                 .dark-select-trigger-content {
@@ -242,9 +243,19 @@ class DarkSelect extends HTMLElement {
                     overflow: hidden;
                 }
 
+                .dark-select-trigger-icon {
+                    width: 28px;
+                    height: 28px;
+                    flex-shrink: 0;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    border-radius: 50%;
+                }
+
                 .dark-select-icon {
-                    width: 24px;
-                    height: 24px;
+                    width: 28px;
+                    height: 28px;
                     border-radius: 50%;
                     display: flex;
                     align-items: center;
@@ -254,25 +265,26 @@ class DarkSelect extends HTMLElement {
                 }
 
                 .dark-select-icon-fallback {
-                    width: 24px;
-                    height: 24px;
+                    width: 28px;
+                    height: 28px;
                     border-radius: 50%;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     flex-shrink: 0;
-                    font-size: 11px;
-                    font-weight: 700;
+                    font-size: 12px;
+                    font-weight: 800;
                     color: #fff;
                 }
 
                 .dark-select-label {
-                    font-weight: 600;
+                    font-weight: 700;
                     font-size: 14px;
                     color: var(--heading, #fff);
                     white-space: nowrap;
                     overflow: hidden;
                     text-overflow: ellipsis;
+                    letter-spacing: 0.01em;
                 }
 
                 .dark-select-placeholder {
@@ -315,7 +327,7 @@ class DarkSelect extends HTMLElement {
                     box-shadow: 0 10px 25px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,0,0,0.3);
                     overflow: hidden;
                     display: none;
-                    max-height: 280px;
+                    max-height: 300px;
                     overflow-y: auto;
                 }
 
@@ -338,9 +350,9 @@ class DarkSelect extends HTMLElement {
                 .dark-select-option {
                     display: flex;
                     align-items: center;
-                    gap: 10px;
-                    padding: 10px 12px;
-                    border-radius: 8px;
+                    gap: 14px;
+                    padding: 12px 14px;
+                    border-radius: 10px;
                     cursor: pointer;
                     transition: background 0.1s ease;
                     font-size: 14px;
@@ -354,12 +366,13 @@ class DarkSelect extends HTMLElement {
                 }
 
                 .dark-select-option.selected {
-                    background: color-mix(in srgb, var(--success, #22c55e) 20%, transparent);
+                    background: color-mix(in srgb, var(--success, #22c55e) 18%, transparent);
+                    border: 1px solid color-mix(in srgb, var(--success, #22c55e) 35%, transparent);
                 }
 
                 .dark-select-option-icon {
-                    width: 24px;
-                    height: 24px;
+                    width: 20px;
+                    height: 20px;
                     border-radius: 50%;
                     display: flex;
                     align-items: center;
@@ -369,14 +382,14 @@ class DarkSelect extends HTMLElement {
                 }
 
                 .dark-select-option-icon-fallback {
-                    width: 24px;
-                    height: 24px;
+                    width: 20px;
+                    height: 20px;
                     border-radius: 50%;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     flex-shrink: 0;
-                    font-size: 11px;
+                    font-size: 10px;
                     font-weight: 700;
                     color: #fff;
                 }
@@ -535,14 +548,14 @@ class DarkSelect extends HTMLElement {
         const div = document.createElement('div');
         div.className = 'dark-select-icon-fallback dark-select-trigger-icon';
         div.style.cssText = `
-            width: 24px;
-            height: 24px;
+            width: 20px;
+            height: 20px;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 700;
             color: #fff;
             background: ${color};
@@ -593,15 +606,15 @@ class DarkSelect extends HTMLElement {
             
             let iconHtml = '';
             if (option.icon) {
-                iconHtml = `<img src="${option.icon}" alt="" class="dark-select-option-icon" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><div class="dark-select-option-icon-fallback" style="display:none; width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:11px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
+                iconHtml = `<img src="${option.icon}" alt="" class="dark-select-option-icon" onerror="this.style.display='none'; this.nextElementSibling?.style.setProperty('display', 'flex', 'important');"><div class="dark-select-option-icon-fallback" style="display:none; width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
             } else if (option.iconFallback) {
                 const color = option.color || this.getDeterministicColor(option.value);
                 const text = option.monogram || option.value.slice(0,3).toUpperCase();
-                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:11px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
+                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
             } else {
                 const color = this.getDeterministicColor(option.value);
                 const text = option.value.slice(0,3).toUpperCase();
-                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:11px;font-weight:700;color:#fff;background:${color};">${option.value.slice(0,3).toUpperCase()}</div>`;
+                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${color};">${option.value.slice(0,3).toUpperCase()}</div>`;
             }
 
             return `

@@ -1,23 +1,50 @@
 /* ==========================================================================
-   Cashier Dialog — Dark aesthetic wallet interface with tabs
+   Cashier Dialog — Deep dark wallet interface matching the Deposit, Withdraw,
+   Tip and Redeem reference screens.
    ========================================================================== */
 
-#cashier-dialog,
-.dialog-cashier {
-    width: min(560px, calc(100% - 32px));
+/* Cashier-specific design tokens (deep dark charcoal-slate surface). */
+:root {
+    --cashier-surface: #0b1012;
+    --cashier-surface-2: #11191c;
+    --cashier-surface-3: #162026;
+    --cashier-line: #1b282f;
+    --cashier-line-strong: #263a43;
+    --cashier-text: #eaf4f1;
+    --cashier-text-soft: #b6c9c6;
+    --cashier-muted: #7e9592;
+    --cashier-emerald: #10b981;
+    --cashier-emerald-dark: #047857;
+    --cashier-emerald-bg: #07251c;
+    --cashier-emerald-line: #1b4d39;
+    --cashier-border-focus: #10b981;
+    --cashier-shadow: 0 24px 60px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.45);
+    --cashier-r-md: 12px;
+    --cashier-r-lg: 18px;
+}
+
+/* Dialog is display: none by default (native <dialog>). Only lay it out as flex when open. */
+#cashier-dialog[open],
+.dialog-cashier[open] {
+    width: min(560px, calc(100% - 24px));
     max-width: 560px;
-    max-height: min(90dvh, 900px);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-xl);
-    box-shadow: var(--shadow-xl), 0 0 0 1px rgba(0, 0, 0, 0.3);
+    max-height: min(92dvh, 900px);
+    background: var(--cashier-surface);
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-lg);
+    box-shadow: var(--cashier-shadow);
+    color: var(--cashier-text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 #cashier-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(8px);
+    background: rgb(0 0 0 / 0.78);
+    backdrop-filter: blur(10px);
 }
 
+/* Inner panel is always a flex column — the dialog wrapper handles open/closed state. */
 .cashier-panel {
     max-width: 100%;
     width: 100%;
@@ -25,77 +52,69 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    min-height: 0;
 }
 
-/* ==========================================================================
-   HEADER & TAB BAR
-   ========================================================================== */
+/* ------------------------------------------------------------------ HEADER */
 
 .cashier-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
+    gap: 16px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--cashier-line);
+    background: var(--cashier-surface);
+    flex-shrink: 0;
 }
 
 .cashier-title-block {
     display: flex;
     align-items: center;
-    gap: 12px;
-}
-
-.cashier-icon-wrapper {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--r-md);
-    background: linear-gradient(135deg, var(--success), var(--success-dark));
+    gap: 10px;
     flex-shrink: 0;
 }
 
-.cashier-icon {
-    width: 22px;
-    height: 22px;
-    color: #fff;
-    stroke: #fff;
+.cashier-wallet-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--cashier-r-md);
+    display: block;
 }
 
 .cashier-title {
     margin: 0;
-    font-size: var(--step-1);
+    font-size: var(--step-0);
     font-weight: 800;
-    color: var(--heading);
-    letter-spacing: -0.01em;
-    text-transform: uppercase;
+    color: var(--cashier-text);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
 }
 
 .cashier-balance {
     display: flex;
     align-items: baseline;
-    gap: 10px;
-    margin-left: auto;
-    padding-left: 16px;
-    border-left: 1px solid var(--line);
+    gap: 6px;
+    padding-left: 14px;
+    border-left: 1px solid var(--cashier-line);
+    flex-shrink: 0;
+    min-width: 0;
 }
 
 .cashier-balance-label {
     font-size: var(--step--2);
-    color: var(--muted);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    color: var(--cashier-muted);
+    font-weight: 600;
+    white-space: nowrap;
 }
 
 .cashier-balance-amount {
     font-size: var(--step-0);
     font-weight: 800;
-    color: var(--success);
+    color: var(--cashier-emerald);
     font-variant-numeric: tabular-nums;
-    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-family: var(--font-numeric);
+    white-space: nowrap;
 }
 
 .cashier-close {
@@ -105,78 +124,78 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--cashier-r-md);
     background: transparent;
-    color: var(--muted);
+    color: var(--cashier-muted);
     cursor: pointer;
     transition: all 0.15s var(--ease);
+    flex-shrink: 0;
 }
 .cashier-close:hover {
-    background: var(--surface);
-    color: var(--heading);
+    background: var(--cashier-surface-3);
+    color: var(--cashier-text);
 }
 .cashier-close:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cashier-emerald);
     outline-offset: 2px;
 }
 
-/* Tab Bar - 4 column grid */
+/* ------------------------------------------------------------------ TAB BAR */
+
 .cashier-tabs {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-    padding: 4px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    gap: 6px;
+    padding: 6px;
+    background: var(--cashier-surface-2);
+    border-bottom: 1px solid var(--cashier-line);
+    flex-shrink: 0;
 }
 
 .cashier-tab {
-    padding: 12px 16px;
+    padding: 11px 10px;
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--cashier-r-md);
     background: transparent;
-    color: var(--muted);
+    color: var(--cashier-muted);
     font-size: var(--step--1);
-    font-weight: 700;
+    font-weight: 800;
     text-align: center;
     white-space: nowrap;
     cursor: pointer;
     transition: all 0.15s var(--ease);
-    text-transform: uppercase;
     letter-spacing: 0.02em;
 }
 .cashier-tab:hover {
-    color: var(--heading);
-    background: var(--surface-2);
+    color: var(--cashier-text);
+    background: var(--cashier-surface-3);
 }
 .cashier-tab.is-active {
     color: #fff;
-    background: linear-gradient(135deg, var(--success), var(--success-dark));
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--success) 40%, transparent);
+    background: linear-gradient(135deg, var(--cashier-emerald), var(--cashier-emerald-dark));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--cashier-emerald) 45%, transparent);
 }
 .cashier-tab:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cashier-emerald);
     outline-offset: -2px;
 }
 
-/* ==========================================================================
-   TAB PANELS - Consistent vertical stack with flush edges
-   ========================================================================== */
+/* ------------------------------------------------------------------ PANELS (no inner scrolling - dialog owns scroll) */
 
 .cashier-tabpanel {
     flex: 1;
-    padding: 20px 24px;
-    max-height: calc(100vh - 200px);
+    padding: 18px 22px;
+    /* Panels scroll internally when content exceeds available height, so the submit button
+     * is never cut off. The dialog header and tabs stay pinned. */
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 16px; /* Consistent vertical rhythm */
+    gap: 16px;
+    min-height: 0;
 }
 .cashier-tabpanel[hidden] { display: none; }
 
-/* ==========================================================================
-   FORM LAYOUT UTILITIES
-   ========================================================================== */
+/* ------------------------------------------------------------------ FORM UTILITIES */
 
 .cashier-section {
     display: flex;
@@ -184,11 +203,27 @@
     gap: 12px;
 }
 
-/* 2-column grid for coin/network pairs */
-.cashier-field-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
+.cashier-balance-section {
+    padding: 2px 0 6px;
+}
+
+.cashier-balance-display {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    background: linear-gradient(135deg, var(--cashier-surface-2), var(--cashier-surface-3));
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-lg);
+}
+
+.cashier-field-label {
+    margin: 0 0 6px;
+    font-size: var(--step--2);
+    font-weight: 800;
+    color: var(--cashier-text);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .cashier-field {
@@ -197,131 +232,59 @@
     gap: 6px;
 }
 
-.cashier-field-label {
-    margin: 0;
-    font-size: var(--step--2);
-    font-weight: 700;
-    color: var(--heading);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+/* 2-column grid for coin/network pairs */
+.cashier-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
 }
 
-/* Select Wrapper */
-.cashier-select-wrapper {
-    position: relative;
-    display: flex;
-    align-items: stretch;
-}
-
+/* Select / input base */
+.cashier-field-input,
 .cashier-select {
-    flex: 1;
-    appearance: none;
-    min-height: 48px;
-    padding: 12px 48px 12px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--heading);
+    width: 100%;
+    min-height: 52px;
+    padding: 14px 16px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text);
     font-size: var(--step-0);
     font-family: inherit;
     font-weight: 500;
-    cursor: pointer;
     transition: all 0.15s var(--ease);
 }
+.cashier-field-input:hover,
 .cashier-select:hover {
-    border-color: color-mix(in srgb, var(--success) 50%, var(--line));
+    border-color: color-mix(in srgb, var(--cashier-emerald) 55%, var(--cashier-line));
 }
+.cashier-field-input:focus,
 .cashier-select:focus {
     outline: none;
-    border-color: var(--success);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 25%, transparent);
+    border-color: var(--cashier-emerald);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--cashier-emerald) 22%, transparent);
 }
+.cashier-field-input::placeholder,
+.cashier-select:invalid {
+    color: var(--cashier-muted);
+}
+.cashier-field-input:disabled,
 .cashier-select:disabled {
-    background: var(--surface);
-    color: var(--muted);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-muted);
     cursor: not-allowed;
-    border-color: var(--line);
-    opacity: 0.5;
-}
-.cashier-select:invalid { color: var(--muted); }
-
-/* Loading state for selects */
-.cashier-select.loading {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
-    background-size: 20px;
-    animation: spin 1s linear infinite;
-}
-@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-.cashier-select-arrow {
-    position: absolute;
-    right: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    color: var(--muted);
-    transition: all 0.15s var(--ease);
-}
-.cashier-select-arrow svg {
-    width: 16px;
-    height: 16px;
-    stroke: currentColor;
-}
-.cashier-select:focus + .cashier-select-arrow {
-    color: var(--success);
-    transform: translateY(-50%) rotate(180deg);
-}
-
-/* Base Input Styling - Full width */
-.cashier-field-input {
-    width: 100%;
-    min-height: 48px;
-    padding: 12px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--heading);
-    font-size: var(--step-0);
-    font-family: inherit;
-    font-weight: 500;
-    transition: all 0.15s var(--ease);
-}
-.cashier-field-input:hover {
-    border-color: color-mix(in srgb, var(--success) 50%, var(--line));
-}
-.cashier-field-input:focus {
-    outline: none;
-    border-color: var(--success);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 25%, transparent);
-}
-.cashier-field-input::placeholder {
-    color: var(--muted);
-}
-.cashier-field-input:disabled {
-    background: var(--surface);
-    color: var(--muted);
-    cursor: not-allowed;
-    border-color: var(--line);
-    opacity: 0.5;
+    border-color: var(--cashier-line);
+    opacity: 0.6;
 }
 
 .cashier-field-hint {
     margin: 4px 0 0;
     font-size: var(--step--2);
-    color: var(--muted);
-    line-height: 1.4;
+    color: var(--cashier-muted);
+    line-height: 1.45;
 }
 
-/* ==========================================================================
-   AMOUNT INPUT GROUP - Full width with $ prefix + MAX button
-   ========================================================================== */
+/* ------------------------------------------------------------------ AMOUNT INPUT GROUP */
 
 .cashier-amount-header {
     display: flex;
@@ -334,70 +297,75 @@
 
 .cashier-amount-available {
     font-size: var(--step--2);
-    color: var(--muted);
-    font-weight: 500;
+    color: var(--cashier-muted);
+    font-weight: 600;
+    white-space: nowrap;
 }
 
 .cashier-amount-input-wrapper {
     display: flex;
     align-items: stretch;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-md);
     overflow: hidden;
-    background: var(--surface);
+    background: var(--cashier-surface-2);
     transition: all 0.15s var(--ease);
 }
 .cashier-amount-input-wrapper:focus-within {
-    border-color: var(--success);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 25%, transparent);
+    border-color: var(--cashier-emerald);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--cashier-emerald) 22%, transparent);
 }
 
 .cashier-amount-symbol {
     display: flex;
     align-items: center;
     padding: 0 16px;
-    background: var(--surface-2);
-    border-right: 1px solid var(--line-strong);
-    color: var(--heading);
+    background: var(--cashier-surface-3);
+    border-right: 1px solid var(--cashier-line-strong);
+    color: var(--cashier-text-soft);
     font-size: var(--step-0);
     font-weight: 700;
-    font-family: "JetBrains Mono", monospace;
+    font-family: var(--font-numeric);
     flex-shrink: 0;
 }
 
 .cashier-amount-input {
     flex: 1;
-    min-height: 48px;
-    padding: 12px 14px;
+    min-height: 52px;
+    padding: 14px 16px;
     border: none;
     background: transparent;
-    color: var(--heading);
+    color: var(--cashier-text);
     font-size: var(--step-0);
-    font-family: "JetBrains Mono", monospace;
+    font-family: var(--font-numeric);
     font-weight: 600;
     outline: none;
 }
-.cashier-amount-input::placeholder { color: var(--muted); }
+.cashier-amount-input::placeholder { color: var(--cashier-muted); }
 
 .cashier-max-btn {
-    padding: 0 18px;
-    border-left: 1px solid var(--line-strong);
-    background: var(--surface);
-    color: var(--muted);
+    padding: 0 16px;
+    border-left: 1px solid var(--cashier-line-strong);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-muted);
     font-size: var(--step--1);
-    font-weight: 700;
+    font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     cursor: pointer;
     transition: all 0.15s var(--ease);
     white-space: nowrap;
+    min-height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .cashier-max-btn:hover {
-    background: var(--surface-2);
-    color: var(--heading);
+    background: var(--cashier-surface-3);
+    color: var(--cashier-text);
 }
 .cashier-max-btn:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cashier-emerald);
     outline-offset: -2px;
 }
 
@@ -407,27 +375,34 @@
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    background: color-mix(in srgb, var(--success) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--success) 30%, var(--line));
-    border-radius: var(--r-md);
+    background: var(--cashier-emerald-bg);
+    border: 1px solid var(--cashier-emerald-line);
+    border-radius: var(--cashier-r-md);
+}
+
+.cashier-conversion-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
 }
 
 .cashier-conversion-label {
     font-size: var(--step--2);
-    color: var(--muted);
+    color: var(--cashier-muted);
 }
 
 .cashier-conversion-value {
     font-size: var(--step-0);
-    font-weight: 700;
-    color: var(--heading);
-    font-family: "JetBrains Mono", monospace;
+    font-weight: 800;
+    color: var(--cashier-text);
+    font-family: var(--font-numeric);
+    white-space: nowrap;
 }
 
 .cashier-fee-hint {
     margin: 8px 0 0;
     font-size: var(--step--2);
-    color: var(--muted);
+    color: var(--cashier-muted);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -437,102 +412,118 @@
     width: 14px;
     height: 14px;
     flex-shrink: 0;
-    background: var(--muted);
+    background: var(--cashier-muted);
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E") center/contain no-repeat;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
-/* ==========================================================================
-   QUICK AMOUNT BUTTONS - 4 column grid flush width
-   ========================================================================== */
+/* ------------------------------------------------------------------ QUICK AMOUNT BUTTONS */
 
 .cashier-quick-amounts {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 6px;
 }
 
 .cashier-quick-amount-btn {
-    padding: 12px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--heading);
+    padding: 11px 8px;
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text-soft);
     font-size: var(--step-0);
-    font-weight: 700;
+    font-weight: 800;
     cursor: pointer;
     transition: all 0.15s var(--ease);
     text-align: center;
 }
 .cashier-quick-amount-btn:hover {
-    background: var(--surface-2);
-    border-color: var(--line-strong);
+    background: var(--cashier-surface-3);
+    border-color: var(--cashier-line-strong);
+    color: var(--cashier-text);
 }
 .cashier-quick-amount-btn.is-active {
-    border-color: var(--success);
-    background: color-mix(in srgb, var(--success) 15%, transparent);
-    color: var(--success);
+    border-color: var(--cashier-emerald);
+    background: var(--cashier-emerald-bg);
+    color: var(--cashier-emerald);
 }
 .cashier-quick-amount-btn:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cashier-emerald);
     outline-offset: 2px;
 }
 
-/* ==========================================================================
-   SUBMIT BUTTONS - Full width, flush with form
-   ========================================================================== */
+/* ------------------------------------------------------------------ SUBMIT SECTIONS */
+
+.cashier-submit-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-lg);
+    flex-shrink: 0;
+}
+.cashier-submit-section .cashier-submit-btn {
+    width: 100%;
+    min-height: 56px;
+}
+
+/* ------------------------------------------------------------------ SUBMIT BUTTONS */
 
 .cashier-submit-btn {
     width: 100%;
     min-height: 52px;
+    margin-top: 8px;
     padding: 0 24px;
     border: 0;
-    border-radius: var(--r-md);
-    background: linear-gradient(135deg, var(--indigo-600), var(--indigo-700));
+    border-radius: var(--cashier-r-md);
+    background: linear-gradient(135deg, var(--cashier-emerald), var(--cashier-emerald-dark));
     color: #fff;
     font-size: var(--step-0);
     font-weight: 800;
     letter-spacing: 0.02em;
     text-transform: uppercase;
     cursor: pointer;
-    box-shadow: var(--shadow-md), 0 4px 16px color-mix(in srgb, var(--indigo-700) 40%, transparent);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--cashier-emerald-dark) 45%, transparent);
     transition: all 0.15s var(--ease);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
 }
 .cashier-submit-btn:hover:not(:disabled) {
-    filter: brightness(1.08);
+    filter: brightness(1.1);
     transform: translateY(-1px);
-    box-shadow: var(--shadow-lg), 0 8px 24px color-mix(in srgb, var(--indigo-700) 50%, transparent);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--cashier-emerald-dark) 55%, transparent);
 }
 .cashier-submit-btn:active:not(:disabled) { transform: translateY(0); }
-.cashier-submit-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cashier-submit-btn:focus-visible { outline: 2px solid var(--cashier-emerald); outline-offset: 2px; }
 .cashier-submit-btn:disabled {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    color: var(--muted);
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line-strong);
+    color: var(--cashier-muted);
     cursor: not-allowed;
     box-shadow: none;
     transform: none;
-    opacity: 0.5;
+    opacity: 0.55;
 }
 
-.cashier-submit-btn-coral {
-    background: linear-gradient(135deg, var(--coral-500), var(--coral-600));
-    box-shadow: var(--shadow-md), 0 4px 16px color-mix(in srgb, var(--coral-600) 40%, transparent);
-}
-.cashier-submit-btn-coral:hover:not(:disabled) {
-    filter: brightness(1.05);
-    box-shadow: var(--shadow-lg), 0 8px 24px color-mix(in srgb, var(--coral-600) 50%, transparent);
+.cashier-submit-btn .cashier-btn-icon {
+    width: 18px;
+    height: 18px;
+    display: block;
 }
 
-/* ==========================================================================
-   ADDRESS SECTION
-   ========================================================================== */
+/* ------------------------------------------------------------------ ADDRESS SECTION */
 
 .cashier-address-section {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
+    flex-shrink: 0;
 }
 
 .cashier-address-block {
@@ -551,8 +542,8 @@
 
 .cashier-address-label {
     font-size: var(--step--1);
-    font-weight: 700;
-    color: var(--heading);
+    font-weight: 800;
+    color: var(--cashier-text);
     text-transform: uppercase;
     letter-spacing: 0.03em;
 }
@@ -562,38 +553,38 @@
     align-items: center;
     gap: 8px;
     padding: 10px 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--muted);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-muted);
     font-size: var(--step-0);
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
     transition: all 0.15s var(--ease);
     white-space: nowrap;
 }
 .cashier-copy-btn:hover {
-    background: var(--surface-2);
-    border-color: var(--line-strong);
-    color: var(--heading);
+    background: var(--cashier-surface-3);
+    border-color: var(--cashier-line-strong);
+    color: var(--cashier-text);
 }
 .cashier-copy-btn:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--cashier-emerald);
     outline-offset: 2px;
 }
 .cashier-copy-btn.copied {
-    background: color-mix(in srgb, var(--success) 15%, transparent);
-    border-color: var(--success);
-    color: var(--success);
+    background: var(--cashier-emerald-bg);
+    border-color: var(--cashier-emerald);
+    color: var(--cashier-emerald);
 }
 
 .cashier-address-value {
-    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-family: var(--font-mono);
     font-size: var(--step-0);
-    color: var(--heading);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
+    color: var(--cashier-text);
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
     padding: 14px;
     word-break: break-all;
     user-select: all;
@@ -610,11 +601,11 @@
 .cashier-address-minimum {
     margin: 0;
     font-size: var(--step--2);
-    color: var(--muted);
+    color: var(--cashier-muted);
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    line-height: 1.4;
+    line-height: 1.45;
 }
 .cashier-address-note::before,
 .cashier-address-minimum::before {
@@ -623,13 +614,13 @@
     height: 14px;
     flex-shrink: 0;
     margin-top: 1px;
-    background: var(--muted);
+    background: var(--cashier-muted);
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E") center/contain no-repeat;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E") center/contain no-repeat;
 }
-.cashier-address-minimum::before {
-    background: var(--warning);
-}
+.cashier-address-minimum::before { background: var(--cashier-emerald); }
+
+/* ------------------------------------------------------------------ QR BLOCK */
 
 .cashier-qr-block {
     display: flex;
@@ -637,62 +628,82 @@
     align-items: center;
     gap: 10px;
     padding: 20px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-lg);
     width: 100%;
-    max-width: 200px;
+    max-width: 210px;
     margin: 0 auto;
+    flex-shrink: 0;
 }
 
 .cashier-qr-image {
-    width: 160px;
-    height: 160px;
+    width: 170px;
+    height: 170px;
     background: #fff;
-    border-radius: var(--r-md);
+    border-radius: var(--cashier-r-md);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 10px;
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--cashier-shadow);
 }
 .cashier-qr-image img,
 .cashier-qr-image svg {
     max-width: 100%;
     max-height: 100%;
+    border-radius: var(--cashier-r-sm);
 }
 
 .cashier-qr-caption {
     margin: 0;
     font-size: var(--step--2);
-    color: var(--muted);
+    color: var(--cashier-muted);
     text-align: center;
-    font-weight: 500;
+    font-weight: 600;
 }
 
-/* ==========================================================================
-   CONFIRM SECTION
-   ========================================================================== */
+/* ------------------------------------------------------------------ WITHDRAW ENTRY */
+
+.cashier-withdraw-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.cashier-tag-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.cashier-tag-field .cashier-field-input {
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------ CONFIRM SECTION */
 
 .cashier-confirm-section {
     padding: 20px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-lg);
     margin-top: 8px;
+    flex-shrink: 0;
 }
 
 .cashier-confirm-title {
     margin: 0 0 8px;
     font-size: var(--step-0);
     font-weight: 800;
-    color: var(--heading);
+    color: var(--cashier-text);
 }
 
 .cashier-confirm-lead {
     margin: 0 0 16px;
     font-size: var(--step-0);
-    color: var(--muted);
+    color: var(--cashier-text-soft);
     line-height: 1.5;
 }
 
@@ -703,32 +714,32 @@
     gap: 8px 16px;
     font-size: var(--step-0);
 }
-.cashier-confirm-facts dt { color: var(--muted); font-weight: 500; }
-.cashier-confirm-facts dd { margin: 0; color: var(--heading); font-weight: 600; font-family: "JetBrains Mono", monospace; font-size: var(--step--1); }
+.cashier-confirm-facts dt { color: var(--cashier-muted); font-weight: 600; }
+.cashier-confirm-facts dd { margin: 0; color: var(--cashier-text); font-weight: 700; font-family: var(--font-mono); font-size: var(--step--1); }
 
 .cashier-confirm-code { margin-bottom: 20px; }
 
 .cashier-code-input {
     width: 100%;
-    min-height: 52px;
-    padding: 12px 16px;
-    border: 2px solid var(--line-strong);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--heading);
+    min-height: 56px;
+    padding: 14px 16px;
+    border: 2px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text);
     font-size: var(--step-0);
-    font-family: "JetBrains Mono", monospace;
-    letter-spacing: 0.4em;
+    font-family: var(--font-mono);
+    letter-spacing: 0.5em;
     text-align: center;
     text-transform: uppercase;
     transition: all 0.15s var(--ease);
 }
 .cashier-code-input:focus {
     outline: none;
-    border-color: var(--success);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 25%, transparent);
+    border-color: var(--cashier-emerald);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--cashier-emerald) 22%, transparent);
 }
-.cashier-code-input::placeholder { color: var(--muted); letter-spacing: 0.2em; }
+.cashier-code-input::placeholder { color: var(--cashier-muted); letter-spacing: 0.2em; }
 
 .cashier-confirm-actions {
     display: flex;
@@ -740,65 +751,77 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
+    min-height: 48px;
     padding: 0 20px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--heading);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text);
     font-size: var(--step-0);
     font-weight: 700;
     cursor: pointer;
     transition: all 0.15s var(--ease);
+    flex-shrink: 0;
 }
-.cashier-btn:hover { background: var(--surface-2); border-color: var(--line-strong); }
-.cashier-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cashier-btn:hover { background: var(--cashier-surface-3); border-color: var(--cashier-line-strong); }
+.cashier-btn:focus-visible { outline: 2px solid var(--cashier-emerald); outline-offset: 2px; }
 
 .cashier-btn-light {
     background: transparent;
-    border-color: var(--line);
+    border-color: var(--cashier-line);
 }
-.cashier-btn-light:hover { background: var(--surface-2); }
+.cashier-btn-light:hover { background: var(--cashier-surface-3); }
 
-/* ==========================================================================
-   MESSAGES & FINE PRINT
-   ========================================================================== */
+/* ------------------------------------------------------------------ MESSAGES & FINE PRINT */
 
 .cashier-message {
     margin: 8px 0 0;
     padding: 12px 14px;
-    border-radius: var(--r-md);
+    border-radius: var(--cashier-r-md);
     font-size: var(--step-0);
     line-height: 1.5;
-    animation: slideIn 0.2s var(--ease);
+    animation: cashier-slideIn 0.2s var(--ease);
+    flex-shrink: 0;
 }
-@keyframes slideIn {
+@keyframes cashier-slideIn {
     from { opacity: 0; transform: translateY(-4px); }
     to { opacity: 1; transform: translateY(0); }
 }
 .cashier-message[hidden] { display: none; }
 .cashier-message.is-error {
-    background: color-mix(in srgb, var(--destructive) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--destructive) 30%, var(--line));
-    color: var(--destructive);
+    background: color-mix(in srgb, #a52f28 14%, transparent);
+    border: 1px solid color-mix(in srgb, #a52f28 35%, var(--cashier-line));
+    color: #f4a899;
 }
 .cashier-message.is-success {
-    background: color-mix(in srgb, var(--success) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--success) 30%, var(--line));
-    color: var(--success);
+    background: color-mix(in srgb, var(--cashier-emerald) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cashier-emerald) 30%, var(--cashier-line));
+    color: var(--cashier-emerald);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cashier-message.is-success::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    background: var(--cashier-emerald);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 .cashier-fine-print {
     margin: 10px 0 0;
     font-size: var(--step--2);
-    color: var(--muted);
-    line-height: 1.4;
+    color: var(--cashier-muted);
+    line-height: 1.45;
+    flex-shrink: 0;
 }
 .cashier-fine-print[hidden] { display: none; }
 
-/* ==========================================================================
-   PLACEHOLDER PANELS (Redeem, Coin)
-   ========================================================================== */
+/* ------------------------------------------------------------------ PLACEHOLDER PANELS */
 
 .cashier-placeholder {
     display: flex;
@@ -814,40 +837,196 @@
     font-size: 56px;
     line-height: 1;
     margin-bottom: 16px;
-    opacity: 0.3;
+    opacity: 0.35;
 }
 
 .cashier-placeholder-title {
     margin: 0 0 8px;
     font-size: var(--step-0);
     font-weight: 800;
-    color: var(--heading);
+    color: var(--cashier-text);
 }
 
 .cashier-placeholder-text {
     margin: 0;
     font-size: var(--step-0);
-    color: var(--muted);
+    color: var(--cashier-text-soft);
     max-width: 280px;
 }
 
-/* ==========================================================================
-   RESPONSIVE
-   ========================================================================== */
+/* ------------------------------------------------------------------ COPY BUTTON TEXT */
+
+.cashier-copy-text {
+    display: inline-flex;
+    align-items: center;
+}
+
+/* ------------------------------------------------------------------ SUMMARY PANEL */
+
+.cashier-summary {
+    padding: 16px;
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-lg);
+    flex-shrink: 0;
+}
+
+.cashier-summary-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--cashier-line);
+}
+.cashier-summary-row:last-child { border-bottom: none; }
+
+.cashier-summary-label { color: var(--cashier-muted); font-size: var(--step-0); }
+.cashier-summary-value {
+    color: var(--cashier-text);
+    font-weight: 700;
+    font-family: var(--font-mono);
+    font-size: var(--step-0);
+    text-align: right;
+}
+
+/* ------------------------------------------------------------------ TIP HISTORY */
+
+.cashier-tip-history {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--cashier-line);
+}
+
+.cashier-history-title {
+    margin: 0 0 14px;
+    font-size: var(--step-0);
+    font-weight: 800;
+    color: var(--cashier-text);
+}
+
+.cashier-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cashier-history-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--cashier-surface-3);
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
+}
+
+.cashier-history-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.cashier-history-recipient {
+    font-weight: 800;
+    color: var(--cashier-text);
+    font-size: var(--step-0);
+}
+
+.cashier-history-meta {
+    font-size: var(--step--2);
+    color: var(--cashier-muted);
+}
+
+.cashier-history-amount {
+    font-weight: 800;
+    color: var(--cashier-emerald);
+    font-family: var(--font-mono);
+    font-size: var(--step-0);
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ WALLET / CONVERSION / BTN ICONS */
+
+.cashier-wallet-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+}
+
+.cashier-conversion-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-right: 6px;
+}
+
+.cashier-btn-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-right: 6px;
+    display: block;
+}
+
+/* ------------------------------------------------------------------ WITHDRAW ADDRESS ROW */
+
+.cashier-withdraw-address-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.cashier-withdraw-address-input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    min-height: 52px;
+    padding: 14px 16px;
+    font: inherit;
+    color: inherit;
+    outline: none;
+}
+
+.cashier-withdraw-address-btn {
+    padding: 0 16px;
+    border-left: 1px solid var(--cashier-line-strong);
+    background: var(--cashier-surface-3);
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    min-height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.cashier-withdraw-address-btn:hover { background: var(--cashier-surface-3); }
+
+/* ------------------------------------------------------------------ RESPONSIVE */
 
 @media (max-width: 560px) {
     #cashier-dialog { max-width: 100%; max-height: 100dvh; border-radius: 0; }
     .cashier-panel { max-width: 100%; }
-    .cashier-header { padding: 16px 20px; }
-    .cashier-tabpanel { padding: 16px 20px; }
-    .cashier-field-grid { grid-template-columns: 1fr; gap: 0; }
-    .cashier-field { margin-bottom: 0; }
-    .cashier-tabs { padding: 3px; gap: 3px; }
+    .cashier-header { padding: 14px 18px; }
+    .cashier-tabpanel { padding: 16px 18px; gap: 14px; }
+    .cashier-field-row { grid-template-columns: 1fr; gap: 0; }
+    .cashier-tabs { padding: 4px; gap: 4px; }
     .cashier-tab { padding: 10px 8px; font-size: var(--step--2); }
     .cashier-amount-input-wrapper { flex-wrap: wrap; }
-    .cashier-amount-symbol { border-radius: var(--r-md) var(--r-md) 0 0; border-right: 1px solid var(--line-strong); border-bottom: 0; padding: 10px 14px; }
-    .cashier-amount-input { border-radius: 0 0 var(--r-md) var(--r-md); border-left: 1px solid var(--line-strong); border-top: 0; }
-    .cashier-max-btn { border-radius: 0 0 var(--r-md) var(--r-md); border-left: 1px solid var(--line-strong); border-top: 0; }
+    .cashier-amount-symbol {
+        border-radius: var(--cashier-r-md) var(--cashier-r-md) 0 0;
+        border-right: 1px solid var(--cashier-line-strong);
+        border-bottom: 0;
+        padding: 12px 14px;
+    }
+    .cashier-amount-input { border-radius: 0 0 var(--cashier-r-md) var(--cashier-r-md); border-left: 1px solid var(--cashier-line-strong); border-top: 0; min-height: 52px; }
+    .cashier-max-btn { border-radius: 0 0 var(--cashier-r-md) var(--cashier-r-md); border-left: 1px solid var(--cashier-line-strong); border-top: 0; min-height: 52px; }
     .cashier-quick-amounts { grid-template-columns: repeat(4, 1fr); gap: 6px; }
     .cashier-confirm-facts { grid-template-columns: 1fr; gap: 6px; }
     .cashier-confirm-facts dd { font-size: var(--step-0); }

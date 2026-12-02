@@ -859,6 +859,8 @@ async function hydrateNotifications() {
         // the next live update brings the server's list anyway. An expired session is handled by
         // the shared path rather than here.
     }
+}
+
 /**
  * Follows a notification's destination, including when it is the page already open.
  *
@@ -935,40 +937,6 @@ function persistNotification(entry) {
     }).catch(() => {
         // Offline, or the tab was closed mid-request. The local copy stands.
     });
-}
-
-/**
- * Replace the local list with the server's.
- *
- * Runs once on load. The server list is the source of truth for anything that happened before this
- * page existed, and it is *replaced* rather than merged: a merge would keep the sessionStorage
- * entries forever alongside the server's, so the bell would grow every visit and the same event
- * would appear twice once both copies had it.
- *
- * A failure leaves the local store alone. That is the right direction -- if the API is unreachable
- * the reader should still see whatever this tab knows, and a cleared bell is a worse outcome than
- * a slightly stale one.
- */
-async function hydrateNotifications() {
-    const token = getSessionToken();
-    if (!token) return;
-
-    let list;
-    try {
-        const response = await fetch('/api/user/notifications?limit=50', {
-            headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!response.ok) return;
-        list = await response.json();
-    } catch {
-        return;
-    }
-    if (!Array.isArray(list)) return;
-
-    notificationStore = list;
-    saveNotifications(notificationStore);
-    renderNotificationBell();
-    if (notificationDropdown && !notificationDropdown.hidden) renderNotificationList();
 }
 
 function pushNotification({ title, message, tone = 'info', href = null, category = null, depositId = null, withdrawalId = null }) {
@@ -1107,6 +1075,10 @@ function dismissNotification(id) {
     }
     if (notificationDropdown && !notificationDropdown.hidden) renderNotificationList();
     renderNotificationBell();
+}
+
+function unreadCount() {
+    return notificationStore.filter((n) => !n.read).length;
 }
 
 function renderNotificationBell() {
@@ -1852,6 +1824,14 @@ document.addEventListener('DOMContentLoaded', prefetchLinkedPages);
 if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('account-button')?.addEventListener('click', handleAccountButton);
 
+    // Prefetch the cashier catalogues on page load, not when the wallet opens. By the time a
+    // reader clicks "Wallet", the deposit and withdrawal options are already in flight or cached,
+    // so the dialog renders its pickers instantly instead of showing empty selects and a spinner.
+    if (getSessionToken()) {
+        fetchCashierDepositOptions();
+        fetchCashierWithdrawalOptions();
+    }
+
     // The money pair lives in the account page's balance card, which is the page you come to in
     // order to move money -- it is the only money control on screen there. The offers page has
     // none in its card on purpose: the header's account menu carries "Add funds" and "Withdraw"
@@ -1876,8 +1856,43 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
             const activeTab = cashierDialog.querySelector('.cashier-tab.is-active');
             if (activeTab?.dataset.cashierTab === target) return;
             switchCashierTab(target);
+            // Each tab owns its own data. Opening the dialog loads only the tab it opened on,
+            // so switching to another tab has to fetch that tab's options too -- otherwise the
+            // second tab was an empty form with a permanently disabled submit.
+            loadCashierTab(target);
+        });
+        // Arrow-key roving focus for the tablist proper. The action-bar buttons also carry
+        // `data-cashier-tab`, but they are ordinary buttons, not tabs, so they are excluded.
+        if (button.getAttribute('role') !== 'tab') return;
+        button.addEventListener('keydown', (event) => {
+            const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+            if (!keys.includes(event.key)) return;
+            const tablist = button.closest('[role="tablist"]');
+            const tabs = tablist ? Array.from(tablist.querySelectorAll('[role="tab"]')) : [];
+            if (tabs.length === 0) return;
+            event.preventDefault();
+            const current = tabs.indexOf(button);
+            let next = current;
+            if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            const target = tabs[next];
+            if (!target) return;
+            target.focus();
+            target.click();
         });
     });
+    // "Max" fills the cashier tip amount with everything available. Floored to cents: a tip
+    // above the balance, even by a fraction, would be rejected at the money layer.
+    document.getElementById('cashier-tip-max')?.addEventListener('click', () => {
+        const amount = document.getElementById('cashier-tip-amount');
+        const balance = accountState.balance;
+        if (!amount || !Number.isFinite(balance) || balance < TIP_MINIMUM_USD) return;
+        amount.value = (Math.floor(balance * 100) / 100).toFixed(2);
+        amount.dispatchEvent(new Event('input'));
+    });
+
     document.getElementById('account-password-btn')?.addEventListener('click', openPasswordReset);
     // The menu's own items. Each closes the menu first, so the panel is never left hanging
     // over whatever the item just opened.
@@ -2169,7 +2184,9 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // a page that has the markup but never opens the panel still gets working controls.
     wireBalanceCluster();
     initWalletSettings();
-    initNotificationSounds();
+    // sounds.js loads before this file in the pages that want sound, but nothing here may
+    // depend on that order: a page without it, or a load where it failed, still works silently.
+    if (typeof initNotificationSounds === 'function') initNotificationSounds();
     initAccountTabs();
 
     // Any dialog dismisses on a backdrop click or Escape. Native <dialog> handles
@@ -5112,6 +5129,7 @@ function applyBalance(balance, demoBalance) {
     if (!Number.isFinite(liveState.lastKnownBalance)) liveState.lastKnownBalance = Number(balance);
     if (!Number.isFinite(liveState.lastKnownDemoBalance)) liveState.lastKnownDemoBalance = Number(demoBalance ?? 0);
     syncWithdrawBalance();
+    updateCashierBalance();
 
     // After the write, so the flash runs off the new figure, and only when the number really
     // moved -- `previous` is NaN on the first load, which is a first figure rather than a
@@ -5182,7 +5200,8 @@ function paintBalanceCluster(balance, demoBalance) {
 const WALLET_SETTINGS_DEFAULT = {
     showFiatValues: true,
     hideEmptyBalances: false,
-    sounds: false
+    sounds: false,
+    requireWithdrawalCode: false
 };
 
 /** The stored settings, with anything missing or unreadable falling back to the default. */
@@ -5204,7 +5223,10 @@ function readWalletSettings() {
             : WALLET_SETTINGS_DEFAULT.hideEmptyBalances,
         sounds: typeof stored.sounds === 'boolean'
             ? stored.sounds
-            : WALLET_SETTINGS_DEFAULT.sounds
+            : WALLET_SETTINGS_DEFAULT.sounds,
+        requireWithdrawalCode: typeof stored.requireWithdrawalCode === 'boolean'
+            ? stored.requireWithdrawalCode
+            : WALLET_SETTINGS_DEFAULT.requireWithdrawalCode
     };
 }
 
@@ -5285,9 +5307,21 @@ function renderCoinList(coins) {
         return;
     }
 
-    list.replaceChildren(...visible.map((coin) => {
+list.replaceChildren(...visible.map((coin) => {
         const row = document.createElement('div');
         row.className = 'coin-list-row';
+
+        // Crypto icon
+        const icon = document.createElement('span');
+        icon.className = 'coin-list-icon';
+        const iconSvg = window.CryptoIcons?.getCryptoIcon(coin.symbol);
+        if (iconSvg) {
+            icon.innerHTML = iconSvg;
+        } else {
+            // Fallback for unknown coins
+            icon.textContent = coin.symbol?.slice(0, 3).toUpperCase() || '???';
+            icon.style.cssText = 'display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--indigo-700);color:#fff;font-size:11px;font-weight:700;';
+        }
 
         const name = document.createElement('dt');
         name.className = 'coin-list-name';
@@ -5301,7 +5335,7 @@ function renderCoinList(coins) {
         // The fiat cell is hidden when there is no figure, rather than showing a `$0.00`. A coin
         // that has never moved has no rate to price it at, and saying it is worth nothing is a
         // statement rather than an absence of one.
-                const showFiatValues = usd && Number.isFinite(Number(coin.fiatAmount));
+        const showFiatValues = usd && Number.isFinite(Number(coin.fiatAmount));
         const fiat = document.createElement('dd');
         fiat.className = 'coin-list-value';
         fiat.textContent = showFiatValues ? formatBalance(coin.fiatAmount) : '';
@@ -5316,7 +5350,7 @@ function renderCoinList(coins) {
         quantity.textContent = formatCoinAmount(coin.amount);
         quantity.hidden = false;
 
-        row.append(name, fiat, quantity);
+        row.append(icon, name, fiat, quantity);
         return row;
     }));
 }
@@ -5612,6 +5646,7 @@ function focusPasskeyCard() {
  * history with its own pagination problem.
  */
 const LIVE_ACTIVITY_ROWS = 3;
+const TIP_MINIMUM_USD = 1;
 
 /**
  * Paints the recent-activity panel from the live payload.
@@ -5649,9 +5684,6 @@ function renderLiveActivity(deposits, withdrawals) {
     list.replaceChildren();
     for (const entry of shown) {
         const item = document.createElement('li');
-        // The vocabulary the rest of this list already uses, so a row added by the live sync and
-        // one added by a first paint are the same markup. `activity-what` and a class invented
-        // here looked identical and rendered nothing, because there is no rule for them.
         item.className = 'activity-row';
 
         const text = document.createElement('div');
@@ -5659,12 +5691,22 @@ function renderLiveActivity(deposits, withdrawals) {
         const kind = document.createElement('span');
         kind.className = 'activity-kind';
         kind.textContent = entry.asset_code ? `${entry.kind} · ${entry.asset_code}` : entry.kind;
+        text.append(kind);
+
+        const meta = document.createElement('div');
+        meta.className = 'activity-meta';
+        const amount = Number(entry.amount || 0);
+        const sign = entry.kind === 'Deposit' ? '+' : '−';
+        const amountEl = document.createElement('span');
+        amountEl.className = 'activity-amount';
+        amountEl.textContent = `${sign}${formatBalance(amount)} ${entry.currency_code || 'USD'}`;
+        amountEl.style.color = entry.kind === 'Deposit' ? 'var(--success)' : 'var(--danger)';
         const when = document.createElement('span');
         when.className = 'activity-when';
         when.textContent = formatTimeAgo(entry.created_at);
-        text.append(kind, when);
+        meta.append(amountEl, when);
 
-        item.append(text);
+        item.append(text, meta);
         list.append(item);
     }
 
@@ -5810,41 +5852,56 @@ if (typeof window !== 'undefined') {
  * was not true, and the whole point of an open dialog is that it shows the current state.
  */
 function paintWalletSettings() {
-    const settings = readWalletSettings();
     const showFiat = document.getElementById('wallet-show-fiat');
-    if (showFiat) showFiat.checked = settings.showFiatValues;
+    if (showFiat) showFiat.checked = true; // optimistic, updated by API load below
     const hideZero = document.getElementById('wallet-hide-zero');
-    if (hideZero) hideZero.checked = settings.hideEmptyBalances;
+    if (hideZero) hideZero.checked = false;
     const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
-    if (requireWithdrawalCode) requireWithdrawalCode.checked = settings.requireWithdrawalCode !== false;
+    if (requireWithdrawalCode) requireWithdrawalCode.checked = false;
     const sounds = document.getElementById('wallet-sounds');
-    if (sounds) sounds.checked = settings.sounds;
+    if (sounds) sounds.checked = false;
     const status = document.getElementById('wallet-settings-status');
     if (status) status.textContent = '';
-    
-    // Load withdrawal code preference from server
-    loadWithdrawalCodePreferenceFromServer();
+
+    // Load all wallet settings from the server so every switch shows what is actually saved,
+    // not what localStorage guessed. A preference changed in another tab, or by a write that
+    // failed here, left the switches showing something that was not true -- the whole point of
+    // an open dialog is that it shows the current state.
+    loadWalletSettingsFromServer();
 }
 
-async function loadWithdrawalCodePreferenceFromServer() {
+async function loadWalletSettingsFromServer() {
+    const showFiat = document.getElementById('wallet-show-fiat');
+    const hideZero = document.getElementById('wallet-hide-zero');
     const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
-    if (!requireWithdrawalCode) return;
-    
+    const sounds = document.getElementById('wallet-sounds');
+    if (!showFiat && !hideZero && !requireWithdrawalCode && !sounds) return;
+
     try {
-        const response = await requestJson('/api/user/withdrawal-code-preference', {
+        const response = await requestJson('/api/user/wallet-settings', {
             headers: authHeaders()
         });
-        if (typeof response.withdrawalCodeRequired === 'boolean') {
-            requireWithdrawalCode.checked = response.withdrawalCodeRequired;
-            // Also update localStorage
-            const settings = readWalletSettings();
-            settings.requireWithdrawalCode = response.withdrawalCodeRequired;
-            writeWalletSettings(settings);
-        }
+        if (showFiat && typeof response.showFiatValues === 'boolean') showFiat.checked = response.showFiatValues;
+        if (hideZero && typeof response.hideEmptyBalances === 'boolean') hideZero.checked = response.hideEmptyBalances;
+        if (requireWithdrawalCode && typeof response.requireWithdrawalCode === 'boolean') requireWithdrawalCode.checked = response.requireWithdrawalCode;
+        if (sounds && typeof response.sounds === 'boolean') sounds.checked = response.sounds;
+
+        // Also persist to localStorage so the balance panel can read them without a network call.
+        const settings = {
+            showFiatValues: showFiat ? showFiat.checked : true,
+            hideEmptyBalances: hideZero ? hideZero.checked : false,
+            sounds: sounds ? sounds.checked : false,
+            requireWithdrawalCode: requireWithdrawalCode ? requireWithdrawalCode.checked : false
+        };
+        writeWalletSettings(settings);
     } catch (err) {
-        console.warn('Failed to load withdrawal code preference from server:', err);
-        // Fall back to localStorage default (enabled)
-        requireWithdrawalCode.checked = true;
+        console.warn('Failed to load wallet settings from server:', err);
+        // Fall back to localStorage defaults
+        const settings = readWalletSettings();
+        if (showFiat) showFiat.checked = settings.showFiatValues;
+        if (hideZero) hideZero.checked = settings.hideEmptyBalances;
+        if (requireWithdrawalCode) requireWithdrawalCode.checked = settings.requireWithdrawalCode !== false;
+        if (sounds) sounds.checked = settings.sounds;
     }
 }
 
@@ -5856,7 +5913,7 @@ async function loadWithdrawalCodePreferenceFromServer() {
  * the control is still under the pointer. With a Save, the reader changes both switches, sees
  * both, and commits once.
  */
-function saveWalletSettings() {
+async function saveWalletSettings() {
     const showFiat = document.getElementById('wallet-show-fiat');
     const hideZero = document.getElementById('wallet-hide-zero');
     const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
@@ -5897,16 +5954,21 @@ function saveWalletSettings() {
     if (sounds) settings.sounds = sounds.checked;
     writeWalletSettings(settings);
 
-    // Also save to server
-    if (requireWithdrawalCode) {
-        const newValue = requireWithdrawalCode.checked;
-        requestJson('/api/user/withdrawal-code-preference', {
+    // Save all settings to the server (awaited so values are committed before the dialog closes).
+    try {
+        await requestJson('/api/user/wallet-settings', {
             method: 'PATCH',
             headers: authHeaders(),
-            body: JSON.stringify({ withdrawalCodeRequired: newValue })
-        }).catch(err => {
-            console.warn('Failed to save withdrawal code preference:', err);
+            body: JSON.stringify({
+                showFiatValues: showFiat ? showFiat.checked : undefined,
+                hideEmptyBalances: hideZero ? hideZero.checked : undefined,
+                sounds: sounds ? sounds.checked : undefined,
+                requireWithdrawalCode: requireWithdrawalCode ? requireWithdrawalCode.checked : undefined
+            })
         });
+    } catch (err) {
+        console.warn('Failed to save wallet settings to server:', err);
+        showToast('Error', 'Failed to save wallet settings to server.', 'error');
     }
 
     document.getElementById('wallet-settings-dialog')?.close();
@@ -6049,6 +6111,12 @@ function syncWithdrawBalance() {
     if (inlineAvailable) {
         inlineAvailable.textContent = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
     }
+
+    // Update cashier modal's withdraw available amount
+    const cashierAvailable = document.getElementById('cashier-withdraw-available');
+    if (cashierAvailable) {
+        cashierAvailable.textContent = Number.isFinite(balance) ? `Available: ${formatBalance(balance)}` : 'Available: $0.00';
+    }
 }
 
 /** States the range that actually applies, including what is left in the balance. */
@@ -6126,7 +6194,7 @@ function openWallet(target, options = {}) {
 /* ------------------------------------------------------------------- cashier */
 
 /** Opens the unified cashier dialog with the specified tab. */
-function openCashier(target, options = {}) {
+async function openCashier(target, options = {}) {
     if (!getSessionToken()) {
         const dialog = document.getElementById('account-dialog');
         if (dialog) dialog.showModal();
@@ -6134,29 +6202,43 @@ function openCashier(target, options = {}) {
     }
     const cashierDialog = document.getElementById('cashier-dialog');
     if (!cashierDialog) return;
+    const wasOpen = cashierDialog.open;
     // Reset all panels first
     resetCashierForms();
     // Show the target tab
     switchCashierTab(target);
+    // Load data for the target tab before revealing the dialog, so pickers
+    // are already populated when the user sees the UI.
+    await loadCashierTab(target);
     if (!cashierDialog.open) cashierDialog.showModal();
-    // Load data for the active tab
+    // Focus can only land in the panel once the dialog is actually open.
+    if (!wasOpen) switchCashierTab(target, { focus: true });
+}
+
+/** Loads whatever the given tab needs to be usable. */
+async function loadCashierTab(target) {
     if (target === 'deposit') {
-        loadCashierDepositOptions().then(showExistingCashierAddressIfAny);
+        await loadCashierDepositOptions();
+        showExistingCashierAddressIfAny();
         loadCashierDepositHistory();
     } else if (target === 'withdraw') {
-        loadCashierWithdrawalOptions();
+        await loadCashierWithdrawalOptions();
         loadCashierWithdrawalHistory();
         refreshBalance();
     } else if (target === 'tip') {
         syncCashierTipBalance();
         loadCashierTipHistory();
+    } else if (target === 'redeem') {
+        // Redeem reads no catalogue; refresh the balance so the code can be judged against funds.
+        refreshBalance();
+        setupCashierRedeem();
     }
     // Update balance display
     updateCashierBalance();
 }
 
 /** Switches the active tab in the cashier dialog. */
-function switchCashierTab(target) {
+function switchCashierTab(target, { focus = false } = {}) {
     const cashierDialog = document.getElementById('cashier-dialog');
     if (!cashierDialog) return;
     // Update tab buttons
@@ -6164,6 +6246,9 @@ function switchCashierTab(target) {
         const isActive = btn.dataset.cashierTab === target;
         btn.classList.toggle('is-active', isActive);
         btn.setAttribute('aria-selected', String(isActive));
+        // Roving tabindex: only the active tab is in the page's tab order, and the arrow keys
+        // move between the rest. Without this every tab is a separate stop.
+        btn.tabIndex = isActive ? 0 : -1;
     });
     // Update tab panels
     cashierDialog.querySelectorAll('.cashier-tabpanel').forEach((panel) => {
@@ -6172,10 +6257,11 @@ function switchCashierTab(target) {
         if (isActive) panel.classList.add('is-active');
         else panel.classList.remove('is-active');
     });
-    // Focus the first input in the active panel
-    const activePanel = cashierDialog.querySelector(`#cashier-panel-${target}`);
-    if (activePanel) {
-        const firstInput = activePanel.querySelector('input:not([type="hidden"]), select');
+    // When the dialog is first opened, land the cursor on the first control in the panel.
+    // Switching tabs by click or arrow key leaves focus on the tab itself.
+    if (focus) {
+        const activePanel = cashierDialog.querySelector(`#cashier-panel-${target}`);
+        const firstInput = activePanel?.querySelector('input:not([type="hidden"]), select, dark-select');
         if (firstInput) firstInput.focus();
     }
 }
@@ -6202,8 +6288,6 @@ function resetCashierForms() {
     const qrSection = document.getElementById('cashier-deposit-qr');
     if (qrSection) qrSection.hidden = true;
     // Reset submit buttons
-    const depositSubmit = document.getElementById('cashier-deposit-submit');
-    if (depositSubmit) depositSubmit.disabled = true;
     const withdrawSubmit = document.getElementById('cashier-withdraw-submit');
     if (withdrawSubmit) withdrawSubmit.disabled = false;
     const tipSubmit = document.getElementById('cashier-tip-submit');
@@ -6211,6 +6295,8 @@ function resetCashierForms() {
     // Hide confirm sections
     const withdrawConfirm = document.getElementById('cashier-withdraw-confirm');
     if (withdrawConfirm) withdrawConfirm.hidden = true;
+    const withdrawEntry = document.getElementById('cashier-withdraw-entry');
+    if (withdrawEntry) withdrawEntry.hidden = false;
     const withdrawSummary = document.getElementById('cashier-withdraw-summary');
     if (withdrawSummary) { withdrawSummary.hidden = true; withdrawSummary.replaceChildren(); }
     // Hide fine print
@@ -6218,117 +6304,192 @@ function resetCashierForms() {
     if (finePrint) { finePrint.hidden = true; finePrint.textContent = ''; }
 }
 
-/** Updates the balance display in the cashier header. */
+/** Updates every balance display on the page: the cashier dialog header, the deposit panel,
+ *  the withdraw available figure, and the header cluster. Call after any balance change so the
+ *  figures cannot drift out of step. */
 function updateCashierBalance() {
-    const balanceEl = document.getElementById('cashier-balance-amount');
-    const badgeEl = document.getElementById('cashier-balance-badge');
-    if (!balanceEl) return;
     const balance = accountState.balance;
-    balanceEl.textContent = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
-    if (badgeEl) {
-        badgeEl.textContent = 'USD';
-        badgeEl.hidden = false;
-    }
+    const shown = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
+
+    const headerEl = document.getElementById('cashier-balance-amount');
+    if (headerEl) headerEl.textContent = shown;
+
+    const withdrawAvailable = document.getElementById('cashier-withdraw-available');
+    if (withdrawAvailable) withdrawAvailable.textContent = `Available: ${shown}`;
+
+    const tipAvailable = document.getElementById('cashier-tip-available');
+    if (tipAvailable) tipAvailable.textContent = `Available: ${shown}`;
 }
 
 /* ------------------------------------------------------------------- cashier deposit */
 
-const cashierDepositState = { currency: '', network: '', address: '', qrDataUrl: '' };
+const cashierDepositState = { currency: '', network: '', address: '', qrDataUrl: '', existingAddresses: null };
+
+/**
+ * Fills a `<dark-select>` from a list of option objects.
+ *
+ * The custom element is not a `<select>`: it reads `options` as data and renders its own
+ * listbox in a shadow root. Writing `<option>` children (the obvious thing, and what this
+ * code used to do) leaves the control visually empty because the element never looks at its
+ * light DOM. Every cashier picker goes through here so the two representations cannot drift.
+ */
+function setCashierSelectOptions(select, options, placeholder) {
+    if (!select) return;
+    if (typeof placeholder === 'string') select.placeholder = placeholder;
+    select.options = Array.isArray(options) ? options : [];
+}
+
+/** The option object a `<dark-select>` is currently showing, if any. */
+function selectedCashierOption(select) {
+    if (!select) return null;
+    const value = select.value;
+    return (select.options || []).find((option) => option.value === value) || null;
+}
+
+// Shared cache for cashier options. Each endpoint is fetched once and reused by every tab, so
+// opening Deposit then Withdraw never hits the network twice for the same catalogue. Nothing
+// here is hardcoded: coins, networks, fees and limits all come from the API responses.
+const cashierOptionsCache = {
+    deposit: null,
+    withdrawal: null,
+    depositPromise: null,
+    withdrawalPromise: null,
+};
+
+async function fetchCashierDepositOptions() {
+    if (!cashierOptionsCache.depositPromise) {
+        cashierOptionsCache.depositPromise = (async () => {
+            const response = await requestJson('/api/user/payment-options', { headers: authHeaders() });
+            return {
+                cryptoCurrencies: Array.isArray(response.cryptoCurrencies) ? response.cryptoCurrencies : [],
+                minimums: response.minimums || {},
+                maximums: response.maximums || {},
+                cryptoAvailable: response.cryptoAvailable !== false,
+                appMinimumUsd: Number(response.appMinimumUsd ?? response.minimumUsd ?? 1) || 1,
+                appMaximumUsd: Number(response.appMaximumUsd ?? response.maximumUsd ?? 5000) || 5000,
+            };
+        })();
+    }
+    return cashierOptionsCache.depositPromise;
+}
+
+async function fetchCashierWithdrawalOptions() {
+    if (!cashierOptionsCache.withdrawalPromise) {
+        cashierOptionsCache.withdrawalPromise = (async () => {
+            const response = await requestJson('/api/user/withdrawal-options', { headers: authHeaders() });
+            return {
+                assets: Array.isArray(response.assets) ? response.assets : [],
+                minimumUsd: Number(response.minimumUsd) || 1,
+                maximumUsd: Number(response.maximumUsd) || 10000,
+                minimums: response.minimums || {},
+                maximums: response.maximums || {},
+                fees: response.fees || {},
+            };
+        })();
+    }
+    return cashierOptionsCache.withdrawalPromise;
+}
 
 async function loadCashierDepositOptions() {
     const currencySelect = document.getElementById('cashier-deposit-currency');
     const networkSelect = document.getElementById('cashier-deposit-network');
-    const submitBtn = document.getElementById('cashier-deposit-submit');
-    const notice = document.getElementById('provider-notice');
-    if (notice) notice.hidden = true;
+    if (!currencySelect || !networkSelect) return;
 
     try {
-        const response = await requestJson('/api/user/payment-options', { headers: authHeaders() });
-        
-        // Build currencies list from deposit assets catalogue + provider response
-        const providerCurrencies = response.cryptoCurrencies || [];
-        const providerMinimums = response.minimums || {};
-        const providerMaximums = response.maximums || {};
-        const cryptoAvailable = response.cryptoAvailable !== false;
-        
-        // Populate currency select with icons and metadata
-        currencySelect.innerHTML = '<option value="">Select coin</option>';
-        
-        // Get all deposit assets from catalogue
-        const allAssets = [
-            { code: 'BTC', label: 'Bitcoin', symbol: '₿' },
-            { code: 'ETH', label: 'Ethereum', symbol: 'Ξ' },
-            { code: 'LTC', label: 'Litecoin', symbol: 'Ł' },
-            { code: 'BCH', label: 'Bitcoin Cash', symbol: 'BCH' },
-            { code: 'SOL', label: 'Solana', symbol: '◎' },
-            { code: 'DOGE', label: 'Dogecoin', symbol: 'Ð' },
-            { code: 'XRP', label: 'XRP', symbol: 'XRP' },
-            { code: 'ADA', label: 'Cardano', symbol: 'ADA' },
-            { code: 'AVAX', label: 'Avalanche', symbol: 'AVAX' },
-            { code: 'BNB', label: 'BNB', symbol: 'BNB' },
-            { code: 'DOT', label: 'Polkadot', symbol: 'DOT' },
-            { code: 'POL', label: 'Polygon', symbol: 'POL' },
-            { code: 'TON', label: 'Toncoin', symbol: 'TON' },
-            { code: 'TRX', label: 'TRON', symbol: 'TRX' },
-            { code: 'USDC', label: 'USD Coin', symbol: 'USDC' },
-            { code: 'USDT', label: 'Tether', symbol: 'USDT' },
-        ];
-        
-        allAssets.forEach((asset) => {
-            const isAvailable = providerCurrencies.includes(asset.code.toLowerCase()) || cryptoAvailable;
-            const option = document.createElement('option');
-            option.value = asset.code;
-            option.textContent = `${asset.code} — ${asset.label} ${isAvailable ? '' : '(unavailable)'}`;
-            option.disabled = !isAvailable;
-            option.dataset.icon = getCryptoIcon(asset.code);
-            option.dataset.color = getCurrencyMeta(asset.code).color;
-            currencySelect.appendChild(option);
+        const [depositOptions, withdrawalOptions] = await Promise.all([
+            fetchCashierDepositOptions(),
+            fetchCashierWithdrawalOptions(),
+        ]);
+
+        const providerCurrencies = depositOptions.cryptoCurrencies.map(String);
+        const cryptoAvailable = depositOptions.cryptoAvailable !== false;
+
+        // Currencies come from the server. Labels, symbols, colours and icons come from the icon
+        // catalogue (crypto-icons.js), so every server coin renders with a real image icon and a
+        // deterministic monogram fallback when an icon is missing.
+        const currencyOptions = providerCurrencies.map((code) => {
+            const upper = code.toUpperCase();
+            const meta = getCurrencyMeta(upper);
+            const icon = getCryptoIconDataUrl(upper);
+            return {
+                value: upper,
+                label: upper,
+                icon: icon || undefined,
+                iconFallback: true,
+                color: meta.color,
+                monogram: upper,
+                disabled: !cryptoAvailable,
+            };
         });
 
-        // Currency change handler
-        currencySelect.onchange = () => {
-            cashierDepositState.currency = currencySelect.value;
-            networkSelect.innerHTML = '<option value="">Select network</option>';
-            networkSelect.disabled = true;
-            submitBtn.disabled = true;
-            if (!cashierDepositState.currency) return;
+        setCashierSelectOptions(currencySelect, currencyOptions, 'Select coin');
+        currencySelect.disabled = currencyOptions.length === 0;
+        currencySelect.value = cashierDepositState.currency || '';
 
-            // Build networks for selected currency
-            const networks = getNetworksForCurrency(cashierDepositState.currency);
-            networks.forEach((net) => {
-                const option = document.createElement('option');
-                option.value = net.code;
-                option.textContent = net.name || net.code;
-                option.disabled = net.disabled || false;
-                networkSelect.appendChild(option);
+        // Networks are driven by the server-provided withdrawal catalogue (the same chains), filtered
+        // to the selected coin. No coin or network list is hardcoded in the UI.
+        const networksFor = (code) => {
+            const upper = String(code).toUpperCase();
+            const asset = withdrawalOptions.assets.find((entry) => String(entry.code).toUpperCase() === upper);
+            return Array.isArray(asset ? asset.networks : null) ? asset.networks : [];
+        };
+
+        const syncNetworks = (code) => {
+            cashierDepositState.currency = code ? String(code).toUpperCase() : '';
+            cashierDepositState.network = '';
+            const networks = networksFor(cashierDepositState.currency);
+            const networkOptions = networks.map((net) => {
+                const value = net.value || net.code;
+                return {
+                    value,
+                    label: net.label || value,
+                    icon: getNetworkIconDataUrl(value) || undefined,
+                    iconFallback: true,
+                    color: '#6B7280',
+                    monogram: String(value).slice(0, 3).toUpperCase(),
+                    addressHint: net.addressHint || '',
+                    requiresDestinationTag: net.requiresDestinationTag === true,
+                    estimatedFeeCoin: net.estimatedFeeCoin,
+                };
             });
-            
-            if (networks.length === 1) {
-                // Only one network available - auto-select and disable dropdown
-                networkSelect.value = networks[0].code;
-                networkSelect.disabled = true;
-                cashierDepositState.network = networks[0].code;
-                submitBtn.disabled = false;
-            } else {
-                // Multiple networks - enable dropdown for user to choose
-                networkSelect.disabled = networks.length === 0;
+
+            setCashierSelectOptions(
+                networkSelect,
+                networkOptions,
+                networks.length === 1 ? (networks[0].label || networks[0].code) : 'Select network'
+            );
+            networkSelect.disabled = networkOptions.length === 0;
+
+            // One network means there is nothing to choose, so choose it. The control stays
+            // disabled: a picker with a single answer is a label, not a question.
+            if (networkOptions.length === 1) {
+                networkSelect.value = networkOptions[0].value;
+                cashierDepositState.network = networkOptions[0].value;
+                // Auto-load the deposit address for the single-network case.
+                autoLoadOrCreateDepositAddress();
             }
         };
 
-        // Network change handler
-        networkSelect.onchange = () => {
-            cashierDepositState.network = networkSelect.value;
-            submitBtn.disabled = !cashierDepositState.currency || !cashierDepositState.network;
-        };
-
-        // Form submit
-        const form = document.getElementById('cashier-deposit-form');
-        if (form) {
-            form.onsubmit = async (e) => {
-                e.preventDefault();
-                await createCashierDepositAddress();
-            };
+        if (currencySelect._cashierDepositChange) {
+            currencySelect.removeEventListener('change', currencySelect._cashierDepositChange);
         }
+        currencySelect._cashierDepositChange = (event) => {
+            syncNetworks(event.detail?.value ?? currencySelect.value);
+        };
+        currencySelect.addEventListener('change', currencySelect._cashierDepositChange);
+
+        if (networkSelect._cashierDepositNetworkChange) {
+            networkSelect.removeEventListener('change', networkSelect._cashierDepositNetworkChange);
+        }
+        networkSelect._cashierDepositNetworkChange = (event) => {
+            cashierDepositState.network = event.detail?.value ?? networkSelect.value;
+            // Auto-load or generate the deposit address as soon as both coin and network are chosen.
+            autoLoadOrCreateDepositAddress();
+        };
+        networkSelect.addEventListener('change', networkSelect._cashierDepositNetworkChange);
+
+        // Restore the selection after a tab switch, if one was already made.
+        syncNetworks(cashierDepositState.currency);
 
     } catch (err) {
         console.error('Failed to load deposit options:', err);
@@ -6336,53 +6497,12 @@ async function loadCashierDepositOptions() {
     }
 }
 
-// Network definitions for each currency
-const NETWORK_DEFINITIONS = {
-    BTC: [{ code: 'bitcoin', name: 'Bitcoin (BTC)', providerCoin: 'btc' }],
-    ETH: [{ code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'eth' }],
-    LTC: [{ code: 'litecoin', name: 'Litecoin (LTC)', providerCoin: 'ltc' }],
-    BCH: [{ code: 'bitcoin-cash', name: 'Bitcoin Cash (BCH)', providerCoin: 'bch' }],
-    SOL: [{ code: 'solana', name: 'Solana (SOL)', providerCoin: 'sol' }],
-    DOGE: [{ code: 'dogecoin', name: 'Dogecoin (DOGE)', providerCoin: 'doge' }],
-    XRP: [{ code: 'xrp', name: 'XRP (XRP)', providerCoin: 'xrp' }],
-    ADA: [{ code: 'cardano', name: 'Cardano (ADA)', providerCoin: 'ada' }],
-    AVAX: [{ code: 'avalanche', name: 'Avalanche (AVAX)', providerCoin: 'avax' }],
-    BNB: [{ code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'bnb' }],
-    DOT: [{ code: 'polkadot', name: 'Polkadot (DOT)', providerCoin: 'dot' }],
-    POL: [{ code: 'polygon', name: 'Polygon (POL)', providerCoin: 'pol' }],
-    TON: [{ code: 'ton', name: 'Toncoin (TON)', providerCoin: 'ton' }],
-    TRX: [{ code: 'tron', name: 'TRON (TRX)', providerCoin: 'trx' }],
-    USDC: [
-        { code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'usdcerc20' },
-        { code: 'polygon', name: 'Polygon', providerCoin: 'usdcmatic' },
-        { code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'usdcbsc' },
-    ],
-    USDT: [
-        { code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'usdterc20' },
-        { code: 'tron', name: 'TRON (TRC-20)', providerCoin: 'usdttrc20' },
-        { code: 'polygon', name: 'Polygon', providerCoin: 'usdtmatic' },
-        { code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'usdtbsc' },
-    ],
-};
-
-function getNetworksForCurrency(currencyCode) {
-    return NETWORK_DEFINITIONS[currencyCode?.toUpperCase()] || [];
-}
 
 async function createCashierDepositAddress() {
-    const submitBtn = document.getElementById('cashier-deposit-submit');
-    const messageEl = document.getElementById('cashier-deposit-message');
     const finePrint = document.getElementById('cashier-deposit-fine-print');
-    const addressSection = document.getElementById('cashier-deposit-address-section');
-    const qrSection = document.getElementById('cashier-deposit-qr');
-    const addressEl = document.getElementById('cashier-deposit-address');
-    const qrImageEl = document.getElementById('cashier-deposit-qr-image');
-    const networkNoteEl = document.getElementById('cashier-deposit-network-note');
 
     if (!cashierDepositState.currency || !cashierDepositState.network) return;
 
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Generating...';
     setCashierDepositMessage('');
 
     try {
@@ -6396,94 +6516,123 @@ async function createCashierDepositAddress() {
             })
         });
 
-        if (response.permanent && response.payAddress) {
-            cashierDepositState.address = response.payAddress;
-            addressEl.textContent = response.payAddress;
-            addressSection.hidden = false;
+        const address = response.payAddress || response.address;
+        if (address) {
+            cashierDepositState.address = address;
+            renderDepositAddress(address, response.qrCodeSvg, response.networkNote);
 
-            if (response.qrCodeSvg) {
-                cashierDepositState.qrDataUrl = response.qrCodeSvg;
-                qrImageEl.innerHTML = response.qrCodeSvg;
-                qrSection.hidden = false;
-            }
-
-            if (response.networkNote) {
-                networkNoteEl.textContent = response.networkNote;
-            }
-
-            if (response.finePrint) {
+            if (response.finePrint && finePrint) {
                 finePrint.textContent = response.finePrint;
                 finePrint.hidden = false;
             }
 
-            // Copy button
-            const copyBtn = document.getElementById('cashier-deposit-copy');
-            if (copyBtn) {
-                copyBtn.onclick = () => {
-                    navigator.clipboard.writeText(response.payAddress).then(() => {
-                        copyBtn.classList.add('copied');
-                        copyBtn.querySelector('.cashier-copy-text').textContent = 'Copied!';
-                        setTimeout(() => {
-                            copyBtn.classList.remove('copied');
-                            copyBtn.querySelector('.cashier-copy-text').textContent = 'Copy';
-                        }, 2000);
-                    });
-                };
-            }
-
             setCashierDepositMessage('Deposit address generated successfully.', 'success');
-        } else if (response.address) {
-            // Alternative response format
-            cashierDepositState.address = response.address;
-            addressEl.textContent = response.address;
-            addressSection.hidden = false;
 
-            if (response.qrCodeSvg) {
-                cashierDepositState.qrDataUrl = response.qrCodeSvg;
-                qrImageEl.innerHTML = response.qrCodeSvg;
-                qrSection.hidden = false;
+            // Add to cache so subsequent selections are instant.
+            if (!cashierDepositState.existingAddresses) cashierDepositState.existingAddresses = [];
+            if (!cashierDepositState.existingAddresses.find((a) => String(a.assetCode).toUpperCase() === cashierDepositState.currency)) {
+                cashierDepositState.existingAddresses.push({
+                    assetCode: cashierDepositState.currency,
+                    payAddress: address,
+                    qrCodeSvg: response.qrCodeSvg,
+                    network: response.networkNote
+                });
             }
 
-            if (response.networkNote) {
-                networkNoteEl.textContent = response.networkNote;
-            }
-
-            if (response.finePrint) {
-                finePrint.textContent = response.finePrint;
-                finePrint.hidden = false;
-            }
-
-            const copyBtn = document.getElementById('cashier-deposit-copy');
-            if (copyBtn) {
-                copyBtn.onclick = () => {
-                    navigator.clipboard.writeText(response.address).then(() => {
-                        copyBtn.classList.add('copied');
-                        copyBtn.querySelector('.cashier-copy-text').textContent = 'Copied!';
-                        setTimeout(() => {
-                            copyBtn.classList.remove('copied');
-                            copyBtn.querySelector('.cashier-copy-text').textContent = 'Copy';
-                        }, 2000);
-                    });
-                };
-            }
-
-            setCashierDepositMessage('Deposit address generated successfully.', 'success');
+            const addressSection = document.getElementById('cashier-deposit-address-section');
+            if (addressSection) addressSection.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         } else {
             setCashierDepositMessage(response.error || 'Failed to generate deposit address.', 'error');
         }
     } catch (err) {
         console.error('Failed to create deposit address:', err);
         setCashierDepositMessage('Failed to generate deposit address. Please try again.', 'error');
-    } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Generate deposit address';
     }
 }
 
-function showExistingCashierAddressIfAny() {
-    // This would check for existing address - for now just focus currency select
+async function showExistingCashierAddressIfAny() {
     const currencySelect = document.getElementById('cashier-deposit-currency');
-    if (currencySelect) currencySelect.focus();
+    if (!currencySelect) return;
+
+    // Fetch the list of permanent addresses the user already has (cached after first call).
+    if (!cashierDepositState.existingAddresses) {
+        try {
+            const response = await requestJson('/api/user/deposits/addresses', { headers: authHeaders() });
+            cashierDepositState.existingAddresses = Array.isArray(response.addresses) ? response.addresses : [];
+        } catch (err) {
+            console.warn('Could not load existing deposit addresses:', err);
+            cashierDepositState.existingAddresses = [];
+        }
+    }
+
+    // If a coin is already selected and has a saved address, show it immediately.
+    if (cashierDepositState.currency) {
+        const existing = cashierDepositState.existingAddresses.find(
+            (a) => String(a.assetCode).toUpperCase() === cashierDepositState.currency
+        );
+        if (existing) {
+            renderDepositAddress(existing.payAddress, existing.qrCodeSvg, existing.network);
+        }
+    }
+}
+
+function renderDepositAddress(address, qrSvg, networkNote) {
+    const addressSection = document.getElementById('cashier-deposit-address-section');
+    const qrSection = document.getElementById('cashier-deposit-qr');
+    const addressEl = document.getElementById('cashier-deposit-address');
+    const qrImageEl = document.getElementById('cashier-deposit-qr-image');
+    const notesEl = document.getElementById('cashier-deposit-notes');
+    const finePrint = document.getElementById('cashier-deposit-fine-print');
+
+    if (addressEl) addressEl.textContent = address;
+    if (addressSection) addressSection.hidden = false;
+
+    if (qrSvg && qrImageEl) {
+        qrImageEl.innerHTML = qrSvg;
+        if (qrSection) qrSection.hidden = false;
+    }
+
+    if (networkNote && notesEl) {
+        notesEl.replaceChildren();
+        const note = document.createElement('p');
+        note.className = 'cashier-address-note';
+        note.textContent = networkNote;
+        notesEl.appendChild(note);
+    }
+
+    // Wire copy button
+    const copyBtn = document.getElementById('cashier-deposit-copy');
+    if (copyBtn) {
+        copyBtn.onclick = () => {
+            navigator.clipboard.writeText(address).then(() => {
+                copyBtn.classList.add('copied');
+                const text = copyBtn.querySelector('.cashier-copy-text');
+                if (text) text.textContent = 'Copied!';
+                setTimeout(() => {
+                    copyBtn.classList.remove('copied');
+                    if (text) text.textContent = 'Copy';
+                }, 2000);
+            });
+        };
+    }
+}
+
+async function autoLoadOrCreateDepositAddress() {
+    if (!cashierDepositState.currency || !cashierDepositState.network) return;
+
+    // Check if we already have a cached address for this coin.
+    const existing = (cashierDepositState.existingAddresses || []).find(
+        (a) => String(a.assetCode).toUpperCase() === cashierDepositState.currency
+    );
+
+    if (existing) {
+        renderDepositAddress(existing.payAddress, existing.qrCodeSvg, existing.network);
+        setCashierDepositMessage('Your deposit address is ready.', 'success');
+        return;
+    }
+
+    // No existing address — generate one automatically.
+    await createCashierDepositAddress();
 }
 
 function loadCashierDepositHistory() {
@@ -6502,62 +6651,103 @@ function setCashierDepositMessage(text, tone) {
 
 /* ------------------------------------------------------------------- cashier withdrawal */
 
-const cashierWithdrawState = { asset: '', network: '' };
+const cashierWithdrawState = { asset: '', network: '', minimumUsd: 1, maximumUsd: 10000 };
 
 async function loadCashierWithdrawalOptions() {
     const currencySelect = document.getElementById('cashier-withdraw-currency');
     const networkSelect = document.getElementById('cashier-withdraw-network');
-    const notice = document.getElementById('provider-notice');
-    if (notice) notice.hidden = true;
+    if (!currencySelect || !networkSelect) return;
 
     try {
         const response = await requestJson('/api/user/withdrawal-options', { headers: authHeaders() });
-        
+
         // Server returns: { assets: [...], cryptoOnly: true, minimumUsd, maximumUsd, limitsSource }
-        const assets = response.assets || [];
-        const minimumUsd = response.minimumUsd || 5;
-        const maximumUsd = response.maximumUsd || 10000;
+        const assets = Array.isArray(response.assets) ? response.assets : [];
+        const minimumUsd = Number(response.minimumUsd) || 1;
+        const maximumUsd = Number(response.maximumUsd) || 10000;
+        cashierWithdrawState.minimumUsd = minimumUsd;
+        cashierWithdrawState.maximumUsd = maximumUsd;
 
-        currencySelect.innerHTML = '<option value="">Select coin</option>';
-        assets.forEach((asset) => {
-            const option = document.createElement('option');
-            option.value = asset.code;
-            option.textContent = `${asset.code} — ${asset.label} ${asset.symbol ? `(${asset.symbol})` : ''}`;
-            option.disabled = false;
-            option.dataset.icon = getCryptoIcon(asset.code);
-            option.dataset.color = getCurrencyMeta(asset.code).color;
-            currencySelect.appendChild(option);
-        });
+        const currencyOptions = assets.map((asset) => ({
+            value: asset.code,
+            label: asset.code,
+            icon: getCryptoIconDataUrl(asset.code),
+            iconFallback: true,
+            color: getCurrencyMeta(asset.code).color,
+            monogram: asset.code
+        }));
 
-        currencySelect.onchange = () => {
-            cashierWithdrawState.asset = currencySelect.value;
-            networkSelect.innerHTML = '<option value="">Select network</option>';
-            networkSelect.disabled = true;
-            if (!cashierWithdrawState.asset) return;
+        setCashierSelectOptions(currencySelect, currencyOptions, 'Select coin');
+        currencySelect.disabled = currencyOptions.length === 0;
+        currencySelect.value = cashierWithdrawState.asset || '';
 
-            const selectedAsset = assets.find(a => a.code === cashierWithdrawState.asset);
-            if (selectedAsset && selectedAsset.networks) {
-                selectedAsset.networks.forEach((net) => {
-                    const option = document.createElement('option');
-                    option.value = net.value;
-                    option.textContent = net.label;
-                    option.disabled = false;
-                    option.dataset.providerCoin = net.providerCoin;
-                    option.dataset.minimumCoin = net.minimumCoin;
-                    option.dataset.estimatedFeeCoin = net.estimatedFeeCoin;
-                    option.dataset.requiresDestinationTag = net.requiresDestinationTag;
-                    option.dataset.addressHint = net.addressHint;
-                    networkSelect.appendChild(option);
-                });
+        const syncNetworks = (assetCode) => {
+            cashierWithdrawState.asset = assetCode || '';
+            cashierWithdrawState.network = '';
+
+            const asset = assets.find((entry) => entry.code === cashierWithdrawState.asset);
+            const networks = asset && Array.isArray(asset.networks) ? asset.networks : [];
+            const networkOptions = networks.map((net) => ({
+                value: net.value,
+                label: net.label,
+                icon: getNetworkIconDataUrl(net.value),
+                iconFallback: true,
+                color: '#6B7280',
+                monogram: String(net.value).slice(0, 3).toUpperCase(),
+                // Kept on the option object, not in `dataset`: the custom element serialises
+                // its options to JSON and only ever reads this object.
+                addressHint: net.addressHint || asset.addressHint || '',
+                requiresDestinationTag: net.requiresDestinationTag === true || asset.requiresDestinationTag === true,
+                minimumCoin: net.minimumCoin,
+                estimatedFeeCoin: net.estimatedFeeCoin
+            }));
+
+            setCashierSelectOptions(
+                networkSelect,
+                networkOptions,
+                networks.length === 1 ? networks[0].label : 'Select network'
+            );
+            networkSelect.disabled = networkOptions.length === 0;
+
+            // One network means there is nothing to choose, so choose it. The control stays
+            // disabled: a picker with a single answer is a label, not a question.
+            if (networkOptions.length === 1) {
+                networkSelect.value = networkOptions[0].value;
+                cashierWithdrawState.network = networkOptions[0].value;
             }
-            networkSelect.disabled = networkSelect.options.length <= 1;
             updateCashierWithdrawFields();
+            updateCashierWithdrawButtonLabel();
         };
 
-        networkSelect.onchange = () => {
-            cashierWithdrawState.network = networkSelect.value;
+        if (currencySelect._cashierWithdrawChange) {
+            currencySelect.removeEventListener('change', currencySelect._cashierWithdrawChange);
+        }
+        currencySelect._cashierWithdrawChange = (event) => {
+            syncNetworks(event.detail?.value ?? currencySelect.value);
+        };
+        currencySelect.addEventListener('change', currencySelect._cashierWithdrawChange);
+
+        if (networkSelect._cashierWithdrawNetworkChange) {
+            networkSelect.removeEventListener('change', networkSelect._cashierWithdrawNetworkChange);
+        }
+        networkSelect._cashierWithdrawNetworkChange = (event) => {
+            cashierWithdrawState.network = event.detail?.value ?? networkSelect.value;
             updateCashierWithdrawFields();
         };
+        networkSelect.addEventListener('change', networkSelect._cashierWithdrawNetworkChange);
+
+        // Restore the selection after a tab switch, if one was already made.
+        syncNetworks(cashierWithdrawState.asset);
+
+        const amountHint = document.getElementById('cashier-withdraw-amount-hint');
+        if (amountHint) {
+            amountHint.textContent = `Minimum $${minimumUsd.toFixed(2)}. Maximum $${maximumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
+        }
+        const amountInput = document.getElementById('cashier-withdraw-amount');
+        if (amountInput) {
+            amountInput.min = String(minimumUsd);
+            amountInput.max = String(maximumUsd);
+        }
 
         // Form submit
         const form = document.getElementById('cashier-withdraw-form');
@@ -6581,15 +6771,81 @@ async function loadCashierWithdrawalOptions() {
             };
         }
 
-        // Amount input conversion
-        const amountInput = document.getElementById('cashier-withdraw-amount');
-        if (amountInput) {
-            amountInput.addEventListener('input', updateCashierWithdrawConversion);
+        // Paste into the withdraw address field, and copy it back out.
+        const pasteBtn = document.getElementById('cashier-withdraw-paste');
+        const copyBtn = document.getElementById('cashier-withdraw-copy');
+        const withdrawAddressInput = document.getElementById('cashier-withdraw-address');
+        if (pasteBtn && withdrawAddressInput) {
+            pasteBtn.onclick = async () => {
+                try {
+                    const text = await navigator.clipboard.readText();
+                    withdrawAddressInput.value = text;
+                    withdrawAddressInput.dispatchEvent(new Event('input'));
+                } catch (err) {
+                    console.warn('Failed to paste from clipboard:', err);
+                }
+            };
+        }
+        if (copyBtn && withdrawAddressInput) {
+            copyBtn.onclick = async () => {
+                const value = withdrawAddressInput.value.trim();
+                if (!value) return;
+                try {
+                    await navigator.clipboard.writeText(value);
+                    const original = copyBtn.querySelector('.cashier-copy-text');
+                    if (original) original.textContent = 'Copied!';
+                    copyBtn.classList.add('copied');
+                    setTimeout(() => {
+                        if (original) original.textContent = 'Copy';
+                        copyBtn.classList.remove('copied');
+                    }, 2000);
+                } catch (err) {
+                    console.warn('Failed to copy to clipboard:', err);
+                }
+            };
+        }
+
+        // The submit state depends on the address and amount as well as the two pickers, so
+        // every field that feeds it gets a listener. Without these the button stayed disabled
+        // while the user typed and only a network change re-ran the check.
+        const addressInput = document.getElementById('cashier-withdraw-address');
+        const tagInput = document.getElementById('cashier-withdraw-tag');
+        const refreshSubmit = () => updateCashierWithdrawFields();
+        for (const el of [amountInput, addressInput, tagInput]) {
+            if (!el) continue;
+            if (el._cashierWithdrawRefresh) el.removeEventListener('input', el._cashierWithdrawRefresh);
+            el._cashierWithdrawRefresh = refreshSubmit;
+            el.addEventListener('input', refreshSubmit);
         }
 
     } catch (err) {
         console.error('Failed to load withdrawal options:', err);
         setCashierWithdrawMessage('Failed to load withdrawal options. Please try again.', 'error');
+    }
+}
+
+function updateCashierWithdrawButtonLabel() {
+    const coinEl = document.getElementById('cashier-withdraw-coin');
+    if (!coinEl) return;
+    const asset = cashierWithdrawState.asset || 'COIN';
+    coinEl.textContent = asset;
+}
+
+function updateCashierWithdrawConversionIcon() {
+    const icon = document.getElementById('cashier-withdraw-crypto-icon');
+    const conversion = document.getElementById('cashier-withdraw-conversion');
+    const asset = cashierWithdrawState.asset;
+    if (!icon || !conversion) return;
+    if (asset && !conversion.hidden) {
+        const src = getCryptoIconDataUrl(asset);
+        if (src) {
+            icon.src = src;
+            icon.hidden = false;
+        } else {
+            icon.hidden = true;
+        }
+    } else {
+        icon.hidden = true;
     }
 }
 
@@ -6610,10 +6866,10 @@ function updateCashierWithdrawFields() {
     if (addressHint) addressHint.textContent = '';
 
     // Get selected network option data
-    const selectedOption = networkSelect?.options[networkSelect?.selectedIndex];
-    const requiresTag = selectedOption?.dataset?.requiresDestinationTag === 'true';
-    const addressHintText = selectedOption?.dataset?.addressHint;
-    const estimatedFee = selectedOption?.dataset?.estimatedFeeCoin;
+    const selectedOption = selectedCashierOption(networkSelect);
+    const requiresTag = selectedOption?.requiresDestinationTag === true;
+    const addressHintText = selectedOption?.addressHint;
+    const estimatedFee = selectedOption?.estimatedFeeCoin;
 
     // Tag field for networks that need it (XRP, etc.)
     if (requiresTag) {
@@ -6631,16 +6887,18 @@ function updateCashierWithdrawFields() {
 
     // Enable/disable submit
     const balance = accountState.balance;
-    const hasBalance = Number.isFinite(balance) && balance >= 5;
+    const minimum = cashierWithdrawState.minimumUsd || 1;
+    const hasBalance = Number.isFinite(balance) && balance >= minimum;
     const addressInput = document.getElementById('cashier-withdraw-address');
     const hasAddress = addressInput && addressInput.value.trim().length > 0;
-    const hasAmount = amountInput && Number(amountInput.value) >= 5;
+    const hasAmount = amountInput && Number(amountInput.value) >= minimum;
 
     if (submitBtn) {
         submitBtn.disabled = !(hasAsset && hasNetwork && hasAddress && hasAmount && hasBalance);
     }
 
     updateCashierWithdrawConversion();
+    updateCashierWithdrawConversionIcon();
 }
 
 function updateCashierWithdrawConversion() {
@@ -6683,8 +6941,9 @@ async function submitCashierWithdrawal() {
     const address = addressInput?.value.trim();
     const amount = Number(amountInput?.value);
     const tag = tagInput?.value.trim();
+    const minimum = cashierWithdrawState.minimumUsd || 1;
 
-    if (!address || !Number.isFinite(amount) || amount < 5) return;
+    if (!address || !Number.isFinite(amount) || amount < minimum) return;
 
     submitBtn.disabled = true;
     submitBtn.textContent = 'Processing...';
@@ -6704,10 +6963,12 @@ async function submitCashierWithdrawal() {
             })
         });
 
+        // The server decides whether a confirmation code is needed based on the user's saved
+        // withdrawal_code_required preference. The client never second-guesses it: if the server
+        // says confirmed, we're done; if it says requiresConfirmation, show the code panel.
         if (response.requiresConfirmation) {
-            // Show confirmation panel
             showCashierWithdrawConfirmation(response);
-        } else if (response.success) {
+        } else if (response.success || response.message) {
             setCashierWithdrawMessage('Withdrawal submitted successfully.', 'success');
             setTimeout(() => {
                 resetCashierForms();
@@ -6728,11 +6989,9 @@ async function submitCashierWithdrawal() {
 function showCashierWithdrawConfirmation(data) {
     const confirmSection = document.getElementById('cashier-withdraw-confirm');
     const factsEl = document.getElementById('cashier-withdraw-confirm-facts');
-    const form = document.getElementById('cashier-withdraw-form');
-    const submitBtn = document.getElementById('cashier-withdraw-submit');
+    const entry = document.getElementById('cashier-withdraw-entry');
 
-    if (form) form.hidden = true;
-    if (submitBtn) submitBtn.hidden = true;
+    if (entry) entry.hidden = true;
     if (confirmSection) confirmSection.hidden = false;
 
     // Server may return either camelCase or snake_case property names
@@ -6745,14 +7004,16 @@ function showCashierWithdrawConfirmation(data) {
     const total = data.total || data.amount || amount;
 
     if (factsEl) {
+        // The address and tag are whatever the user typed, so they are escaped before they
+        // go anywhere near innerHTML.
         factsEl.innerHTML = `
-            <dt>Coin</dt><dd>${currency}</dd>
-            <dt>Network</dt><dd>${network}</dd>
-            <dt>Address</dt><dd>${address}</dd>
-            <dt>Amount</dt><dd>${amount}</dd>
-            ${tag ? `<dt>Tag/Memo</dt><dd>${tag}</dd>` : ''}
-            <dt>Network fee</dt><dd>${fee}</dd>
-            <dt>Total</dt><dd>${total}</dd>
+            <dt>Coin</dt><dd>${escapeHtml(String(currency || ''))}</dd>
+            <dt>Network</dt><dd>${escapeHtml(String(network || ''))}</dd>
+            <dt>Address</dt><dd>${escapeHtml(String(address || ''))}</dd>
+            <dt>Amount</dt><dd>${escapeHtml(String(amount))}</dd>
+            ${tag ? `<dt>Tag/Memo</dt><dd>${escapeHtml(String(tag))}</dd>` : ''}
+            <dt>Network fee</dt><dd>${escapeHtml(String(fee))}</dd>
+            <dt>Total</dt><dd>${escapeHtml(String(total))}</dd>
         `;
     }
 
@@ -6784,6 +7045,22 @@ function showCashierWithdrawConfirmation(data) {
         resendBtn.onclick = () => sendBtn?.click();
     }
 
+    // Back out of the confirmation step without submitting anything.
+    const cancelBtn = document.getElementById('cashier-withdraw-cancel');
+    if (cancelBtn) {
+        cancelBtn.onclick = () => {
+            if (confirmSection) confirmSection.hidden = true;
+            if (entry) entry.hidden = false;
+            setCashierWithdrawMessage('');
+            document.getElementById('cashier-withdraw-submit')?.focus();
+        };
+    }
+
+    const confirmBtn = document.getElementById('cashier-withdraw-confirm-btn');
+    if (confirmBtn) {
+        confirmBtn.onclick = () => confirmCashierWithdrawal();
+    }
+
     // Confirm form submit
     const codeInput = document.getElementById('cashier-withdraw-code');
     if (codeInput) {
@@ -6806,11 +7083,13 @@ async function confirmCashierWithdrawal() {
     }
 
     const confirmSection = document.getElementById('cashier-withdraw-confirm');
-    const form = document.getElementById('cashier-withdraw-form');
-    const submitBtn = document.getElementById('cashier-withdraw-submit');
+    const entry = document.getElementById('cashier-withdraw-entry');
+    const confirmBtn = document.getElementById('cashier-withdraw-confirm-btn');
 
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Confirming...';
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Confirming...';
+    }
     setCashierWithdrawMessage('');
 
     try {
@@ -6831,8 +7110,7 @@ async function confirmCashierWithdrawal() {
         if (response.success) {
             setCashierWithdrawMessage('Withdrawal confirmed and submitted.', 'success');
             if (confirmSection) confirmSection.hidden = true;
-            if (form) form.hidden = false;
-            if (submitBtn) submitBtn.hidden = false;
+            if (entry) entry.hidden = false;
             resetCashierForms();
             switchCashierTab('withdraw');
         } else {
@@ -6842,8 +7120,10 @@ async function confirmCashierWithdrawal() {
         console.error('Confirmation failed:', err);
         setCashierWithdrawMessage('Confirmation failed. Please try again.', 'error');
     } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Withdraw';
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = 'Confirm withdrawal';
+        }
     }
 }
 
@@ -6869,6 +7149,16 @@ function syncCashierTipBalance() {
     if (amountInput) amountInput.min = String(TIP_MINIMUM_USD);
     if (submitBtn) submitBtn.disabled = !Number.isFinite(available) || available < TIP_MINIMUM_USD;
 
+    // The form had no submit handler at all: pressing "Send tip" did nothing. Wire it here,
+    // where the tip tab is set up, rather than relying on a click listener in the markup.
+    const tipForm = document.getElementById('cashier-tip-form');
+    if (tipForm) {
+        tipForm.onsubmit = (event) => {
+            event.preventDefault();
+            submitCashierTip();
+        };
+    }
+
     const hint = document.getElementById('cashier-tip-amount-hint');
     if (hint) hint.textContent = `Minimum ${formatBalance(TIP_MINIMUM_USD)}. No maximum.`;
 
@@ -6887,19 +7177,90 @@ function syncCashierTipBalance() {
 }
 
 function loadCashierTipHistory() {
-    // Load tip history
     const historyList = document.getElementById('cashier-tip-history-list');
     const historyContainer = document.getElementById('cashier-tip-history');
     if (!historyList) return;
 
-    historyList.innerHTML = 'Loading...';
+    historyList.innerHTML = '<p class="cashier-field-hint">Loading tips...</p>';
     historyContainer.hidden = false;
 
-    // This would fetch tip history from the API
-    // For now, just show a placeholder
-    setTimeout(() => {
-        historyList.innerHTML = '<p class="cashier-field-hint">No tips sent yet.</p>';
-    }, 500);
+    requestJson('/api/user/tips', { headers: authHeaders(), cache: 'no-store' })
+        .then((result) => {
+            const rows = Array.isArray(result.rows) ? result.rows : [];
+            historyList.replaceChildren();
+            if (!rows.length) {
+                historyList.innerHTML = '<p class="cashier-field-hint">No tips yet.</p>';
+                return;
+            }
+            for (const row of rows) {
+                const sent = row.direction === 'sent';
+                const item = document.createElement('div');
+                item.className = 'cashier-history-item';
+                const sign = sent ? '–' : '+';
+                const amountCls = sent ? 'cashier-history-amount' : 'cashier-history-amount';
+                item.innerHTML = `
+                    <div class="cashier-history-info">
+                        <div class="cashier-history-recipient">${escapeHtml(row.counterparty || '—')}</div>
+                        <div class="cashier-history-meta">${sent ? 'Sent to' : 'Received from'} · ${formatDateTime ? formatDateTime(row.createdAt) : row.createdAt}</div>
+                    </div>
+                    <div class="cashier-history-amount" style="color:${sent ? 'var(--cashier-text)' : 'var(--cashier-emerald)'}">${sign}${formatBalance(Number(row.amount))}</div>
+                `;
+                historyList.appendChild(item);
+            }
+        })
+        .catch((err) => {
+            console.error('Failed to load tip history:', err);
+            historyList.innerHTML = '<p class="cashier-field-hint">Could not load tips.</p>';
+        });
+}
+
+function setCashierRedeemMessage(text, tone) {
+    const box = document.getElementById('cashier-redeem-message');
+    if (!box) return;
+    box.textContent = text || '';
+    box.classList.toggle('is-error', tone === 'error');
+    box.classList.toggle('is-success', tone === 'success');
+    box.hidden = !text;
+}
+
+function setupCashierRedeem() {
+    const form = document.getElementById('cashier-redeem-form');
+    if (!form || form._cashierRedeemReady) return;
+    form._cashierRedeemReady = true;
+    const submitBtn = document.getElementById('cashier-redeem-submit');
+    const codeInput = document.getElementById('cashier-redeem-code');
+
+    form.onsubmit = async (e) => {
+        e.preventDefault();
+        const code = codeInput ? codeInput.value.trim() : '';
+        if (!code) {
+            setCashierRedeemMessage('Enter a code.', 'error');
+            return;
+        }
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Redeeming...'; }
+        setCashierRedeemMessage('');
+        try {
+            const response = await requestJson('/api/user/redeem', {
+                method: 'POST',
+                headers: authHeaders(),
+                body: JSON.stringify({ code })
+            });
+            if (response.success) {
+                setCashierRedeemMessage('Code redeemed successfully.', 'success');
+                if (codeInput) codeInput.value = '';
+                refreshBalance();
+            } else {
+                setCashierRedeemMessage(response.error || 'Redeem failed.', 'error');
+            }
+        } catch (err) {
+            console.error('Redeem failed:', err);
+            // No redeem endpoint exists on the backend yet: say so plainly rather than
+            // pretending the code went through.
+            setCashierRedeemMessage('Redeem codes are not available yet.', 'error');
+        } finally {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Redeem'; }
+        }
+    };
 }
 
 async function submitCashierTip() {
@@ -6941,8 +7302,11 @@ async function submitCashierTip() {
         console.error('Tip failed:', err);
         setCashierTipMessage('Failed to send tip. Please try again.', 'error');
     } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send tip';
+        if (submitBtn) {
+            const available = accountState.balance;
+            submitBtn.disabled = !Number.isFinite(available) || available < TIP_MINIMUM_USD;
+            submitBtn.textContent = 'Send tip';
+        }
     }
 }
 
