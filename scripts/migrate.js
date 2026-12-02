@@ -71,7 +71,7 @@ async function runMigrations() {
         client = await pool.connect();
         // Build steps run against a fresh database, so lock waits should fail fast
         // instead of holding up a deployment.
-        await client.query("SET statement_timeout = '120s'");
+        await client.query("SET statement_timeout = '300s'");
         await client.query('SELECT pg_advisory_lock($1)', [migrationLockId]);
 
         await client.query(`
