@@ -37,8 +37,6 @@ require('dotenv').config();
 
 const { resolvePublicBaseUrl, isPubliclyReachable, defaultPort } = require('./src/services/publicBaseUrl');
 const { emailConfiguration } = require('./src/services/mailer');
-const { placeholderProblems, realCredential } = require('./src/services/credentials');
-const { stripeKeyMode, looksLikeSecretKey } = require('./src/services/stripeErrors');
 const nowPayments = require('./src/services/nowPayments');
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -103,34 +101,8 @@ function validateRuntimeConfiguration() {
                 'emails cannot be delivered. Set BREVO_API_KEY and EMAIL_FROM.'
             );
         }
-        // Placeholder-aware, so a deployment carrying only the example values is told that
-        // at startup instead of discovering it on a customer's first card payment.
-        const stripeProblems = placeholderProblems(process.env, ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET']);
-        if (stripeProblems.length === 0 && !looksLikeSecretKey(realCredential(process.env, 'STRIPE_SECRET_KEY'))) {
-            stripeProblems.push('STRIPE_SECRET_KEY is not a Stripe secret key (sk_test_... or sk_live_...).');
-        }
-        const hasStripe = stripeProblems.length === 0;
         const hasNowPayments = nowPayments.isConfigured() && Boolean(nowPayments.getIpnSecret());
-        if (stripeProblems.length > 0) {
-            console.warn(`Warning: card deposits are disabled because ${stripeProblems.join(' ')}`);
-        }
-        if (hasStripe) {
-            // A live key only charges if the account has finished activation. Stripe's refusal
-            // ("Your account cannot currently make live charges") happens on the first
-            // deposit, in front of a customer, and looks identical to a code fault. Naming the
-            // mode here means the log line beside the first failure already says which of the
-            // two it is.
-            const mode = stripeKeyMode();
-            console.log(`Card deposits enabled with a ${mode} Stripe key.`);
-            if (mode === 'live') {
-                console.log(
-                    'Note: a live key needs an activated Stripe account. If the first card deposit is refused with ' +
-                    '"cannot currently make live charges", finish verification in the Stripe dashboard or point ' +
-                    'STRIPE_SECRET_KEY at a test key (sk_test_...) for a sandbox run.'
-                );
-            }
-        }
-        if (!hasStripe && !hasNowPayments) {
+        if (!hasNowPayments) {
             console.warn('Warning: no payment provider credentials are set, so deposits are unavailable.');
         }
 
@@ -139,7 +111,7 @@ function validateRuntimeConfiguration() {
         // provider posts to this origin from the public internet and cannot resolve
         // localhost, so every IPN is silently undeliverable. Surfaced rather than assumed,
         // because from the outside it is indistinguishable from the provider being broken.
-        if (!isPubliclyReachable(publicBaseUrl.baseUrl) && (hasStripe || hasNowPayments)) {
+        if (!isPubliclyReachable(publicBaseUrl.baseUrl) && hasNowPayments) {
             console.warn(
                 `Warning: APP_BASE_URL is ${publicBaseUrl.baseUrl.origin}, which is not reachable from the ` +
                 'internet. Payment providers cannot deliver confirmations to it, so deposits will never be ' +
@@ -276,6 +248,48 @@ app.listen(port, () => {
     // First tick after a short delay so startup logs settle.
     setTimeout(runAutoPayoutsTick, 5000);
     setInterval(runAutoPayoutsTick, AUTO_PAYOUT_INTERVAL_MS);
+
+    // ---------------------------------------------------------------------------
+    // Unpaid-deposit expiry
+    // ---------------------------------------------------------------------------
+    //
+    // The same sweep the cron runs, on a much shorter beat, because the only thing this one
+    // closes is a deposit nobody paid.
+    //
+    // It ran on the daily cron alone, which is the right cadence for a recovery job and the
+    // wrong one for a countdown the reader can see. A deposit carries its own `expires_at`, and
+    // that deadline is shown on screen -- so a user watching a ten-minute window get no word at
+    // the end of it, then gets one at four in the morning, has been told the timer is not real.
+    // The absence of a notice is the entire content of this bug: nothing failed, the status
+    // changed correctly and on time, and the one thing that would have said so was a job that
+    // ran once a day.
+    //
+    // One minute. The work is a single indexed UPDATE over deposits already past their deadline,
+    // which is normally no rows at all, so the steady-state cost is one query a minute; and the
+    // rows it does close get a notice and an email within a minute of falling due, which is the
+    // promise the countdown on screen already makes.
+    //
+    // Safe to run beside the cron. The UPDATE is the claim: whichever pass gets the row flips
+    // the status, and the loser matches nothing, so the notice is recorded once. That is why
+    // this can be an ordinary interval rather than a replacement for the cron -- the cron stays
+    // as the backstop for a deployment that restarts less often than it times out.
+    const DEPOSIT_EXPIRY_INTERVAL_MS = 60_000;
+
+    async function runDepositExpiryTick() {
+        try {
+            const { expireUnpaidDeposits } = require('./src/services/depositReconciliation');
+            const closed = await expireUnpaidDeposits({ limit: 200 });
+            if (closed > 0) {
+                console.log(`Deposit expiry: closed ${closed} unpaid deposit(s) past their deadline.`);
+            }
+        } catch (error) {
+            console.error('Deposit expiry tick failed:', error.message);
+        }
+    }
+
+    // A minute in, so a restart does not race the first minute of an older process still exiting.
+    setTimeout(runDepositExpiryTick, 60_000);
+    setInterval(runDepositExpiryTick, DEPOSIT_EXPIRY_INTERVAL_MS);
 
     // Reconciliation starts later than sending: there is nothing in flight five seconds
     // after a cold start, and this way the first pass does not immediately re-read batches

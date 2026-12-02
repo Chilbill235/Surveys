@@ -355,7 +355,7 @@ test('a malformed token is refused before the database is touched', async () => 
 test('the link the email carries survives the gate that guards the page it points at', () => {
     // The emailed link is `/offers#magic=...`, and `/offers` is served by a page marked
     // `data-requires-session="true"`. A signed-out recipient therefore never sees that page:
-    // the session gate redirects to `/login?next=...`. If the magic fragment were dropped in
+    // the session gate redirects to `/u/login?next=...`. If the magic fragment were dropped in
     // that redirect, every magic link in every mailbox would be a dead link -- and the
     // symptom would be "the link does nothing" with nothing in any log to explain it.
     //
@@ -373,7 +373,7 @@ test('the link the email carries survives the gate that guards the page it point
     // What the gate does with it, reproduced here: the fragment is carried into `next`.
     const carry = parsed.hash.startsWith('#magic=') ? parsed.hash : '';
     assert.ok(carry, 'the gate carries the magic fragment across the redirect');
-    const loginUrl = `/login?next=${encodeURIComponent(`${parsed.pathname}${carry}`)}`;
+    const loginUrl = `/u/login?next=${encodeURIComponent(`${parsed.pathname}${carry}`)}`;
 
     // And what the reader does with what arrives: read `next`, find the fragment inside it.
     const carried = new URL(loginUrl, 'https://app.example.com').searchParams.get('next');

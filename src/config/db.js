@@ -15,6 +15,8 @@
 // is noise in production logs.
 require('dotenv').config({ quiet: true });
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 
 // ---------------------------------------------------------------------------
@@ -192,7 +194,36 @@ function computeSslOptions() {
     // A single-line env var cannot hold real newlines, so the escaped form is
     // expanded. A value that is present but empty after trimming is treated as
     // absent.
-    const ca = String(process.env.DATABASE_CA_CERT || '').replace(/\\n/g, '\n').trim();
+    let ca = String(process.env.DATABASE_CA_CERT || '').replace(/\\n/g, '\n').trim();
+
+    // A path is also accepted, because pasting a root certificate into a single-line env var is
+    // awkward enough that storing it in the repository is the natural thing to do -- and because a
+    // path used to be silently ignored here.
+    //
+    // It was ignored, not honoured: the literal text `./certs/isrgrootx1.pem` was handed to Node's
+    // `ca` option as if it were a certificate. Node could not parse it, found no CA in it, and
+    // carried on against its default trust store. The connection therefore worked and the setting
+    // appeared to be doing something, which is the worst outcome: it looked like certificate
+    // verification was pinned to the provider's root when in fact it was whatever Node ships with.
+    //
+    // A path whose file is missing is a warning, not a failure. On Vercel the repository is not
+    // deployed, so `./certs/...` does not exist there, and falling back to the default trust store
+    // is exactly the behaviour that has been working. Failing closed would take production down to
+    // enforce a certificate that was never being used.
+    if (ca && !ca.includes('-----BEGIN')) {
+        const certPath = path.resolve(process.cwd(), ca);
+        try {
+            ca = fs.readFileSync(certPath, 'utf8').trim();
+        } catch {
+            console.warn(
+                `DATABASE_CA_CERT looks like a file path (${process.env.DATABASE_CA_CERT}) but ${certPath} ` +
+                'could not be read, so the connection is falling back to Node\'s default trust store. ' +
+                'Either inline the certificate or remove the variable if that is what you intend.'
+            );
+            ca = '';
+        }
+    }
+
     if (ca) {
         return { ca, rejectUnauthorized: true };
     }

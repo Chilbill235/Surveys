@@ -104,7 +104,22 @@ function authHeaders() {
 }
 
 const offerState = { all: [], search: '', sort: 'featured', type: 'all' };
-const depositState = { options: null, method: 'crypto' };
+const depositState = {
+    options: null,
+    // The addresses this account already owns, keyed by our own asset code (`SOL`, `BTC`)
+    // rather than the provider's (`sol`, `btc`): the dropdown's values are the provider's and
+    // the server answers in ours, and reading one against the other is how a lookup silently
+    // misses.
+    //
+    // A cache rather than something re-fetched per interaction, because a saved permanent
+    // address never changes for the life of the account. Fetching on every dropdown move made
+    // the one thing the panel exists for -- "show me the QR for this coin" -- take as long as a
+    // round trip, which is the one delay nobody notices and everybody feels. Cached, switching
+    // coins paints synchronously.
+    savedAddresses: {},
+    savedAddressesLoaded: false,
+    savedAddressesLoading: false
+};
 /**
  * Ids of deposits already seen in a credited state.
  *
@@ -340,16 +355,46 @@ function toastAlreadyShown(title, message) {
  * never a link to nowhere.
  */
 const NOTIFICATION_TARGETS = {
+    // Every category the server records has an entry here.
+    //
+    // The list is exhaustive rather than a default plus a few cases, because a category with no
+    // entry renders a row with no destination: a bell full of things you cannot click is worse
+    // than an empty one, because it tells you the feature exists and does not work. A new category
+    // on the server has to be added here, and `notificationContract.test.js` reads the server's
+    // list and fails on the first one that is missing.
+    //
+    // Deposits and withdrawals point at the transactions section, which is where the record is.
+    // The stages -- pending, processing, paid, cancelled -- all land on the same page rather than
+    // each inventing an anchor, because the list is filtered by state there and a link that has to
+    // guess the filter is a link that lands on the wrong list. A notice that carries a record id
+    // is narrowed to that one row by `notificationTarget` below.
+    // A category with no record id can only ever name a list, so it points at the account page
+    // rather than a section of it. `notificationTarget` below narrows any of these to a single
+    // history row the moment the notice carries a record id, which is the common case.
     deposit: { href: '/account', label: 'View transactions' },
-    deposit_failed: { href: '/account', label: 'View transactions' },
-    withdrawal: { href: '/account', label: 'View withdrawals' },
-    // The three withdrawal stages, so a stage notification that arrives without a record id still
-    // has somewhere to go. The stages exist to keep the dedup index from collapsing them into one;
-    // that is a storage concern and has nothing to say about where the link points.
-    withdrawal_requested: { href: '/account', label: 'View withdrawals' },
-    withdrawal_paid: { href: '/account', label: 'View withdrawals' },
-    withdrawal_failed: { href: '/account', label: 'View withdrawals' },
+    'deposit_pending': { href: '/account', label: 'View transactions' },
+    'deposit_processing': { href: '/account', label: 'View transactions' },
+    'deposit_failed': { href: '/account', label: 'View transactions' },
+    'deposit_cancelled': { href: '/account', label: 'View transactions' },
+    withdrawal: { href: '/account', label: 'View transactions' },
+    'withdrawal_requested': { href: '/account', label: 'View transactions' },
+    'withdrawal_processing': { href: '/account', label: 'View transactions' },
+    'withdrawal_sending': { href: '/account', label: 'View transactions' },
+    'withdrawal_confirming': { href: '/account', label: 'View transactions' },
+    'withdrawal_paid': { href: '/account', label: 'View transactions' },
+    'withdrawal_failed': { href: '/account', label: 'View transactions' },
+    'withdrawal_cancelled': { href: '/account', label: 'View transactions' },
     reward: { href: '/account', label: 'View transactions' },
+    // A referral points at the Affiliates tab rather than the account list. The notice is about
+    // this account's earnings and the people it brought, and the account list is a list of money
+    // movements -- a referral is not one, so a link there lands the reader on a page with nothing
+    // matching what they were just told. `?tab=` is the parameter the tab strip uses, so the
+    // destination is a place rather than a full URL.
+    'referral': { href: '/account?tab=affiliates', label: 'View referrals' },
+    // A tip points at the account's own transactions. The notice is about money arriving, and the
+    // ledger is where money arriving is recorded -- the tip panel is a convenience view over the
+    // same fact, and a notice pointing at it would open on a page the reader did not ask for.
+    'tip_received': { href: '/account/transactions', label: 'View transactions' },
     survey: { href: '/offers', label: 'Browse offers' },
     magic: { href: '/offers', label: 'Sign in' }
 };
@@ -579,15 +624,134 @@ function dismissToast(id) {
     setTimeout(() => toast.remove(), 200);
 }
 
-/* ==========================================================================
-   Notification dropdown
-   --------------------------------------------------------------------------
-   A header bell that drops down a panel of recent notifications, mirroring the
-   toasts but keeping a dismissible history. Unread count is persisted in
-   `localStorage` so the badge survives a reload.
-   ========================================================================== */
+/**
+ * Shows an info dialog with a title and message, returns a promise that resolves
+ * when the user clicks OK.
+ */
+function showInfoDialog(title, message) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'dialog dialog-info';
+        dialog.innerHTML = `
+            <div class="dialog-panel">
+                <div class="dialog-heading">
+                    <h2>${escapeHtml(title)}</h2>
+                    <button type="button" class="icon-button" aria-label="Close">${'×'}</button>
+                </div>
+                <div class="dialog-body">
+                    <p>${escapeHtml(message)}</p>
+                </div>
+                <div class="dialog-actions">
+                    <button type="button" class="button button-accent" data-action="ok">OK</button>
+                </div>
+            </div>
+        `;
+        
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        
+        const closeBtn = dialog.querySelector('.icon-button');
+        const okBtn = dialog.querySelector('[data-action="ok"]');
+        
+        const cleanup = () => {
+            dialog.close();
+            dialog.remove();
+        };
+        
+        const onClose = () => {
+            cleanup();
+            resolve(false);
+        };
+        
+        const onOk = () => {
+            cleanup();
+            resolve(true);
+        };
+        
+        closeBtn.addEventListener('click', onClose);
+        okBtn.addEventListener('click', onOk);
+        dialog.addEventListener('close', onClose);
+    });
+}
 
-const NOTIFICATIONS_KEY = 'offerNetworkNotifications';
+/**
+ * Shows a dialog asking for a 6-digit code, returns the code or null if cancelled.
+ */
+function showCodeInputDialog(message) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'dialog dialog-code-input';
+        dialog.innerHTML = `
+            <div class="dialog-panel">
+                <div class="dialog-heading">
+                    <h2>Verify your email</h2>
+                    <button type="button" class="icon-button" aria-label="Close">${'×'}</button>
+                </div>
+                <div class="dialog-body">
+                    <p>${escapeHtml(message)}</p>
+                    <div class="code-input-group">
+                        <input type="text" id="code-input" maxlength="6" pattern="\d{6}" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" aria-label="6-digit code">
+                    </div>
+                </div>
+                <div class="dialog-actions">
+                    <button type="button" class="button button-light" data-action="cancel">Cancel</button>
+                    <button type="button" class="button button-accent" data-action="submit">Verify</button>
+                </div>
+            </div>
+        `;
+        
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        
+        const closeBtn = dialog.querySelector('.icon-button');
+        const cancelBtn = dialog.querySelector('[data-action="cancel"]');
+        const submitBtn = dialog.querySelector('[data-action="submit"]');
+        const codeInput = dialog.querySelector('#code-input');
+        
+        // Auto-focus and format input
+        setTimeout(() => codeInput.focus(), 100);
+        codeInput.addEventListener('input', (e) => {
+            e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+        });
+        
+        const cleanup = () => {
+            dialog.close();
+            dialog.remove();
+        };
+        
+        const onCancel = () => {
+            cleanup();
+            resolve(null);
+        };
+        
+        const onSubmit = () => {
+            const code = codeInput.value.trim();
+            if (code.length === 6 && /^\d{6}$/.test(code)) {
+                cleanup();
+                resolve(code);
+            } else {
+                codeInput.focus();
+            }
+        };
+        
+        closeBtn.addEventListener('click', () => {
+            cleanup();
+            resolve(null);
+        });
+        cancelBtn.addEventListener('click', () => {
+            cleanup();
+            resolve(null);
+        });
+        submitBtn.addEventListener('click', onSubmit);
+        codeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') onSubmit();
+        });
+        dialog.addEventListener('close', () => {
+            cleanup();
+            resolve(null);
+        });
+    });
+}
 const NOTIFICATIONS_LIMIT = 50;
 /** Recently pushed notifications, used to collapse one event that arrived twice. */
 const notificationDedupe = new Map();
@@ -635,10 +799,66 @@ function saveNotifications(list) {
 
 let notificationStore = loadNotifications();
 
-function unreadCount() {
-    return notificationStore.filter((n) => !n.read).length;
+/**
+ * Replaces the whole list, and repaints the bell from it.
+ *
+ * The one place `notificationStore` is assigned. The load path and the live poll both end here
+ * because they bring the same list by different routes -- a fetch on open, and the payload on
+ * every update -- and two assignments in two places is how a notification appears in one and not
+ * the other. The store is still written to `localStorage` so a reload before the first fetch
+ * lands has something to show rather than an empty bell.
+ */
+function replaceNotifications(list) {
+    // Normalised through `map` rather than assigned straight in, so a row from the server and a
+    // row written by this tab are the same shape before either is painted. The server sends
+    // `read` as a boolean and the tab may hold one written before a version bump; assigning
+    // either straight through means the bell reads two shapes.
+    //
+    // `v` is stamped on the way in, and that is load-bearing rather than tidiness: `loadNotifications`
+    // drops anything whose shape version is not this one, so a server row stored unstamped is
+    // filtered out on the next load and the bell empties itself every time the API was what
+    // filled it. Which is exactly what happened before the stamp existed.
+    notificationStore = list.map((entry) => ({
+        ...entry,
+        read: Boolean(entry?.read),
+        v: NOTIFICATION_SHAPE_VERSION
+    })).slice(-NOTIFICATIONS_LIMIT);
+    try {
+        window.localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(notificationStore));
+    } catch {
+        // Storage full or unavailable. The in-memory version still works for this tab, which is
+        // the whole reason the store is an array as well.
+    }
+    renderNotificationBell();
 }
 
+/**
+ * Fills the bell from the server.
+ *
+ * The server's list is authoritative and replaces whatever is in the tab rather than being merged
+ * into it. A deposit credited while the tab was closed has to appear; keeping the local copy as
+ * well would leave the bell showing a record of something that has since been read on another
+ * device, which is the state a bell cannot recover from on its own.
+ */
+async function hydrateNotifications() {
+    if (!getSessionToken()) return;
+    try {
+        const response = await fetch('/api/user/notifications', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        // A failure leaves the local store alone. A cleared bell is worse than a stale one: the
+        // tab still knows what happened before the request went out, and an empty bell tells the
+        // reader their history has been emptied rather than that this request failed.
+        if (!response.ok) return;
+        const body = await response.json();
+        const list = body.notifications || body.rows || [];
+        replaceNotifications(list);
+    } catch (error) {
+        // Non-fatal, and deliberately silent. Whatever the tab already had is still on screen, and
+        // the next live update brings the server's list anyway. An expired session is handled by
+        // the shared path rather than here.
+    }
 /**
  * Follows a notification's destination, including when it is the page already open.
  *
@@ -808,6 +1028,12 @@ function pushNotification({ title, message, tone = 'info', href = null, category
     if (notificationDropdown && !notificationDropdown.hidden) {
         renderNotificationList();
     }
+    // Sounded here rather than at each caller.
+    //
+    // Every caller that raises a notification is a caller that can forget the sound: there were
+    // four, and the one that gets forgotten is the one nobody notices until a reader says
+    // deposits stopped making a noise. One place, so it cannot be left out.
+    playNotificationSound();
 }
 
 function markNotificationRead(id) {
@@ -963,7 +1189,9 @@ function renderNotificationList() {
             link.addEventListener('click', (event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
                 event.preventDefault();
+                event.stopPropagation();
                 markNotificationRead(item.id);
+                closeNotificationDropdown();
                 followNotificationTarget(target.href);
             });
             link.innerHTML = `
@@ -1003,7 +1231,9 @@ function iconSvgFor(item) {
 }
 
 function formatTimeAgo(ts) {
-    const seconds = Math.round((Date.now() - ts) / 1000);
+    const date = new Date(ts);
+    if (!date || Number.isNaN(date.getTime())) return 'unknown';
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
     if (seconds < 60) return 'now';
     const minutes = Math.round(seconds / 60);
     if (minutes < 60) return `${minutes}m ago`;
@@ -1031,6 +1261,106 @@ const notificationBells = [
     document.getElementById('notification-bell'),
     document.getElementById('notification-bell-mobile')
 ].filter(Boolean);
+
+/**
+ * Wallet dropdown handling.
+ */
+const walletDropdown = document.getElementById('wallet-dropdown');
+const walletTrigger = document.getElementById('header-wallet-btn');
+const walletDropdownBalance = document.getElementById('wallet-dropdown-balance-amount');
+const walletTabs = document.querySelectorAll('.wallet-dropdown-tab');
+const walletTabPanels = {
+    deposit: document.getElementById('wallet-tabpanel-deposit'),
+    withdraw: document.getElementById('wallet-tabpanel-withdraw'),
+    tip: document.getElementById('wallet-tabpanel-tip')
+};
+const walletDropdownBtns = document.querySelectorAll('.wallet-dropdown-btn');
+
+function toggleWalletDropdown() {
+    if (!walletDropdown || !walletTrigger) return;
+    const isOpen = !walletDropdown.hidden;
+    walletDropdown.hidden = isOpen;
+    walletTrigger.setAttribute('aria-expanded', String(!isOpen));
+    if (!isOpen) {
+        updateWalletDropdownBalance();
+    }
+}
+
+function closeWalletDropdown() {
+    if (!walletDropdown || !walletTrigger) return;
+    walletDropdown.hidden = true;
+    walletTrigger.setAttribute('aria-expanded', 'false');
+}
+
+function updateWalletDropdownBalance() {
+    if (!walletDropdownBalance) return;
+    const balance = accountState.balance;
+    walletDropdownBalance.textContent = Number.isFinite(balance) ? formatBalance(balance) : '--';
+}
+
+function switchWalletTab(tabName) {
+    for (const [name, panel] of Object.entries(walletTabPanels)) {
+        if (panel) panel.hidden = name !== tabName;
+    }
+    for (const tab of walletTabs) {
+        const isActive = tab.dataset.tab === tabName;
+        tab.classList.toggle('is-active', isActive);
+        tab.setAttribute('aria-selected', String(isActive));
+    }
+}
+
+function initWalletDropdown() {
+    if (!walletDropdown || !walletTrigger) return;
+
+    // Update balance when it changes
+    const originalPaintBalanceCluster = paintBalanceCluster;
+    paintBalanceCluster = function(...args) {
+        originalPaintBalanceCluster.apply(this, args);
+        updateWalletDropdownBalance();
+    };
+
+    walletTrigger.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleWalletDropdown();
+    });
+
+    // Tab switching
+    for (const tab of walletTabs) {
+        tab.addEventListener('click', () => {
+            switchWalletTab(tab.dataset.tab);
+        });
+    }
+
+    // Action buttons
+    for (const btn of walletDropdownBtns) {
+        btn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            closeWalletDropdown();
+            const action = btn.dataset.action;
+            if (action === 'deposit') openDeposits();
+            else if (action === 'withdraw') openWithdrawal();
+            else if (action === 'tip') openTipDialog();
+        });
+    }
+
+    // Close on outside click
+    document.addEventListener('click', (event) => {
+        if (!walletDropdown || walletDropdown.hidden) return;
+        if (walletDropdown.contains(event.target)) return;
+        if (walletTrigger === event.target || walletTrigger.contains(event.target)) return;
+        closeWalletDropdown();
+    });
+
+    // View all link
+    const viewAllLink = walletDropdown.querySelector('.wallet-dropdown-view-all');
+    if (viewAllLink) {
+        viewAllLink.addEventListener('click', (event) => {
+            event.preventDefault();
+            closeWalletDropdown();
+            window.location.href = viewAllLink.href;
+        });
+    }
+}
 
 function toggleNotificationDropdown() {
     if (!notificationDropdown || notificationBells.length === 0) return;
@@ -1088,6 +1418,9 @@ function initNotifications() {
         event.stopPropagation();
         clearAllNotifications();
     });
+
+    // Initialize wallet dropdown
+    initWalletDropdown();
 }
 
 function escapeHtml(value) {
@@ -1269,7 +1602,18 @@ function withdrawalStateSeen(id, status) {
 }
 // `codeFor` is the amount/coin/destination a confirmation code was issued for, or null. It
 // exists so an edit after the code arrived is caught in the form instead of at the server.
-const withdrawState = { options: null, method: 'paypal', asset: '', network: '', codeFor: null };
+/**
+ * The withdrawal panel's state.
+ *
+ * `method` is `crypto` and nothing else -- PayPal and Venmo were removed, so a default of
+ * `'paypal'` selected a method the server refuses, and the panel opened showing an error the
+ * reader had not caused.
+ *
+ * `assetSelect` holds the currency picker once built. Kept on the state so it is built once per
+ * page rather than once per options load, which would tear down and rebuild an open listbox
+ * every time the balance moved.
+ */
+const withdrawState = { options: null, method: 'crypto', asset: '', network: '', codeFor: null, assetSelect: null };
 const accountState = { balance: NaN };
 /**
  * Whether this user wants deposit and withdrawal email, and whether we have actually asked.
@@ -1280,7 +1624,6 @@ const accountState = { balance: NaN };
  * read -- which for a user who genuinely did switch it off is the more annoying of the two,
  * because the switch would jump under their cursor.
  */
-const emailPrefState = { enabled: true, loaded: false, saving: false };
 
 /**
  * The display name and profile picture, and whether the form is showing unsaved edits.
@@ -1310,6 +1653,21 @@ const profileState = {
     // The numeric account id, used only for the support reference. It identifies the
     // account to a human and grants nothing, which is why it is safe to put on the clipboard.
     accountId: null,
+    // The permanent identifier and the account's own share code, both from `/api/user/profile`.
+    // Neither is ever editable from the client -- `username` is refused by a database trigger
+    // (migration 035) -- so they are held only to be rendered.
+    username: '',
+    referralCode: '',
+    // The total earned through sharing this account's referral code. Read from the database
+    // rather than hardcoded, so the panel shows whatever the server holds. See migration 036.
+    referralEarnings: 0,
+    // The accounts this one referred, newest first. Loaded separately from the profile because it
+    // is a list and the profile is a scalar: asking for both in one statement would mean one of
+    // them paginates and the other does not, and the panel only ever wants the first page.
+    referrals: [],
+    referralsLoaded: false,
+    referralsLoading: false,
+    referralsError: null,
     saved: { displayName: '', avatarData: null },
     loaded: false,
     saving: false,
@@ -1503,19 +1861,26 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // All of them are optional, because each page carries only the ones it owns, and all of
     // them ship `disabled` in the markup: a listener is not optional for them, or
     // `syncAccountControls()` would enable a control that looks live and does nothing.
-    document.getElementById('account-deposit-btn')?.addEventListener('click', openDeposits);
-    document.getElementById('account-withdraw-btn')?.addEventListener('click', openWithdrawal);
+    //
+    // The header's Wallet button lands on Deposit rather than Withdraw: a withdrawal needs funds
+    // to withdraw, so opening on it greets a fresh account with a form it cannot use.
+    document.getElementById('header-wallet-btn')?.addEventListener('click', () => openCashier('deposit'));
+
+    // The cashier tab bar. One unified dialog with tabs for Deposit/Withdraw/Tip/Redeem/Coin.
+    document.querySelectorAll('[data-cashier-tab]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const target = button.dataset.cashierTab;
+            const cashierDialog = document.getElementById('cashier-dialog');
+            if (!cashierDialog) return;
+            // If the target tab is already active, do nothing
+            const activeTab = cashierDialog.querySelector('.cashier-tab.is-active');
+            if (activeTab?.dataset.cashierTab === target) return;
+            switchCashierTab(target);
+        });
+    });
     document.getElementById('account-password-btn')?.addEventListener('click', openPasswordReset);
     // The menu's own items. Each closes the menu first, so the panel is never left hanging
     // over whatever the item just opened.
-    document.getElementById('account-menu-deposit')?.addEventListener('click', () => {
-        closeAccountMenu();
-        openDeposits();
-    });
-    document.getElementById('account-menu-withdraw')?.addEventListener('click', () => {
-        closeAccountMenu();
-        openWithdrawal();
-    });
     document.getElementById('account-menu-signout')?.addEventListener('click', () => {
         closeAccountMenu();
         signOut({ leave: true });
@@ -1531,6 +1896,56 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('account-copy-ref-btn')?.addEventListener('click', copyAccountReference);
     document.getElementById('account-revoke-sessions-btn')?.addEventListener('click', revokeAllSessions);
     document.getElementById('profile-save')?.addEventListener('click', saveProfile);
+    document.getElementById('profile-edit-open')?.addEventListener('click', openProfileDialog);
+    document.getElementById('profile-dialog-close')?.addEventListener('click', closeProfileDialog);
+    // "Sign out" here only closes this browser tab, because the token lives in sessionStorage. On
+    // a shared or borrowed device the previous user reopens the page and is still signed in, and
+    // that is what someone is actually asking about when they go looking for a sign-out button --
+    // so the section has two rows and they do different things. This is the one that leaves.
+    document.getElementById('account-signout-this-device-btn')?.addEventListener('click', () => { signOut({ leave: true }); });
+    // The other ends every session everywhere, which is the one that matters on a device that is
+    // not this one.
+    document.getElementById('account-revoke-sessions-btn')?.addEventListener('click', revokeAllSessions);
+    document.getElementById('two-factor-goto-passkey')?.addEventListener('click', focusPasskeyCard);
+
+    // The tip form. `submit` rather than a click listener, so the button works from the keyboard
+    // the way every other form in the app does.
+    document.getElementById('tip-form')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submitTip();
+    });
+
+    // The password reveal.
+    //
+    // `aria-pressed` rather than a label that changes between "Show" and "Hide": the button's job
+    // is to be in one of two states, and a screen reader announcing a changed label means the
+    // reader has to go back and re-locate the control to hear what it now says. A pressed state
+    // is announced on the control itself.
+    document.getElementById('account-password-toggle')?.addEventListener('click', (event) => {
+        const input = document.getElementById('account-password');
+        const button = event.currentTarget;
+        if (!input) return;
+        const revealed = input.type === 'text';
+        input.type = revealed ? 'password' : 'text';
+        button.setAttribute('aria-pressed', String(!revealed));
+        button.setAttribute('aria-label', revealed ? 'Show password' : 'Hide password');
+        // Caret to the end, because flipping the type moves it to the start in some browsers and
+        // a password field that resets your cursor mid-edit is maddening.
+        try {
+            input.setSelectionRange(input.value.length, input.value.length);
+        } catch {
+            // Some input types refuse selection APIs. Nothing to do about it.
+        }
+    });
+    document.getElementById('tip-max')?.addEventListener('click', () => {
+        const amount = document.getElementById('tip-amount');
+        const balance = accountState.balance;
+        if (!amount || !Number.isFinite(balance)) return;
+        amount.value = Math.max(0, balance).toFixed(2);
+    });
+    for (const id of ['tip-username', 'tip-amount']) {
+        document.getElementById(id)?.addEventListener('input', () => setTipMessage(''));
+    }
     document.getElementById('profile-display-name')?.addEventListener('input', (event) => {
         profileState.displayName = event.target.value;
         updateProfileDirty();
@@ -1559,10 +1974,13 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         profileState.avatarData = null;
         updateProfileDirty();
     });
-    document.getElementById('money-emails-toggle')?.addEventListener('change', (event) => {
-        saveEmailPreference(event.target.checked);
-    });
     document.getElementById('account-form')?.addEventListener('submit', connectAccount);
+    // The referral field follows its checkbox, both ways. Ticking reveals it; unticking takes it
+    // away again, so a reader who ticked it by accident is not left with a box they did not ask
+    // for and a code they did not type.
+    document.getElementById('account-has-referral')?.addEventListener('change', (event) => {
+        setReferralOpen(event.target.checked);
+    });
     document.getElementById('withdraw-form')?.addEventListener('submit', submitWithdrawal);
     document.getElementById('withdraw-code-send')?.addEventListener('click', sendWithdrawalCode);
     document.getElementById('withdraw-code-resend')?.addEventListener('click', sendWithdrawalCode);
@@ -1573,43 +1991,12 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('deposit-form')?.addEventListener('submit', createDeposit);
 
-    document.querySelectorAll('[data-deposit-method]').forEach((button) => {
-        button.addEventListener('click', () => {
-            if (button.disabled) return;
-            depositState.method = button.dataset.depositMethod;
-            updateDepositFields();
-        });
-    });
-    document.querySelectorAll('[data-deposit-amount]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const amount = document.getElementById('deposit-amount');
-            if (!amount) return;
-            amount.value = button.dataset.depositAmount;
-            syncDepositPresets();
-            amount.focus();
-        });
-    });
-    document.getElementById('deposit-amount')?.addEventListener('input', () => {
-        syncDepositPresets();
-        // Re-checked on every keystroke so the "provider will refuse this" state appears and
-        // clears as the amount crosses the floor, rather than only after a failed submit.
-        validateDepositAmount();
-    });
-    document.getElementById('deposit-max')?.addEventListener('click', setMaximumDepositAmount);
+    // Changing coin re-reads the provider's options for the pair, so the panel's note about
+    // what will be accepted is always about the coin currently selected rather than the one the
+    // panel was opened with.
     document.getElementById('deposit-currency')?.addEventListener('change', () => {
         clearDepositMessage();
-        // The provider's minimum and maximum are both per currency pair, so switching coins
-        // can change the range that will be accepted. Leaving the previous coin's limits in
-        // place either blocks a valid amount or lets an invalid one through to the server.
-        const amount = document.getElementById('deposit-amount');
-        if (!amount) return;
-        amount.min = String(minimumForSelectedCurrency());
-        amount.max = String(maximumForSelectedCurrency());
-        // The bounds alone are not enough: the value already typed may now be outside them.
-        clampDepositAmountToRange();
-        updateDepositAmountHint();
-        updateCoinSummary();
-        syncDepositPresets();
+        loadDepositOptions().then(showExistingAddressIfAny);
     });
 
     document.getElementById('withdraw-asset-options')?.addEventListener('change', (event) => {
@@ -1639,7 +2026,18 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         updateWithdrawSummary();
         amount.focus();
     });
-    document.getElementById('withdraw-address')?.addEventListener('input', clearWithdrawMessage);
+    document.getElementById('withdraw-address')?.addEventListener('input', (event) => {
+        clearWithdrawMessage();
+        // A TRON address rules out every other chain, so it is allowed to pick the network for
+        // the reader. A `0x` address is left alone -- see `guessNetworkFromAddress`.
+        const guessed = guessNetworkFromAddress(event.target.value);
+        if (guessed && guessed !== withdrawState.network) {
+            withdrawState.network = guessed;
+            const select = document.getElementById('withdraw-network');
+            if (select) select.value = guessed;
+            updateWithdrawSummary();
+        }
+    });
 
     document.querySelectorAll('[data-auth-mode]').forEach((button) => {
         button.addEventListener('click', () => setAuthMode(button.dataset.authMode));
@@ -1677,13 +2075,23 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // and exchange it for a session silently.
     checkMagicLinkReturn();
 
+    // Referral link returned from a share. `/r/CODE` redirects here as
+    // `/u/register?ref=CODE`, so the form arrives with the referral box already ticked and the
+    // code in it.
+    checkReferralLinkReturn();
+
     // The sign-in page needs nothing here: the form is the page, and focusing the email
     // field is the useful default. A magic link is the exception -- it signs in on its own,
     // and focusing a password box over the top of it asks someone who is already signed in
     // to sign in again.
     if (!getSessionToken() && !magicLinkPending) {
         if (window.RewardZoneSession?.isLoginPath()) {
-            setAuthMode('login');
+            // Default to sign in, unless a link explicitly asked for the create-account tab. A
+            // shared referral link arrives with `?mode=register`, and the switch above has already
+            // made it; this must not quietly switch it back, or the link lands on "Sign in" with
+            // the code sitting in a field that is not on screen -- which reads as a broken link.
+            const requested = new URLSearchParams(window.location.search).get('mode');
+            if (requested !== 'register') setAuthMode('login');
             document.getElementById('account-email')?.focus();
         } else {
             // The dialog on a page that is legitimately reachable signed out -- the header's
@@ -1738,7 +2146,15 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-mirror]').forEach((barButton) => {
         const target = document.getElementById(barButton.dataset.mirror);
         if (!target) return;
-        barButton.addEventListener('click', () => target.click());
+        barButton.addEventListener('click', () => {
+            // If the bar button specifies a cashier tab, open that directly
+            const cashierTab = barButton.dataset.cashierTab;
+            if (cashierTab) {
+                openCashier(cashierTab);
+            } else {
+                target.click();
+            }
+        });
     });
 
     document.querySelectorAll('[data-close]').forEach((button) => {
@@ -1748,6 +2164,14 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // The header's balance cluster: the popover, the coin list inside it, and the two display
+    // preferences in the settings dialog it opens. Wired here rather than where it is painted so
+    // a page that has the markup but never opens the panel still gets working controls.
+    wireBalanceCluster();
+    initWalletSettings();
+    initNotificationSounds();
+    initAccountTabs();
+
     // Any dialog dismisses on a backdrop click or Escape. Native <dialog> handles
     // Escape, but a click outside the panel does not close it by default.
     document.querySelectorAll('dialog').forEach((dialog) => {
@@ -1756,8 +2180,12 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    document.getElementById('withdraw-dialog')?.addEventListener('close', () => {
-        setFormMessage('withdraw-message', '');
+    document.getElementById('cashier-dialog')?.addEventListener('close', () => {
+        // Clear any messages when cashier dialog closes
+        for (const id of ['cashier-deposit-message', 'cashier-withdraw-message', 'cashier-tip-message']) {
+            const el = document.getElementById(id);
+            if (el) { el.textContent = ''; el.hidden = true; el.classList.remove('is-error', 'is-success'); }
+        }
     });
 
     document.getElementById('deposit-success-close')?.addEventListener('click', () => {
@@ -1766,8 +2194,6 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
 
     syncAccountControls();
     initAccountMenu();
-    syncDepositPresets();
-    updateDepositFields();
     updateWithdrawFields();
     refreshBalance();
     initNotifications();
@@ -1789,12 +2215,10 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
             startLiveSync();
             paintLiveIndicator();
         });
-        loadEmailPreference();
         loadProfile();
     } else {
         startLiveSync();
         paintLiveIndicator();
-        renderEmailPreference();
         renderProfileEditor();
     }
 
@@ -2154,9 +2578,9 @@ function applyLiveUpdate(payload) {
             // needs to repaint, so `null` is coerced to `0` for display but is not treated as a
             // reward transition.
             applyBalance(payload.balance ?? '0', payload.demoBalance ?? '0');
-            if (isDialogOpen('withdraw-dialog')) {
-                updateWithdrawFields();
-                updateWithdrawAmountHint();
+            const cashierDialog = document.getElementById('cashier-dialog');
+            if (cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-withdraw:not([hidden])')) {
+                updateCashierWithdrawFields();
             }
         }
     }
@@ -2167,6 +2591,11 @@ function applyLiveUpdate(payload) {
     // issuing its own request for it.
     lastKnownDeposits = deposits;
 
+    // The activity panel, repainted from these same lists rather than by asking for them again.
+    // A second fetch would be the same two lists over the wire several times a minute, forever,
+    // to render a panel that is on screen the whole time.
+    renderLiveActivity(deposits, withdrawals);
+
     // Whether a payment is still outstanding decides how fast the next check is, and it is
     // also what the "waiting for payment" hint in the deposit panel reads from.
     liveState.awaitingDeposit = deposits.some((item) => {
@@ -2174,11 +2603,15 @@ function applyLiveUpdate(payload) {
         return status !== 'confirmed' && status !== 'failed' && status !== 'expired';
     });
 
-    if (isDialogOpen('deposit-dialog')) {
+    const cashierDialog = document.getElementById('cashier-dialog');
+    const isDepositPanelOpen = cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-deposit:not([hidden])');
+    const isWithdrawPanelOpen = cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-withdraw:not([hidden])');
+
+    if (isDepositPanelOpen) {
         renderHistoryInto('deposit-history', deposits, 'deposit', 'No deposits yet.');
         paintDepositStatus();
     }
-    if (isDialogOpen('withdraw-dialog')) {
+    if (isWithdrawPanelOpen) {
         renderHistoryInto('withdrawal-history', withdrawals, 'withdrawal', 'No withdrawals yet.');
     }
 
@@ -2214,7 +2647,8 @@ function applyLiveUpdate(payload) {
             // Announce the credit everywhere: when the dialog is open the user sees the
             // success screen, otherwise they get just the toast and bell so the money
             // arriving is an event, not a number they have to be watching for.
-            if (isDialogOpen('deposit-dialog')) {
+            const cashierDialog = document.getElementById('cashier-dialog');
+            if (cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-deposit:not([hidden])')) {
                 showDepositSuccess(item);
             } else {
                 notifyDepositConfirmed(item);
@@ -2260,6 +2694,24 @@ function applyLiveUpdate(payload) {
     // -- an `adjustment`, a `bonus`, a row with no type this client knows -- is announced with
     // whatever description the ledger carries, or not at all if there is nothing to say.
     const transactions = Array.isArray(payload.transactions) ? payload.transactions : [];
+
+    // The server's notifications, on the same poll that brings everything else.
+    //
+    // A notification raised by a path this tab cannot see -- the reconciliation cron settling a
+    // payout, a stage recorded on another device -- moves none of the fields the version covers,
+    // so without it on the payload the bell stays empty until a reload. Which is the whole reason
+    // the notifications table exists rather than the bell being assembled in the browser.
+    if (Array.isArray(payload.notifications)) {
+        const incoming = payload.notifications;
+        // Announce what is new to this tab, before the list replaces what it had.
+        //
+        // Without this a tip -- or any notification raised by a path this tab cannot see -- landed
+        // in the bell and nowhere else, and the bell is the one place a reader does not look. The
+        // ids already known are compared first so a poll that carries the same rows ten times a
+        // minute does not announce them ten times; the toast is for the arrival, not the presence.
+        announceNewNotifications(incoming, notificationStore);
+        replaceNotifications(incoming);
+    }
     let newLedgerRows = 0;
     for (const entry of transactions) {
         const id = String(entry?.id ?? '');
@@ -2306,9 +2758,19 @@ function applyLiveUpdate(payload) {
         // phrase that carries the meaning, not by a word inserted earlier in the line. That also
         // keeps them distinguishable to anything reading the text, which is what stops a demo
         // reward being reported as spendable money.
-        const balanceLabel = isDemo ? 'your demo balance' : 'your balance';
+                const balanceLabel = isDemo ? 'your demo balance' : 'your balance';
         const message = `${formatBalance(amount)} added to ${balanceLabel} from ${what}.`;
-        showToast(title, message, { tone: isDemo ? 'info' : 'success', category: 'reward' });
+
+        // A demo reward is recorded but not toasted.
+        //
+        // Completing a survey is one click, so a reader working through a catalogue can earn four
+        // in a minute and get four full-width toasts stacked over the page they are trying to
+        // read -- each one styled as a balance change. The bell keeps the record; a toast would
+        // interrupt, and it would be interrupting to say something the reader just caused and can
+        // already see in the balance.
+        if (!isDemo) {
+            showToast(title, message, { tone: 'success', category: 'reward' });
+        }
         pushNotification({
             title,
             message,
@@ -2365,7 +2827,8 @@ function applyLiveUpdate(payload) {
  */
 function paintDepositStatus() {
     if (!activeDeposit || !activeDeposit.note) return;
-    if (!isDialogOpen('deposit-dialog')) return;
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (!cashierDialog?.open || !cashierDialog.querySelector('#cashier-panel-deposit:not([hidden])')) return;
 
     const rows = lastKnownDeposits;
     if (!rows.length) return;
@@ -2496,16 +2959,27 @@ function noteBalanceChange(previous, next) {
     if (!Number.isFinite(previous) || !Number.isFinite(next) || previous === next) return;
     balanceChangedAt = Date.now();
 
-    const figure = document.getElementById('account-balance-main');
-    if (figure) {
+// Both figures that moved, so the flash is visible whether the reader is looking at the
+    // collapsed trigger or has the panel open. It used to be the removed balance card's id,
+    // which meant the highlight ran on an element that is not on the page -- invisible, and free.
+    //
+    // Written as a list rather than two blocks because the reset-then-reflow dance has to happen
+    // on each of them, and doing it twice by hand is how one of them ends up missing.
+    for (const id of ['balance-trigger-amount', 'balance-panel-cash']) {
+        const figure = document.getElementById(id);
+        if (!figure) continue;
         figure.classList.remove('is-updated');
         // Re-adding without a reflow in between does not restart a CSS animation, and this
         // class is the only thing the highlight runs off.
         void figure.offsetWidth;
         figure.classList.add('is-updated');
-        window.clearTimeout(balanceFlashTimer);
-        balanceFlashTimer = setTimeout(() => figure.classList.remove('is-updated'), BALANCE_FLASH_MS);
     }
+    window.clearTimeout(balanceFlashTimer);
+    balanceFlashTimer = setTimeout(() => {
+        for (const id of ['balance-trigger-amount', 'balance-panel-cash']) {
+            document.getElementById(id)?.classList.remove('is-updated');
+        }
+    }, BALANCE_FLASH_MS);
 
     // Wording, not a celebration. Which of the two it is, though, is worth saying: a rise is a
     // reward landing, which is the moment the card exists to report, and a fall is a withdrawal
@@ -2590,7 +3064,12 @@ function paintBalanceFreshness(force = false) {
 /* ---------------------------------------------------------------- helpers */
 
 async function requestJson(url, options = {}) {
-    const response = await fetch(url, options);
+    const headers = new Headers(options.headers);
+    // Auto-set Content-Type for JSON bodies if not already set
+    if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+    }
+    const response = await fetch(url, { ...options, headers });
     const contentType = response.headers.get('content-type') || '';
     const payload = contentType.includes('application/json')
         ? await response.json()
@@ -2599,10 +3078,6 @@ async function requestJson(url, options = {}) {
     if (!response.ok) {
         const error = new Error(payload?.error || payload || 'The request could not be completed.');
         error.status = response.status;
-        // The parsed body rides along on the error so a caller can act on a structured
-        // refusal instead of only being able to print its message. `login` answers 403 with
-        // `requiresVerification`, and that is routing information rather than a dead end: it
-        // means "show the code screen", not "something went wrong".
         error.payload = payload;
         throw error;
     }
@@ -2654,9 +3129,6 @@ function signOut({ leave = false } = {}) {
     sessionStorage.removeItem(accountEmailKey);
     // The switch belongs to the session that just ended. Left painted at whatever it was, it
     // would show the previous user's setting to whoever signs in next on this tab.
-    emailPrefState.enabled = true;
-    emailPrefState.loaded = false;
-    emailPrefState.saving = false;
     // The profile belongs to the session that just ended, and it is the sharper case of the
     // same problem: a name and a picture left painted belong to someone who is no longer
     // signed in, and the next person to use this tab would be looking at their own account
@@ -2672,7 +3144,6 @@ function signOut({ leave = false } = {}) {
     const profileNameInput = document.getElementById('profile-display-name');
     if (profileNameInput) profileNameInput.value = '';
     syncAccountControls();
-    renderEmailPreference();
     renderProfileEditor();
 
     // Signing out of a page that requires a session leaves the visitor somewhere they can
@@ -3080,8 +3551,8 @@ function paintAccountAvatar() {
     for (const id of ['account-menu-email', 'account-menu-header-email']) {
         const element = document.getElementById(id);
         if (!element) continue;
-        element.textContent = email;
-        element.hidden = email.length === 0;
+        element.textContent = email || '';
+        element.hidden = !(email && email.length > 0);
     }
 
     // The greeting. Falls back to the address's local part when no display name has been
@@ -3097,7 +3568,250 @@ function paintAccountAvatar() {
 
     // A menu left open across a sign-out would be showing the previous user's name and
     // address to whoever signs in next on this tab.
+    // The Affiliates panel. Rendered only once the server has actually sent a code, so the panel
+    // never shows an empty box that reads as a broken code.
+    renderAffiliatePanel();
+
     if (!connected) closeAccountMenu();
+}
+
+/**
+ * What one confirmed referral pays.
+ *
+ * Written here rather than read from the server because the panel quotes it in two places -- the
+ * note under the earnings card and every row of the referred-users table -- and a figure the
+ * server owns would have to be fetched before either could be drawn. The amount is fixed and
+ * documented on the server (`identity.REFERRAL_CREDIT_USD`); if it ever changes, it changes in
+ * both places, and the test that follows the total through the panel is what would catch a
+ * mismatch.
+ */
+const REFERRAL_CREDIT_USD = 1.00;
+
+/**
+ * Paints the Affiliates panel from the profile and the referrals list.
+ *
+ * Split out of `paintAccountAvatar` so the panel can be re-rendered on its own -- it is repainted
+ * when the live sync arrives, and that happens after the avatar paint. Keeping it in the avatar
+ * function would mean the panel's state depends on the order of two unrelated updates.
+ *
+ * The link is composed here rather than stored: it is the site's own address plus the code, so if
+ * the deployment's address ever changes the panel still shows the right one. The code itself stays
+ * visible too, because some people will type it into a signup form rather than click a link, and
+ * both spellings are correct.
+ *
+ * The link wraps rather than being shortened. It used to carry a second span with the absolute URL
+ * shown only when the first was clipped, but the check could never fire: the link wraps with
+ * `word-break: break-all`, so its scroll width never exceeded its box and the fallback was
+ * therefore always visible -- which put two addresses for the same code on the page, the exact
+ * duplication the fallback existed to prevent. One wrapping address is better than two.
+ *
+ * The earnings figure is read from the database rather than hardcoded, so the moment a payout is
+ * wired up the panel shows the real number without a markup edit.
+ */
+function renderAffiliatePanel() {
+    const code = (profileState.referralCode || '').trim();
+
+    // The link and the code. Both appear only when there is something to show, so the panel
+    // never presents an empty box as a broken code.
+    const link = document.getElementById('affiliate-link');
+    const copyLink = document.getElementById('affiliate-copy-link');
+    const copyCode = document.getElementById('account-referral-copy-code');
+    const inlineCodeNode = document.getElementById('account-referral-code-inline');
+
+    if (code) {
+        const href = `/r/${code}`;
+        if (link) {
+            link.href = href;
+            link.textContent = href;
+            // The URL is the link's visible text, which is also its accessible name -- and a bare
+            // URL announces as "link to /r/QUIETONE", which is accurate but useless to a screen
+            // reader navigating by control. The label says what it is for.
+            link.setAttribute('aria-label', `Shareable referral link: ${href}`);
+            link.hidden = false;
+        }
+        if (copyLink) {
+            // The absolute URL goes on the clipboard, not the relative one. `/r/CODE` is what the
+            // link is; `https://the-site/r/CODE` is what can actually be pasted into a chat, and
+            // sending someone a path they have to reassemble is the whole thing a shareable link
+            // exists to avoid.
+            copyLink.dataset.value = new URL(href, window.location.origin).href;
+            copyLink.hidden = false;
+        }
+        // The code, printed inline in the sentence that explains what to do with it -- so the
+        // reader sees the code in the same line as the instruction rather than hunting a second
+        // row for it.
+        const inlineCode = document.getElementById('account-referral-code-inline');
+        if (inlineCode) inlineCode.textContent = code;
+        if (copyCode) {
+            copyCode.dataset.value = code;
+            copyCode.hidden = false;
+        }
+    } else {
+        // Signed out, or an account with no code yet. Everything that shows a value is hidden,
+        // so the panel reads as "there is nothing here" rather than as a row of dashes.
+        for (const element of [link, copyLink, copyCode, inlineCodeNode]) {
+            if (element) element.hidden = true;
+        }
+    }
+
+    // Copy button handlers for the affiliate link and code.
+    async function copyToClipboard(text, button, label) {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                button.title = `Copied ${label}!`;
+                setTimeout(() => { button.title = `Copy ${label}`; }, 2000);
+            } else {
+                throw new Error('Clipboard not available');
+            }
+        } catch {
+            // Fallback: select the text for manual copy
+            const temp = document.createElement('input');
+            temp.value = text;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            button.title = `Copied ${label}!`;
+            setTimeout(() => { button.title = `Copy ${label}`; }, 2000);
+        }
+    }
+
+    if (copyLink) {
+        copyLink.onclick = () => copyToClipboard(copyLink.dataset.value, copyLink, 'link');
+    }
+    if (copyCode) {
+        copyCode.onclick = () => copyToClipboard(copyCode.dataset.value, copyCode, 'code');
+    }
+
+    // Earnings. The number comes from the server; the "next payout" is stated rather than
+    // invented, because there is no payout schedule to quote.
+    const earnings = document.getElementById('affiliate-earnings-value');
+    const nextPayout = document.getElementById('affiliate-next-payout');
+    const referredCount = document.getElementById('affiliate-referred-count');
+    if (earnings) {
+        earnings.textContent = formatBalance(profileState.referralEarnings ?? 0);
+    }
+    if (nextPayout) nextPayout.textContent = 'None scheduled';
+    if (referredCount) referredCount.textContent = String(profileState.referrals.length);
+
+    // The referred users, as table rows. A table rather than a list of terms because the answer
+    // is three columns -- who, how much, when -- and a list makes a screen reader announce each
+    // cell without saying which column it belongs to.
+    const body = document.getElementById('affiliate-referrals-list');
+    const table = document.getElementById('affiliate-referrals-table');
+    const empty = document.getElementById('affiliate-referrals-empty');
+    const error = document.getElementById('affiliate-referrals-error');
+    const hasRows = profileState.referrals.length > 0;
+
+    if (body) {
+        body.replaceChildren();
+        for (const referral of profileState.referrals) {
+            const row = document.createElement('tr');
+
+            const player = document.createElement('td');
+            player.className = 'affiliate-cell-name';
+            player.textContent = referral.displayName || referral.username || 'member';
+
+            const earned = document.createElement('td');
+            earned.className = 'affiliate-cell-numeric';
+            // The credit belongs to the account it was paid to, so every row shows the same
+            // figure: the $1.00 this referral earned. Shown per row because the question the
+            // column answers is "which of these was worth something", and a column of identical
+            // values answers it without the reader having to work that out.
+            earned.textContent = formatBalance(REFERRAL_CREDIT_USD);
+
+            const joined = document.createElement('td');
+            joined.className = 'affiliate-cell-when';
+            joined.textContent = formatDateTime(referral.joinedAt);
+
+            row.append(player, earned, joined);
+            body.append(row);
+        }
+    }
+    if (table) table.hidden = !hasRows;
+    if (empty) empty.hidden = hasRows || Boolean(profileState.referralsError);
+    if (error) {
+        error.hidden = !profileState.referralsError;
+        if (profileState.referralsError) error.textContent = profileState.referralsError;
+    }
+}
+
+/**
+ * Toasts the notifications that are new to this tab.
+ *
+ * A poll brings the server's whole list every few seconds, so "what arrived" has to mean "what
+ * this tab has not seen", not "what is in the list" -- otherwise the same row is announced on
+ * every tick. Ids already present are compared against, which is what makes one arrival one toast
+ * however often it is polled.
+ *
+ * Only unread rows are announced. A row the reader has already seen on another device is a
+ * record, not an event, and re-announcing it would be the app shouting at someone for reading
+ * their own post.
+ */
+function announceNewNotifications(incoming, known) {
+    if (!Array.isArray(incoming)) return;
+    const alreadySeen = new Set((Array.isArray(known) ? known : []).map((entry) => entry.id));
+    for (const entry of incoming) {
+        if (!entry || entry.read || alreadySeen.has(entry.id)) continue;
+        showToast(entry.title || 'Update', entry.message || '', {
+            tone: entry.tone === 'error' ? 'error' : entry.tone === 'success' ? 'success' : 'info',
+            category: entry.category || null,
+            href: entry.href || null
+        });
+    }
+}
+
+/**
+ * Loads the accounts this one referred, for the Affiliates panel.
+ *
+ * Guarded against re-entry because the panel is repainted from several places and a switch that
+ * lands while a request is in flight would fire a second one for the same page. The flag is
+ * cleared when the request finishes, so a later switch re-loads.
+ */
+async function loadReferrals() {
+    if (!profileState.accountId) return;
+    if (profileState.referralsLoading) return;
+    profileState.referralsLoading = true;
+    try {
+        const result = await requestJson('/api/user/referrals', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        profileState.referrals = Array.isArray(result.rows) ? result.rows : [];
+        profileState.referralsLoaded = true;
+        profileState.referralsError = null;
+    } catch (error) {
+        // Non-fatal. The panel shows a line rather than breaking the page, and `handleUnauthorized`
+        // sends the visitor to sign in if the session is gone.
+        if (handleUnauthorized(error)) return;
+        profileState.referrals = [];
+        profileState.referralsError = 'Could not load your referrals.';
+    } finally {
+        profileState.referralsLoading = false;
+    }
+}
+
+/**
+ * A definition term, with its label lowercased.
+ *
+ * The referral list pairs a label and a value in a `<dl>`, and the labels are all lowercase
+ * ("Player", "Joined") -- which reads as a label rather than as a heading. Built here rather than
+ * inline because the same pair appears twice per row and the two labels share a class.
+ */
+function makeTerm(text, className) {
+    const element = document.createElement('dt');
+    if (className) element.className = className;
+    element.textContent = text;
+    return element;
+}
+
+/** A definition value, the thing the label describes. */
+function makeValue(text, className) {
+    const element = document.createElement('dd');
+    if (className) element.className = className;
+    element.textContent = text;
+    return element;
 }
 
 function showPageMessage(message) {
@@ -3122,19 +3836,10 @@ function syncAccountControls() {
     if (accountButton) accountButton.textContent = 'Connect account';
     paintAccountAvatar();
 
-    // The account page's balance card holds this pair and it is the only money control on
-    // screen there, so its state follows the session like everything else. The header's account
-    // menu carries the same pair on every page -- the offers page's narrow action bar mirrors
-    // those two -- which is why both sets are optional here: each page carries the ones it owns.
-    const accountDepositBtn = document.getElementById('account-menu-deposit');
-    if (accountDepositBtn) accountDepositBtn.disabled = !connected;
-    const accountWithdrawBtn = document.getElementById('account-menu-withdraw');
-    if (accountWithdrawBtn) accountWithdrawBtn.disabled = !connected;
-
-    const accountCardDepositBtn = document.getElementById('account-deposit-btn');
-    if (accountCardDepositBtn) accountCardDepositBtn.disabled = !connected;
-    const accountCardWithdrawBtn = document.getElementById('account-withdraw-btn');
-    if (accountCardWithdrawBtn) accountCardWithdrawBtn.disabled = !connected;
+    // The header's Wallet button, which is the one way into the wallet. It ships disabled so a
+    // logged-out visitor cannot press it, and is lifted here the moment there is a session.
+    const headerWalletBtn = document.getElementById('header-wallet-btn');
+    if (headerWalletBtn) headerWalletBtn.disabled = !connected;
 
     // The notification bell is only useful when signed in; hide it (and close any
     // open dropdown) for a logged-out visitor. Both bells are toggled: the header one is
@@ -3156,142 +3861,27 @@ function syncAccountControls() {
         barButton.disabled = target.disabled;
     });
 
+    // Signed out, the cluster's figures are cleared rather than left at whatever a previous
+    // session painted. They are not read from the removed card's ids: the balance lives in one
+    // place now, and a second set of figures that has to be kept in step is exactly the thing
+    // that drifts.
     if (!connected) {
-        const userBalance = document.getElementById('user-balance');
-        if (userBalance) userBalance.textContent = '--';
-        const demoBalance = document.getElementById('demo-balance');
-        if (demoBalance) demoBalance.textContent = '--';
-        const accountBalance = document.getElementById('account-balance-main');
-        if (accountBalance) accountBalance.textContent = '--';
-        const accountDemoBalance = document.getElementById('account-demo-balance');
-        if (accountDemoBalance) accountDemoBalance.textContent = '--';
-    }
-}
-
-/**
- * Paints the money-email switch from whatever is currently known.
- *
- * Three states, not two. Signed out, the switch is disabled and reads as on: there is no
- * session to read a preference from, and painting it off would tell a signed-out visitor
- * they had turned their receipts off when the page has no idea. Saving is its own state so a
- * slow round trip does not let the user flip it twice and leave it somewhere they did not
- * choose.
- */
-function renderEmailPreference() {
-    const toggle = document.getElementById('money-emails-toggle');
-    if (!toggle) return;
-    const connected = Boolean(getSessionToken());
-    toggle.disabled = !connected || emailPrefState.saving;
-    toggle.checked = emailPrefState.enabled;
-
-    const status = document.getElementById('money-emails-status');
-    if (!status) return;
-    if (emailPrefState.saving) {
-        status.textContent = 'Saving...';
-        status.classList.remove('is-error');
-        return;
-    }
-    if (!connected) {
-        status.textContent = 'Sign in to change this.';
-        status.classList.remove('is-error');
-        return;
-    }
-    if (!emailPrefState.loaded) {
-        status.textContent = '';
-        status.classList.remove('is-error');
-        return;
-    }
-    // The confirmation is the point. A switch that silently changes leaves the user unsure
-    // whether it took, and the natural next move is to click it again -- which is how a
-    // setting gets put back the way it was by accident.
-    status.textContent = emailPrefState.enabled
-        ? 'Deposit and withdrawal emails are on.'
-        : 'Off. Everything still appears on this page and in your history.';
-    status.classList.remove('is-error');
-}
-
-/**
- * Reads the current preference.
- *
- * Silent on failure: the page has not asked the user to change anything yet, so a request
- * that did not succeed is better left unreported than shown as an error they did not cause.
- * The switch stays on, which matches the server's own fail-open rule for the send path.
- */
-async function loadEmailPreference() {
-    const toggle = document.getElementById('money-emails-toggle');
-    if (!toggle) return;
-    if (!getSessionToken()) {
-        emailPrefState.loaded = false;
-        emailPrefState.enabled = true;
-        renderEmailPreference();
-        return;
-    }
-    try {
-        const result = await requestJson('/api/user/email-preferences', {
-            headers: authHeaders(),
-            cache: 'no-store'
-        });
-        emailPrefState.enabled = result.moneyEmailsEnabled !== false;
-        emailPrefState.loaded = true;
-    } catch (error) {
-        if (handleUnauthorized(error)) return;
-        emailPrefState.enabled = true;
-        emailPrefState.loaded = false;
-    }
-    renderEmailPreference();
-}
-
-/**
- * Writes the preference, and puts the switch back where it was if the write failed.
- *
- * The revert is the important half. An optimistic switch that stays flipped after a failed
- * save tells the user their receipts are off when they are not -- and the failure mode of
- * that is a missed withdrawal receipt, which is precisely what the setting exists to control.
- */
-async function saveEmailPreference(next) {
-    const toggle = document.getElementById('money-emails-toggle');
-    if (!toggle || emailPrefState.saving) return;
-
-    const previous = emailPrefState.enabled;
-    emailPrefState.enabled = next;
-    emailPrefState.saving = true;
-    renderEmailPreference();
-
-    try {
-        const result = await requestJson('/api/user/email-preferences', {
-            method: 'PATCH',
-            headers: {
-                ...authHeaders(),
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ moneyEmailsEnabled: Boolean(next) })
-        });
-        // Trust the stored value over the requested one, so what is shown is what is saved.
-        emailPrefState.enabled = result.moneyEmailsEnabled !== false;
-        emailPrefState.loaded = true;
-        emailPrefState.saving = false;
-        renderEmailPreference();
-        showToast(
-            emailPrefState.enabled ? 'Emails switched on' : 'Emails switched off',
-            emailPrefState.enabled
-                ? 'You will get receipts and progress updates for deposits and withdrawals.'
-                : 'You will still see everything on this page and in your history.'
-        );
-    } catch (error) {
-        emailPrefState.enabled = previous;
-        emailPrefState.saving = false;
-        renderEmailPreference();
-        if (handleUnauthorized(error)) return;
-        const status = document.getElementById('money-emails-status');
-        if (status) {
-            // Says the switch moved back rather than that "nothing changed". The user is
-            // looking at a control that snapped to a position they did not choose, and
-            // "unchanged" does not explain why it is no longer where they left it.
-            status.textContent = 'Could not save that, so the switch is back where it was.';
-            status.classList.add('is-error');
+        const triggerAmount = document.getElementById('balance-trigger-amount');
+        if (triggerAmount) triggerAmount.textContent = '--';
+        const panelCash = document.getElementById('balance-panel-cash');
+        if (panelCash) panelCash.textContent = '--';
+        const list = document.getElementById('coin-list');
+        const empty = document.getElementById('coin-list-empty');
+        if (list) list.replaceChildren();
+        if (empty) {
+            empty.hidden = false;
+            empty.textContent = 'Sign in to see your coins.';
         }
+        const cluster = document.getElementById('balance-cluster');
+        if (cluster) cluster.hidden = true;
     }
 }
+
 
 /* ---------------------------------------------------------------- account data */
 
@@ -3594,8 +4184,7 @@ function renderProfileEditor() {
     // loading the profile changed nothing visible.
     paintAccountAvatar();
 
-    const nameInput = document.getElementById('profile-display-name');
-    const preview = document.getElementById('profile-avatar-preview');
+        const nameInput = document.getElementById('profile-display-name');
     const removeBtn = document.getElementById('profile-avatar-remove');
     const saveBtn = document.getElementById('profile-save');
     const avatarInput = document.getElementById('profile-avatar-input');
@@ -3604,7 +4193,15 @@ function renderProfileEditor() {
     const connected = Boolean(getSessionToken());
     const picture = profileState.avatarData;
 
-    if (preview) preview.src = picture || '/brand.gif';
+    // Every picture that carries the attribute, not just the one in the dialog.
+    //
+    // There are two: the row on the Account tab and the one in the editor. Painting only the
+    // dialog's left the row showing the previous face while the dialog was open and offering to
+    // change it -- so the page contradicted the control being used. Both are found by attribute
+    // rather than by id, so a third picture added later is painted without a matching line here.
+    for (const preview of document.querySelectorAll('[data-profile-avatar-preview]')) {
+        preview.src = picture || '/brand.gif';
+    }
     if (removeBtn) removeBtn.hidden = !picture || !connected;
     if (avatarInput) avatarInput.disabled = !connected || profileState.saving;
 
@@ -3711,11 +4308,19 @@ async function loadProfile() {
         profileState.avatarData = result.avatarData || null;
         profileState.email = result.email || sessionStorage.getItem(accountEmailKey) || '';
         profileState.accountId = result.id ?? null;
+        profileState.username = result.username || '';
+        profileState.referralCode = result.referralCode || '';
+        profileState.referralEarnings = Number(result.referralEarnings ?? 0);
         // What the server reported, not what was typed into the form. Without this the `saved`
         // baseline stays empty, `updateProfileDirty` sees a difference on a freshly loaded
         // page, and Save is enabled with nothing to save.
         profileState.saved = { displayName: profileState.displayName, avatarData: profileState.avatarData };
         profileState.loaded = true;
+        // The referrals list is a separate endpoint because it is a list and the profile is a
+        // scalar. Loading it here would couple the two, and the panel only ever wants the first
+        // page anyway. Failures are non-fatal: the panel shows an error line rather than breaking
+        // the profile load.
+        loadReferrals();
     } catch (error) {
         profileState.loaded = false;
         if (handleUnauthorized(error)) return;
@@ -3865,6 +4470,10 @@ async function saveProfile() {
         if (nameInput) nameInput.value = profileState.displayName;
         updateProfileDirty();
         showToast('Profile saved', 'Your name and picture are updated on this account.');
+        // Closed here rather than left for the backdrop. A dialog that does not dismiss itself
+        // after its one job is done leaves the reader looking at a form they have already
+        // submitted, with the fields filled in and no signal that anything happened.
+        closeProfileDialog();
     } catch (error) {
         profileState.saving = false;
         renderProfileEditor();
@@ -3956,8 +4565,50 @@ function setAuthMode(mode) {
     }
     const passwordHint = document.getElementById('password-hint');
     if (passwordHint) passwordHint.hidden = !register;
-    const forgotLink = document.getElementById('forgot-password-link');
+        const forgotLink = document.getElementById('forgot-password-link');
     if (forgotLink) forgotLink.hidden = register || forgot;
+
+    // The registration-only rows. They are hidden with `hidden` rather than removed, and each one
+    // carries its own `required` state, because a field that is visually gone but still required
+    // blocks submission with a message about an input the reader cannot see -- which is the single
+    // most confusing thing a sign-in form can do.
+    //
+    // Without this the create-account tab showed the email and password fields and nothing else,
+    // so there was nowhere to type a username, nowhere to tick the terms, and nowhere to enter a
+    // referral code. The form submitted, the server refused it for a missing username, and the
+    // message named a field that was not on screen.
+    const usernameRow = document.getElementById('account-username-row');
+    const username = document.getElementById('account-username');
+    if (usernameRow) usernameRow.hidden = !register;
+    if (username) {
+        username.disabled = !register;
+        username.required = register;
+    }
+
+    const termsRow = document.getElementById('account-terms-row');
+    const terms = document.getElementById('account-terms');
+    if (termsRow) termsRow.hidden = !register;
+    if (terms) {
+        terms.disabled = !register;
+        // Not `required`: a hidden required checkbox blocks the form with a browser message about
+        // a box that is not there. `connectAccount` checks it instead, where the message can be
+        // about the thing the reader was actually looking at.
+        //
+        // Cleared on the way out, so returning to sign-in and then back does not leave an
+        // agreement ticked by someone who is not there any more.
+        if (!register) terms.checked = false;
+    }
+
+    const referralRow = document.getElementById('account-referral-row');
+    const hasReferral = document.getElementById('account-has-referral');
+    if (referralRow) referralRow.hidden = !register;
+    if (hasReferral) {
+        hasReferral.disabled = !register;
+        if (!register) {
+            hasReferral.checked = false;
+            setReferralOpen(false);
+        }
+    }
 
     document.querySelectorAll('[data-auth-mode]').forEach((button) => {
         const selected = button.dataset.authMode === form.dataset.authMode;
@@ -3968,6 +4619,55 @@ function setAuthMode(mode) {
     // Leaving the confirmation screen by switching mode, so the credentials are never
     // sitting behind a code box that has been dismissed.
     hideVerifyStep();
+}
+
+/**
+ * Shows or hides the referral-code field.
+ *
+ * The field is behind a checkbox rather than simply present, because the overwhelming majority
+ * of people are referred by nobody and an empty box labelled "referral code" is a question every
+ * one of them has to answer and most cannot. Ticking the box is the only way to see the field.
+ *
+ * Called from the checkbox and from `checkReferralLinkReturn`, so a shared link arrives with the
+ * field already open rather than with the code typed into something invisible.
+ */
+function setReferralOpen(open) {
+    const field = document.getElementById('account-referral-field');
+    if (field) field.hidden = !open;
+}
+
+/**
+ * Fills the referral field from a shared link, if one is in the address.
+ *
+ * A referral link is `/r/CODE`, and the route serving it redirects here as
+ * `/u/register?ref=CODE`. This reads that parameter, switches the form to create-account, ticks
+ * the box and drops the code in -- so the visitor who clicked a link lands on a form that is
+ * already filled in.
+ *
+ * Read once, on load. The code is not a secret and leaving it in the address means a reload
+ * re-fills the field, which is what someone who fat-fingers their email wants.
+ */
+function checkReferralLinkReturn() {
+    const checkbox = document.getElementById('account-has-referral');
+    const input = document.getElementById('account-referral');
+    if (!checkbox || !input) return;
+
+    let code = '';
+    try {
+        code = new URLSearchParams(window.location.search).get('ref') || '';
+    } catch {
+        return;
+    }
+    if (!code) return;
+
+    // A code is spent at registration, so a shared link opens the create-account form. Without
+    // this the visitor sees "Sign in" with the code sitting in a field that is not on screen,
+    // and concludes the link is broken.
+    setAuthMode('register');
+
+    checkbox.checked = true;
+    input.value = code;
+    setReferralOpen(true);
 }
 
 /**
@@ -4266,7 +4966,6 @@ function completeSignIn(data) {
     // the live sync's indicator for the first time.
     syncAccountControls();
     paintLiveIndicator();
-    loadEmailPreference();
     loadProfile();
     syncNow();
 
@@ -4287,9 +4986,60 @@ async function connectAccount(event) {
     const form = document.getElementById('account-form');
     if (!button || !form) return;
 
+    // Login accepts an email *or* a username, and the reader types whichever they know into the
+    // one field visible in this mode. The username row is hidden here (it is register-only), so
+    // the identifier is whatever is in the email field -- which may well be a username. The
+    // server tells the two apart by shape.
     const email = emailEl ? emailEl.value.trim() : '';
     const password = passwordEl ? passwordEl.value : '';
     const mode = form.dataset.authMode || 'login';
+
+    // Registration carries three more things, gathered here rather than at the call site so the
+    // request body has exactly one shape.
+    let username = '';
+    let referralCode = '';
+    if (mode === 'register') {
+        const usernameEl = document.getElementById('account-username');
+        const termsEl = document.getElementById('account-terms');
+        const hasReferral = document.getElementById('account-has-referral');
+        const referralEl = document.getElementById('account-referral');
+
+        username = usernameEl ? usernameEl.value.trim() : '';
+
+        if (!username) {
+            setFormMessage('account-message', 'Choose a username.', 'error');
+            usernameEl?.focus();
+            button.disabled = false;
+            button.textContent = 'Create account';
+            return;
+        }
+        if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
+            setFormMessage(
+                'account-message',
+                'Usernames are 3-32 characters: letters, numbers, underscores or hyphens.',
+                'error'
+            );
+            usernameEl?.focus();
+            button.disabled = false;
+            button.textContent = 'Create account';
+            return;
+        }
+
+        // Checked here rather than with `required` on the element: the box is only visible in
+        // register mode, and a browser-level "please fill out this field" about something the
+        // reader cannot see is a message they cannot act on.
+        if (termsEl && !termsEl.checked) {
+            setFormMessage('account-message', 'Please accept the Terms & Conditions and Privacy Policy.', 'error');
+            termsEl.focus();
+            button.disabled = false;
+            button.textContent = 'Create account';
+            return;
+        }
+
+        if (hasReferral && hasReferral.checked) {
+            referralCode = referralEl ? referralEl.value.trim() : '';
+        }
+    }
 
     button.disabled = true;
     button.textContent = mode === 'register' ? 'Creating...' : mode === 'forgot' ? 'Sending...' : 'Signing in...';
@@ -4310,7 +5060,10 @@ async function connectAccount(event) {
         const data = await requestJson(`/api/auth/${mode}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password })
+            // `username` and `referralCode` are register-only. Sending them on sign-in would be
+            // harmless but pointless, and the server ignores them there anyway -- this is just
+            // so the request says what it means.
+            body: JSON.stringify(mode === 'register' ? { email, password, username, referralCode } : { email, password })
         });
 
         // Both routes can stop here and ask for a code instead of returning a session.
@@ -4345,18 +5098,11 @@ async function connectAccount(event) {
 }
 
 function applyBalance(balance, demoBalance) {
-    const userBalance = document.getElementById('user-balance');
-    if (userBalance) userBalance.textContent = formatBalance(balance);
-    const demoBalanceEl = document.getElementById('demo-balance');
-    if (demoBalanceEl) demoBalanceEl.textContent = formatBalance(demoBalance);
-
-    // The account page shows the same two figures a second time, in the balance card, under
-    // their own ids. Every write to the header pair has to be mirrored here or the account
-    // page shows `--` forever even with a live session, which is what it did.
-    const accountBalance = document.getElementById('account-balance-main');
-    if (accountBalance) accountBalance.textContent = formatBalance(balance);
-    const accountDemoBalanceEl = document.getElementById('account-demo-balance');
-    if (accountDemoBalanceEl) accountDemoBalanceEl.textContent = formatBalance(demoBalance);
+    // The header's balance cluster, which is where the money figures live on every page now.
+    // Written from the same values as the plain elements above rather than by fetching again,
+    // so the two cannot disagree: a header showing a different balance from the card beside it is
+    // the one bug this cluster must not have.
+    paintBalanceCluster(balance, demoBalance);
 
     const previous = accountState.balance;
     accountState.balance = Number(balance);
@@ -4374,6 +5120,881 @@ function applyBalance(balance, demoBalance) {
     paintBalanceFreshness();
 }
 
+/**
+ * Paints the header's balance cluster.
+ *
+ * One place the money figures in the top bar are written, called from `applyBalance` so the
+ * cluster and the older `#user-balance` elements can never disagree. Each write is null-checked
+ * because the cluster is not on every page -- the sign-in card is deliberately the whole screen on
+ * `login.html`, and a header there would be clutter.
+ *
+ * The test-only figure is a caveat on the balance rather than part of it, so it is set apart and
+ * hidden at zero: "spendable and withdrawable · $0.00 is test-only" reads as one administrative
+ * sentence, and the fact that matters -- that the number above is real money -- passes over.
+ */
+function paintBalanceCluster(balance, demoBalance) {
+    const cluster = document.getElementById('balance-cluster');
+    if (!cluster) return;
+    cluster.hidden = false;
+
+    const cash = Number(balance);
+    const testOnly = Number(demoBalance);
+
+    const trigger = document.getElementById('balance-trigger');
+    const triggerAmount = document.getElementById('balance-trigger-amount');
+    const triggerMark = document.getElementById('balance-trigger-mark');
+    if (triggerAmount) triggerAmount.textContent = formatBalance(cash);
+    if (triggerMark) {
+        // The mark is a currency symbol, and it sits next to a figure that is already formatted
+        // as money -- so it would read "$18.56" twice. Shown only when the stored preference is
+        // off, which is the same rule the panel's switch controls.
+        triggerMark.hidden = isUsdValuePreferred();
+    }
+
+    const panelCash = document.getElementById('balance-panel-cash');
+    if (panelCash) panelCash.textContent = formatBalance(cash);
+
+    const panelTestOnly = document.getElementById('balance-panel-testonly');
+    const panelTestOnlyAmount = document.getElementById('balance-panel-testonly-amount');
+    if (panelTestOnlyAmount) panelTestOnlyAmount.textContent = formatBalance(testOnly);
+    if (panelTestOnly) panelTestOnly.hidden = !Number.isFinite(testOnly) || testOnly <= 0;
+
+    // The header's own Wallet control. Disabled in the markup so it cannot be pressed before a
+    // session exists, and enabled here the moment one does -- a permanently disabled primary
+    // control is the exact failure the markup's comment warns about.
+    for (const button of document.querySelectorAll('#header-wallet-btn, [data-mirror="header-wallet-btn"]')) {
+        button.disabled = false;
+    }
+}
+
+/**
+ * The wallet settings, and what they default to.
+ *
+ * One object rather than two loose booleans read from two keys, so "what is stored", "what is
+ * read" and "what is painted" are three views of one declaration rather than three places that
+ * have to agree. The defaults are stated here and nowhere else.
+ *
+ * `showFiatValues` is not a currency picker. There is no exchange rate anywhere in this
+ * application, so a picker could only reprint a dollar figure in another currency's symbol and
+ * announce a conversion that never happened. What it chooses is between two readings of the same
+ * holding.
+ */
+const WALLET_SETTINGS_DEFAULT = {
+    showFiatValues: true,
+    hideEmptyBalances: false,
+    sounds: false
+};
+
+/** The stored settings, with anything missing or unreadable falling back to the default. */
+function readWalletSettings() {
+    let stored = {};
+    try {
+        stored = JSON.parse(window.localStorage.getItem('rewardzone:wallet-settings') || '{}') || {};
+    } catch {
+        // Unreadable or full. The defaults are correct for a reader who has never set anything,
+        // so there is nothing to report and nothing to repair.
+        stored = {};
+    }
+    return {
+        showFiatValues: typeof stored.showFiatValues === 'boolean'
+            ? stored.showFiatValues
+            : WALLET_SETTINGS_DEFAULT.showFiatValues,
+        hideEmptyBalances: typeof stored.hideEmptyBalances === 'boolean'
+            ? stored.hideEmptyBalances
+            : WALLET_SETTINGS_DEFAULT.hideEmptyBalances,
+        sounds: typeof stored.sounds === 'boolean'
+            ? stored.sounds
+            : WALLET_SETTINGS_DEFAULT.sounds
+    };
+}
+
+/** Writes the settings back, whole, so a half-written object cannot leave a stale key behind. */
+function writeWalletSettings(settings) {
+    try {
+        window.localStorage.setItem('rewardzone:wallet-settings', JSON.stringify(settings));
+    } catch {
+        // Applied for this visit either way -- the reader sees the change immediately. It just
+        // will not survive a reload, which is the honest consequence of storage being unavailable.
+    }
+}
+
+/** Whether a coin is shown as its USD value or its quantity. */
+function isUsdValuePreferred() {
+    return readWalletSettings().showFiatValues;
+}
+
+/** Whether coins the account holds none of are left out of the list. */
+function isZeroBalanceHidden() {
+    return readWalletSettings().hideEmptyBalances;
+}
+
+function setUsdValuePreferred(on) {
+    writeWalletSettings({ ...readWalletSettings(), showFiatValues: on });
+}
+
+/**
+ * Draws the per-coin list inside the balance panel.
+ *
+ * Driven from the same `/api/user/balance` answer as the figures above rather than from a second
+ * request, so the coins and the total come from one reading of the account and cannot be from two
+ * moments in time.
+ */
+function renderCoinList(coins) {
+    const list = document.getElementById('coin-list');
+    if (!list) return;
+    const empty = document.getElementById('coin-list-empty');
+
+    if (!Array.isArray(coins) || !coins.length) {
+        list.replaceChildren();
+        if (empty) {
+            empty.hidden = false;
+            // Names the setting, and says what it does, so a reader who hid everything is told which switch
+    // to press rather than left looking at a panel that appears to be broken. The wording is the
+    // switch's own sentence, because the confusion this replaces was a switch whose label and
+    // whose effect did not agree.
+    empty.textContent = 'Nothing to show. Turn off "hide empty balances" to list every coin this account deals in, and show only coins you hold something of.';
+        }
+        return;
+    }
+    if (empty) empty.hidden = true;
+
+    const usd = isUsdValuePreferred();
+    // The hide filter drops rows the account holds nothing of.
+    //
+    // It used to keep the `--` rows while removing the zero ones, on the reasoning that a coin
+    // never transacted in is not the same statement as a coin worth nothing. That is true of the
+    // *row* and false of the *setting*: the sentence under the switch says "only show coins you
+    // hold something of", and a `--` row is a coin held nothing of. That contradiction is what
+    // made it read as broken rather than as wrong -- the switch was on, the panel was visibly
+    // unchanged, and nothing on screen explained why.
+    //
+    // `Number(null)` is 0, which is what lets one comparison cover both spellings of nothing.
+    const hideZeros = isZeroBalanceHidden();
+    const visible = hideZeros
+        ? coins.filter((coin) => Number(coin.amount) > 0)
+        : coins;
+
+    if (!visible.length) {
+        list.replaceChildren();
+        if (empty) {
+            empty.hidden = false;
+            // Names the setting, so a reader who hid everything is told which switch to press
+            // rather than left looking at a panel that appears to be broken.
+    empty.textContent = 'Nothing to show. Turn off "hide empty balances" to list every coin this account deals in, and show only coins you hold something of.';
+        }
+        return;
+    }
+
+    list.replaceChildren(...visible.map((coin) => {
+        const row = document.createElement('div');
+        row.className = 'coin-list-row';
+
+        const name = document.createElement('dt');
+        name.className = 'coin-list-name';
+        name.textContent = `${coin.symbol} ${coin.label}`;
+
+        // Two readings of the same holding, chosen by the stored preference. The USD cell is
+        // hidden entirely rather than showing a `$0.00` where the server has no price: a coin that
+        // has never moved has no rate to price it at, and saying it is worth nothing is a
+        // statement rather than an absence of one. The coin quantity is the truth we do have, so
+        // that is what is shown.
+        // The fiat cell is hidden when there is no figure, rather than showing a `$0.00`. A coin
+        // that has never moved has no rate to price it at, and saying it is worth nothing is a
+        // statement rather than an absence of one.
+                const showFiatValues = usd && Number.isFinite(Number(coin.fiatAmount));
+        const fiat = document.createElement('dd');
+        fiat.className = 'coin-list-value';
+        fiat.textContent = showFiatValues ? formatBalance(coin.fiatAmount) : '';
+        fiat.hidden = !showFiatValues || coin.fiatAmount == null;
+
+        // The coin quantity always goes through the coin formatter, whatever the fiat switch
+        // says. Running it through the money formatter instead would print 0.2255 as $0.2255 --
+        // a dollar figure for an amount that was never in dollars, one that would also move
+        // whenever a fiat preference changed, and one the reader would reasonably believe.
+        const quantity = document.createElement('dd');
+        quantity.className = 'coin-list-amount';
+        quantity.textContent = formatCoinAmount(coin.amount);
+        quantity.hidden = false;
+
+        row.append(name, fiat, quantity);
+        return row;
+    }));
+}
+
+/**
+ * Formats a coin quantity.
+ *
+ * Not `formatBalance`: that is dollars, and a coin amount read as currency drops the precision
+ * that makes it usable -- `0.15624144` becomes `$0.16`. An address you cannot check a
+ * transaction against is the whole point of showing it.
+ */
+function formatCoinAmount(value) {
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return '--';
+    // Zero is `0.00`, not `0.00000000`.
+    //
+    // A dash and a row of zeroes look alike, and they mean opposite things: one is a list that
+    // failed to load, the other is a coin the account genuinely holds none of. `0.00000000` also
+    // reads as a measurement rather than as a count, and the eight decimals are precision this
+    // app does not have -- the coin quantity comes from the ledger as a string.
+    if (amount === 0) return (0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+}
+
+/**
+ * Opens the profile editor.
+ *
+ * The name field is focused, not the close button: the reader pressed "Edit profile" to change
+ * their name, so the name field is what they want focused, and a dialog that puts the cursor in the
+ * place you go to leave starts them in the wrong one.
+ */
+function openProfileDialog() {
+    const dialog = document.getElementById('profile-dialog');
+    if (!dialog || dialog.open) return;
+    if (!getSessionToken()) return;
+    renderProfileEditor();
+    dialog.showModal();
+    document.getElementById('profile-display-name')?.focus();
+}
+
+/**
+ * Closes the profile editor.
+ *
+ * Shared by the save path and the dismiss controls so there is one way out rather than three that
+ * can drift. The save path closes here rather than leaving the dialog for the backdrop: a dialog
+ * that does not dismiss itself after its one job is done leaves the reader looking at a form they
+ * have already submitted, with the fields filled in and nothing saying what happened.
+ */
+function closeProfileDialog() {
+    const dialog = document.getElementById('profile-dialog');
+    if (dialog?.open) dialog.close();
+}
+
+/**
+ * The account page's tabs, in the order the strip renders them.
+ *
+ * A list rather than a query of the markup, because the two things that have to agree -- the
+ * strip and the panels -- are checked against each other by `initAccountTabs`, and a single
+ * declaration is the only place a name is written down. Three names, and they happen to sort to
+ * themselves; that is a coincidence and not the property being relied on.
+ */
+const ACCOUNT_TABS = [
+    { name: 'account', label: 'Account', path: '/account' },
+    { name: 'affiliates', label: 'Affiliates', path: '/account/affiliates' },
+    { name: 'transactions', label: 'Transactions', path: '/account/transactions' }
+];
+
+/**
+ * The tab a path names, or `account` when the path names none.
+ *
+ * The path is the reason the strip exists. A reader sent a link to their transactions should land
+ * on their transactions, not on the top of a page with the list hidden underneath.
+ *
+ * Sub-paths collapse onto their section, because a receipt email or a notification points at
+ * `/transactions/deposits` rather than at the bare list, and a link that lands on the Account tab
+ * with the list hidden appears to do nothing.
+ *
+ * `/account/profile` is deliberately not a tab. The profile is a form you open from a row on the
+ * Account tab rather than a section you go to, so the path falls through to Account and
+ * `initAccountTabs` opens the editor on arrival. A tab called "profile" hiding a form is what
+ * this stops being.
+ *
+ * Anything not named is Account. A path is not a claim about a section unless it is one of these,
+ * and `/account/unknown` has to keep meaning what `/account` has always meant.
+ */
+function accountTabFromPath(pathname = window.location.pathname, hash = window.location.hash) {
+    // The hash first, then the path. A hash survives a route change and a path does not, and a
+    // link written by an older version of this page is a hash.
+    const fromHash = String(hash || '').replace(/^#/, '').split(/[/?]/)[0];
+    const known = ACCOUNT_TABS.map((tab) => tab.name);
+
+    if (fromHash && known.includes(fromHash)) return fromHash;
+
+    const segments = String(pathname || '').split('/').filter(Boolean);
+    if (segments[0] !== 'account' && segments[0] !== 'transactions') return 'account';
+    // `/transactions/...` is the old address for the list; `/account/transactions` is the tab's.
+    if (segments[0] === 'transactions') return 'transactions';
+
+    return known.includes(segments[1]) ? segments[1] : 'account';
+}
+
+/**
+ * The fragments that used to be the only way to a section, and the tab each one now means.
+ *
+ * `/account#profile-settings` is a bookmark and an address in the wild. The profile is a dialog
+ * now rather than a panel, so the browser's own fragment handling cannot open it -- and the hash
+ * selecting a tab is not enough either, because the tab is not where the editor is. The hash has
+ * to select Account *and* open the editor.
+ *
+ * Kept as a table rather than handled ad hoc so the set of old addresses is written down once, and
+ * a bookmark that has not been seen before can be found by adding a line rather than by reading
+ * the whole of `initAccountTabs`.
+ */
+const ACCOUNT_TAB_HASHES = {
+    'profile-settings': 'account',
+    'profile': 'account',
+    history: 'transactions',
+    'history-deposits': 'transactions',
+    'history-withdrawals': 'transactions',
+    'history-rewards': 'transactions',
+    affiliates: 'affiliates',
+    referral: 'affiliates'
+};
+
+/**
+ * The account page's tab strip.
+ *
+ * A real tablist, so the keyboard contract is the one a tablist has: one tab in the page's tab
+ * order, arrows move between them, Home and End jump to the ends. Four focusable buttons is the
+ * pattern that looks right and strands a keyboard user on the Account tab.
+ *
+ * A tab change is a history entry rather than a document load, so Back returns to the previous
+ * tab instead of leaving the page -- which is the whole reason a tab has an address.
+ */
+function initAccountTabs() {
+    const tabs = [...document.querySelectorAll('[data-account-tab]')];
+    if (!tabs.length) return;
+
+    // The strip is the tabs' common parent. Found from a tab rather than from a selector list,
+    // because the class it carries is markup detail: the earlier version looked for
+    // `[data-account-tabs]` and `.account-tablist`, neither of which exists, so `strip` was null on
+    // the one page that has tabs -- and `strip.addEventListener` took the whole account page down
+    // on load with a TypeError that named a line nobody would think to look at.
+    const strip = tabs[0].closest('[role="tablist"]');
+    if (!strip) return;
+
+    const named = ACCOUNT_TABS.map((tab) => tab.name);
+    const panels = named
+        .map((name) => document.getElementById(`account-panel-${name}`))
+        .filter(Boolean);
+
+    // Refuses to run on a half-built strip. A tab with no panel is a button that does nothing; a
+    // panel with no tab is a section nobody can reach -- and hiding a section with no indication
+    // why is worse than showing a broken strip.
+    const inMarkup = tabs.map((tab) => tab.dataset.accountTab);
+    if (
+        panels.length !== named.length
+        || inMarkup.length !== named.length
+        || named.some((name) => !inMarkup.includes(name))
+    ) {
+        console.error('Account tabs and panels do not match; the strip has been left alone.');
+        return;
+    }
+
+    const activate = (name, { focus = false } = {}) => {
+        for (const tab of tabs) {
+            const on = tab.dataset.accountTab === name;
+            tab.setAttribute('aria-selected', String(on));
+            tab.tabIndex = on ? 0 : -1;
+            tab.classList.toggle('is-active', on);
+            if (on && focus) tab.focus();
+        }
+        for (const panel of panels) {
+            const show = panel.id === `account-panel-${name}`;
+            panel.hidden = !show;
+            // Each panel is its own scroll container, so one switched into mid-way down would
+            // otherwise open scrolled to wherever the reader last was in the previous one.
+            if (show) panel.scrollTop = 0;
+        }
+        // The transaction list reads the path to decide which filter to show, so it has to be told
+        // a tab was opened -- otherwise the panel and the address disagree.
+        window.dispatchEvent(new CustomEvent('offerNetwork:accountTab', { detail: name }));
+    };
+
+    // One click handler on the strip rather than one per tab, so a tab added to the markup works
+    // without a matching line here.
+    strip.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-account-tab]');
+        if (!button) return;
+        const definition = ACCOUNT_TABS.find((tab) => tab.name === button.dataset.accountTab);
+        if (!definition) return;
+        const target = definition;
+        activate(target.name);
+        // Pushed, not replaced: a tab change is a place the reader was, so Back returns to the
+        // previous tab. Replaced would make the strip a one-way door.
+        //
+        // The hash rides along, so a `#history-deposit-88` from a notification is not dropped on
+        // the way past -- which is why this is `pushState` and not `assign`: assigning would
+        // download the document again for the sake of four panels already in the DOM.
+        try {
+            window.history.pushState({ tab: target.name }, '', target.path + window.location.hash);
+        } catch {
+            // A page opened from a `file:` or sandboxed origin has no history to push. The strip
+            // still works; only Back does not, which is not worth a message.
+        }
+    });
+
+for (const tab of tabs) {
+        tab.addEventListener('keydown', (event) => {
+            const from = tabs.indexOf(tab);
+            let next = null;
+            if (event.key === 'ArrowRight') next = (from + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            if (next === null) return;
+            // The page must not scroll as well as move: a reader tabbing through the strip with
+            // the arrows would otherwise travel down the page as well as across the strip.
+            event.preventDefault();
+            // Automatic activation: one gesture. Making the reader press a second key to see the
+            // tab they just moved to is the manual pattern for tabs that load something, and
+            // these panels are already loaded.
+            activate(tabs[next].dataset.accountTab, { focus: true });
+            // The click is what moves the address, so the keyboard and the pointer take the same
+            // route -- and Back works from either.
+            strip.querySelector(`[data-account-tab="${tabs[next].dataset.accountTab}"]`)?.click();
+        });
+    }
+
+    // Back and forward between tabs, because a tab change wrote a history entry and an entry that
+    // does nothing on Back is worse than no entry at all.
+    window.addEventListener('popstate', () => {
+        activate(accountTabFromPath());
+    });
+
+    // A link that names a section wins over the default, and is validated against the tabs that
+    // exist -- an unknown value would otherwise hide every panel and leave a blank page.
+    activate(accountTabFromPath());
+
+    // An old bookmark: the hash selects the tab it used to name, and then opens the thing it used
+    // to point at. Read on arrival only -- a reader who clicks `#history` on a page already
+    // showing the history has not asked for anything.
+    let requested = '';
+    try {
+        requested = (window.location.hash || '').replace(/^#/, '');
+    } catch {
+        requested = '';
+    }
+    // Only open profile dialog for profile-related hashes, not for all hashes.
+    // History hashes like "deposit-123", "withdrawal-456" should activate the tab, not open the profile dialog.
+    if (requested && (requested === 'profile' || requested.startsWith('profile-'))) {
+        openProfileDialog();
+    }
+}
+
+/**
+ * Puts the cursor on the passkey card in the settings section.
+ *
+ * A card and not a switch, and that is the whole point: two-factor authentication here is done
+ * entirely with passkeys, so there is nothing to toggle. A switch in that position that said
+ * "Enable" would be a control that could not do what it claimed, and a reader who pressed it would
+ * conclude their account was more secure than it was.
+ *
+ * The account tab is selected first because the card lives on it, so arriving with only the
+ * cursor moved would leave the focus on something the reader cannot see.
+ */
+function focusPasskeyCard() {
+    for (const tab of document.querySelectorAll('[data-account-tab]')) {
+        const on = tab.dataset.accountTab === 'account';
+        tab.setAttribute('aria-selected', String(on));
+        tab.classList.toggle('is-active', on);
+        if (on) tab.tabIndex = 0;
+        else tab.tabIndex = -1;
+    }
+    for (const panel of document.querySelectorAll('[data-account-panel]')) {
+        panel.hidden = panel.dataset.accountPanel !== 'account';
+    }
+    // Checked before it is scrolled to. On a browser with no WebAuthn the card is hidden, and
+    // scrolling to a hidden element looks like the page jumped for no reason -- and the reader
+    // is left looking at a section that says nothing about the control they pressed.
+    const card = document.getElementById('passkey-card');
+    if (!card || card.hidden) return;
+    card.focus();
+    card.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * How many rows the activity panel shows.
+ *
+ * Three rather than five: the panel sits above the fold on the account page, and the complete
+ * record is the history section directly below. Every row beyond three pushes the sections the
+ * reader actually came for further down, and a list that grew to forty rows would be a second
+ * history with its own pagination problem.
+ */
+const LIVE_ACTIVITY_ROWS = 3;
+
+/**
+ * Paints the recent-activity panel from the live payload.
+ *
+ * Takes the two lists the payload already carries rather than asking for them again. A second
+ * fetch would be the same data over the wire several times a minute, forever, to render a panel
+ * that is on screen for as long as the page is open.
+ *
+ * Deposits first, then withdrawals, each newest first, because those are the two movements a
+ * reader is waiting on -- a deposit that has not landed and a withdrawal that has not arrived.
+ * An empty panel is left hidden rather than shown with a dash: "no recent activity" is not a
+ * useful thing to put on a page above the fold.
+ */
+function renderLiveActivity(deposits, withdrawals) {
+    const section = document.querySelector('.account-activity');
+    const list = document.getElementById('activity-list');
+    if (!section || !list) return;
+
+    // Tagged rather than merged blind, because a deposit and a withdrawal arrive from different
+    // queries with different columns and only `created_at` is common to both. Newest first across
+    // the two together, since a deposit that has not landed and a withdrawal that has not arrived
+    // are the two movements a reader is actually waiting on.
+    const rows = [...(deposits || []).map((entry) => ({ kind: 'Deposit', ...entry })),
+        ...(withdrawals || []).map((entry) => ({ kind: 'Withdrawal', ...entry }))]
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    // Capped here rather than in the payload. The panel sits above the fold and the complete
+    // record is the history section below, so every row past the cap is a transaction pushed
+    // further down for a list that has no way to see the rest of it.
+    const shown = rows.slice(0, LIVE_ACTIVITY_ROWS);
+
+    // Repainted on every update rather than only when something changed, because the rows carry
+    // "x minutes ago" and a list whose timestamps freeze reads as stale.
+    section.hidden = shown.length === 0;
+    list.replaceChildren();
+    for (const entry of shown) {
+        const item = document.createElement('li');
+        // The vocabulary the rest of this list already uses, so a row added by the live sync and
+        // one added by a first paint are the same markup. `activity-what` and a class invented
+        // here looked identical and rendered nothing, because there is no rule for them.
+        item.className = 'activity-row';
+
+        const text = document.createElement('div');
+        text.className = 'activity-text';
+        const kind = document.createElement('span');
+        kind.className = 'activity-kind';
+        kind.textContent = entry.asset_code ? `${entry.kind} · ${entry.asset_code}` : entry.kind;
+        const when = document.createElement('span');
+        when.className = 'activity-when';
+        when.textContent = formatTimeAgo(entry.created_at);
+        text.append(kind, when);
+
+        item.append(text);
+        list.append(item);
+    }
+
+    // The way past the cap. It appears once the list is actually capped -- a reader with three
+    // transactions should not be invited to a page listing three.
+    const more = document.getElementById('activity-more');
+    if (more) more.hidden = shown.length < LIVE_ACTIVITY_ROWS;
+}
+
+/**
+ * Wires the wallet settings dialog: its trigger, its close control, and the two display
+ * preferences inside it.
+ *
+ * `showModal` rather than a class toggle. Two behaviours come free with a real dialog and would
+ * each have to be reimplemented otherwise: Escape closes it, and the page behind it is inert to
+ * the keyboard and the screen reader, so nothing behind can be tabbed to while the dialog is up.
+ *
+ * Returns early when the dialog is not on the page, which is most pages -- the panel lives on the
+ * account page and the offers page, and not on the home page or the sign-in card. Early rather
+ * than throwing, because its absence is a fact about the page rather than a fault.
+ */
+function initWalletSettings() {
+    const dialog = document.getElementById('wallet-settings-dialog');
+    const trigger = document.getElementById('wallet-settings-open');
+    const close = document.getElementById('wallet-settings-close');
+
+    if (dialog && trigger) {
+        trigger.addEventListener('click', () => {
+            // Repainted on open, not painted once at load. The controls must show what is saved,
+            // and they were painted once at load -- so a preference changed in another tab, or by
+            // a write that failed here, left the switches showing something that is not true.
+            paintWalletSettings();
+            dialog.showModal();
+        });
+    }
+    if (close && dialog) close.addEventListener('click', () => dialog?.close());
+
+    // The backdrop. `event.target === dialog` is the standard test for "the scrim, not the
+    // content" -- a click inside the panel never has the dialog as its target, because the panel
+    // is its own child and the event retargets to whatever was actually hit.
+    if (dialog) {
+        dialog.addEventListener('click', (event) => {
+            if (event.target === dialog) dialog.close();
+        });
+    }
+
+    // Submitted through the form rather than the button, so Enter in either switch saves as well
+    // as clicking the button. A control that only works when you find the button under the
+    // cursor is a control with a hidden second way to fail.
+    if (dialog) {
+        const form = document.getElementById('wallet-settings');
+        form?.addEventListener('submit', (event) => {
+            event.preventDefault();
+            saveWalletSettings();
+        });
+
+/**
+ * Updates the withdrawal code preference on the server.
+ */
+async function updateWithdrawalCodePreference(enabled) {
+    try {
+        const response = await requestJson('/api/user/withdrawal-code-preference', {
+            method: 'PATCH',
+            headers: authHeaders(),
+            body: JSON.stringify({ withdrawalCodeRequired: enabled })
+        });
+        return response.withdrawalCodeRequired === enabled;
+    } catch (err) {
+        console.error('Failed to update withdrawal code preference:', err);
+        return false;
+    }
+}
+
+// Handle withdrawal code checkbox - require confirmation to disable
+const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
+if (requireWithdrawalCode) {
+    let lastChecked = requireWithdrawalCode.checked;
+    requireWithdrawalCode.addEventListener('change', async (event) => {
+        const newValue = event.target.checked;
+        
+        if (newValue === false && lastChecked === true) {
+            // User is trying to turn OFF the withdrawal code - require confirmation
+            event.preventDefault();
+            event.target.checked = true; // Keep it checked for now
+            
+            // Show confirmation dialog
+            const confirmed = await showInfoDialog(
+                'Disable Withdrawal Code',
+                'Turning off the withdrawal code means you can withdraw without a 6-digit email code. ' +
+                'For security, we need to verify it\'s really you. Are you sure you want to disable this security feature?'
+            );
+            
+            if (!confirmed) {
+                return;
+            }
+            
+            // Disable the withdrawal code on server
+            const success = await updateWithdrawalCodePreference(false);
+            if (success) {
+                requireWithdrawalCode.checked = false;
+                lastChecked = false;
+                showToast('Withdrawal code disabled', 'You can now withdraw without a confirmation code.');
+            } else {
+                event.target.checked = true; // Revert on failure
+                showToast('Error', 'Failed to update withdrawal code preference. Please try again.', 'error');
+            }
+        }
+        else if (newValue === true && lastChecked === false) {
+            // User is turning ON the withdrawal code
+            const success = await updateWithdrawalCodePreference(true);
+            if (success) {
+                lastChecked = true;
+                showToast('Withdrawal code enabled', 'Every withdrawal will now require a 6-digit email code.');
+            } else {
+                event.target.checked = false; // Revert on failure
+                showToast('Error', 'Failed to update withdrawal code preference. Please try again.', 'error');
+            }
+        } else {
+            lastChecked = newValue;
+        }
+    });
+}
+    }
+}
+
+// Expose necessary functions and state globally for other scripts
+if (typeof window !== 'undefined') {
+    window.AppUtils = {
+        requestJson,
+        authHeaders,
+        formatBalance,
+        getSessionToken,
+    };
+    window.accountState = accountState;
+    window.refreshBalance = refreshBalance;
+}
+
+/**
+ * Puts the settings switches where the stored preferences say they should be.
+ *
+ * Named `paintWalletSettings` because it is called on open rather than once at load: a preference
+ * changed in another tab, or by a write that failed here, left the switches showing something that
+ * was not true, and the whole point of an open dialog is that it shows the current state.
+ */
+function paintWalletSettings() {
+    const settings = readWalletSettings();
+    const showFiat = document.getElementById('wallet-show-fiat');
+    if (showFiat) showFiat.checked = settings.showFiatValues;
+    const hideZero = document.getElementById('wallet-hide-zero');
+    if (hideZero) hideZero.checked = settings.hideEmptyBalances;
+    const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
+    if (requireWithdrawalCode) requireWithdrawalCode.checked = settings.requireWithdrawalCode !== false;
+    const sounds = document.getElementById('wallet-sounds');
+    if (sounds) sounds.checked = settings.sounds;
+    const status = document.getElementById('wallet-settings-status');
+    if (status) status.textContent = '';
+    
+    // Load withdrawal code preference from server
+    loadWithdrawalCodePreferenceFromServer();
+}
+
+async function loadWithdrawalCodePreferenceFromServer() {
+    const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
+    if (!requireWithdrawalCode) return;
+    
+    try {
+        const response = await requestJson('/api/user/withdrawal-code-preference', {
+            headers: authHeaders()
+        });
+        if (typeof response.withdrawalCodeRequired === 'boolean') {
+            requireWithdrawalCode.checked = response.withdrawalCodeRequired;
+            // Also update localStorage
+            const settings = readWalletSettings();
+            settings.requireWithdrawalCode = response.withdrawalCodeRequired;
+            writeWalletSettings(settings);
+        }
+    } catch (err) {
+        console.warn('Failed to load withdrawal code preference from server:', err);
+        // Fall back to localStorage default (enabled)
+        requireWithdrawalCode.checked = true;
+    }
+}
+
+/**
+ * Saves the settings and closes the dialog.
+ *
+ * The dialog has a Save button rather than saving on change, because a preference that applies the
+ * instant it is pressed cannot be pressed and then looked at: the list repaints underneath while
+ * the control is still under the pointer. With a Save, the reader changes both switches, sees
+ * both, and commits once.
+ */
+function saveWalletSettings() {
+    const showFiat = document.getElementById('wallet-show-fiat');
+    const hideZero = document.getElementById('wallet-hide-zero');
+    const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
+    const sounds = document.getElementById('wallet-sounds');
+    const settings = readWalletSettings();
+
+    // What is about to change, so the confirmation can say so.
+    //
+    // Naming what changed rather than "Saved" because a panel that silently reorders itself is a
+    // panel the reader cannot tell they just edited -- they pressed Save and cannot otherwise say
+    // whether Save took the switch they set today or the one they left yesterday. The parts are
+    // described in the switches' own words, because those are the words the reader chose with.
+    const parts = [];
+    if (showFiat && showFiat.checked !== settings.showFiatValues) {
+        parts.push(showFiat.checked
+            ? 'each coin beside its USD value'
+            : 'each coin beside its own quantity, coin amounts only');
+    }
+    if (hideZero && hideZero.checked !== settings.hideEmptyBalances) {
+        parts.push(hideZero.checked
+            ? 'only coins you hold something of'
+            : 'every coin this account deals in');
+    }
+    if (requireWithdrawalCode && requireWithdrawalCode.checked !== (settings.requireWithdrawalCode !== false)) {
+        parts.push(requireWithdrawalCode.checked
+            ? 'require a 6-digit code for every withdrawal'
+            : 'withdraw without a confirmation code');
+    }
+    if (sounds && sounds.checked !== settings.sounds) {
+        parts.push(sounds.checked
+            ? 'sounds on for money moves'
+            : 'sounds off for money moves');
+    }
+
+    if (showFiat) settings.showFiatValues = showFiat.checked;
+    if (hideZero) settings.hideEmptyBalances = hideZero.checked;
+    if (requireWithdrawalCode) settings.requireWithdrawalCode = requireWithdrawalCode.checked;
+    if (sounds) settings.sounds = sounds.checked;
+    writeWalletSettings(settings);
+
+    // Also save to server
+    if (requireWithdrawalCode) {
+        const newValue = requireWithdrawalCode.checked;
+        requestJson('/api/user/withdrawal-code-preference', {
+            method: 'PATCH',
+            headers: authHeaders(),
+            body: JSON.stringify({ withdrawalCodeRequired: newValue })
+        }).catch(err => {
+            console.warn('Failed to save withdrawal code preference:', err);
+        });
+    }
+
+    document.getElementById('wallet-settings-dialog')?.close();
+    // Repainted through a fresh read rather than by re-rendering the cached rows, because the
+    // coin amounts themselves do not change and only their labels do.
+    refreshBalance();
+
+    const status = document.getElementById('wallet-settings-status');
+    if (status) {
+        const summary = parts.length
+            ? `Saved. Showing ${parts.join(', with ')}.`
+            : 'Saved. Nothing changed.';
+        status.textContent = summary;
+    }
+}
+
+/**
+ * Opens and closes the balance popover.
+ *
+ * The panel is a dialog rather than a menu because it holds a heading, a table and a settings
+ * button -- a menu is for a list of commands, and treating this as one gets the arrow-key
+ * behaviour wrong for content that is not a list of commands.
+ */
+function wireBalanceCluster() {
+    const trigger = document.getElementById('balance-trigger');
+    const panel = document.getElementById('balance-panel');
+    const popover = document.getElementById('balance-popover');
+    if (!trigger || !panel || !popover) return;
+
+    const open = () => {
+        panel.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        document.addEventListener('pointerdown', onOutside, true);
+        document.addEventListener('keydown', onKey);
+        refreshBalance();
+    };
+    const close = () => {
+        if (panel.hidden) return;
+        panel.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', onOutside, true);
+        document.removeEventListener('keydown', onKey);
+    };
+    const onOutside = (event) => {
+        if (!popover.contains(event.target)) close();
+    };
+    // Escape, because a dialog that cannot be dismissed from the keyboard is not a dialog.
+    const onKey = (event) => {
+        if (event.key !== 'Escape') return;
+        close();
+        trigger.focus();
+    };
+
+    trigger.addEventListener('click', () => (panel.hidden ? open() : close()));
+
+    // The two preferences, both client-side and both about how the list above reads rather than
+    // about money. A preference you cannot see the effect of is a preference you cannot set, which
+    // is why they sit here rather than in a settings page.
+    //
+    // "Show fiat value" is not a currency picker. There is no exchange rate anywhere in this
+    // application, so a picker could only reprint a dollar figure in another currency's symbol and
+    // announce the conversion as though it had happened. What this switch does is choose between
+    // two readings of the same holding.
+    const fiatToggle = document.getElementById('wallet-show-fiat');
+    if (fiatToggle) {
+        fiatToggle.checked = isUsdValuePreferred();
+        fiatToggle.addEventListener('change', () => {
+            setUsdValuePreferred(fiatToggle.checked);
+            // Repainted through a fresh read rather than by re-rendering the cached rows, because
+            // the coin amounts themselves do not change and only their labels do.
+            refreshBalance();
+        });
+    }
+    const zerosToggle = document.getElementById('wallet-hide-zero');
+    if (zerosToggle) {
+        zerosToggle.checked = isZeroBalanceHidden();
+        zerosToggle.addEventListener('change', () => {
+            try {
+                window.localStorage.setItem('rewardzone:hide-zeros', zerosToggle.checked ? '1' : '0');
+            } catch {
+                // Applied for this visit either way; nothing to report.
+            }
+            refreshBalance();
+        });
+    }
+
+}
+
 async function refreshBalance() {
     const token = getSessionToken();
     if (!token) return;
@@ -4383,6 +6004,9 @@ async function refreshBalance() {
             headers: { Authorization: `Bearer ${token}` }
         });
         applyBalance(data.balance, data.demoBalance);
+        // The coins come from the same answer, so the list and the figures are one reading of the
+        // account rather than two moments in time.
+        renderCoinList(data.coins);
     } catch (error) {
         if (handleUnauthorized(error)) return;
         showPageMessage(error.message);
@@ -4392,15 +6016,12 @@ async function refreshBalance() {
 /** Shows the withdrawable balance and keeps the "withdraw all" button honest. */
 function syncWithdrawBalance() {
     const balance = accountState.balance;
-    const available = document.getElementById('withdraw-available');
     const button = document.getElementById('withdraw-max');
-    if (!available || !button) return;
+    if (!button) return;
 
     if (!Number.isFinite(balance)) {
-        available.textContent = '--';
         button.disabled = true;
     } else {
-        available.textContent = formatBalance(balance);
         // Nothing to withdraw, or not enough to clear the provider's floor.
         const minimum = withdrawState.options?.minimumUsd ?? 0;
         button.disabled = balance < minimum || balance <= 0;
@@ -4417,6 +6038,17 @@ function syncWithdrawBalance() {
         : balance;
     if (Number.isFinite(ceiling)) amount.max = String(ceiling);
     updateWithdrawAmountHint();
+
+    // Update the new balance display in the header
+    const balanceDisplay = document.getElementById('withdraw-balance-display');
+    if (balanceDisplay) {
+        balanceDisplay.textContent = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
+    }
+
+    const inlineAvailable = document.getElementById('withdraw-available-inline');
+    if (inlineAvailable) {
+        inlineAvailable.textContent = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
+    }
 }
 
 /** States the range that actually applies, including what is left in the balance. */
@@ -4477,112 +6109,1016 @@ function openMoneyActionFromHash() {
     else openWithdrawal();
 }
 
-function openDeposits() {
+/**
+ * Opens one of the three wallet ends.
+ *
+ * Each is its own modal. The Tip case used to fall through to the deposit branch, which meant the
+ * third tab opened the first dialog: the strip said Tip, the panel said Wallet, and the form
+ * underneath was the deposit one. A tab that opens the wrong panel is worse than a tab that does
+ * nothing, because it looks like it worked.
+ */
+function openWallet(target, options = {}) {
+    if (target === 'withdraw') openWithdrawal();
+    else if (target === 'tip') openTipDialog();
+    else openDeposits(options);
+}
+
+/* ------------------------------------------------------------------- cashier */
+
+/** Opens the unified cashier dialog with the specified tab. */
+function openCashier(target, options = {}) {
     if (!getSessionToken()) {
         const dialog = document.getElementById('account-dialog');
         if (dialog) dialog.showModal();
         return;
     }
-    // The deposit dialog lives on the account and offers pages, and the header's account menu
-    // is on every page -- including the home page, which has the menu and not the dialog. The
-    // menu item was therefore a control that closed the menu and did nothing at all, which
-    // reads as a broken app rather than as a missing feature. A page without the dialog is sent
-    // to the account page, which has it, rather than swallowing the tap.
-    const depositDialog = document.getElementById('deposit-dialog');
-    if (!depositDialog) {
-        window.location.assign('/account#add-funds');
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (!cashierDialog) return;
+    // Reset all panels first
+    resetCashierForms();
+    // Show the target tab
+    switchCashierTab(target);
+    if (!cashierDialog.open) cashierDialog.showModal();
+    // Load data for the active tab
+    if (target === 'deposit') {
+        loadCashierDepositOptions().then(showExistingCashierAddressIfAny);
+        loadCashierDepositHistory();
+    } else if (target === 'withdraw') {
+        loadCashierWithdrawalOptions();
+        loadCashierWithdrawalHistory();
+        refreshBalance();
+    } else if (target === 'tip') {
+        syncCashierTipBalance();
+        loadCashierTipHistory();
+    }
+    // Update balance display
+    updateCashierBalance();
+}
+
+/** Switches the active tab in the cashier dialog. */
+function switchCashierTab(target) {
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (!cashierDialog) return;
+    // Update tab buttons
+    cashierDialog.querySelectorAll('.cashier-tab').forEach((btn) => {
+        const isActive = btn.dataset.cashierTab === target;
+        btn.classList.toggle('is-active', isActive);
+        btn.setAttribute('aria-selected', String(isActive));
+    });
+    // Update tab panels
+    cashierDialog.querySelectorAll('.cashier-tabpanel').forEach((panel) => {
+        const isActive = panel.id === `cashier-panel-${target}`;
+        panel.hidden = !isActive;
+        if (isActive) panel.classList.add('is-active');
+        else panel.classList.remove('is-active');
+    });
+    // Focus the first input in the active panel
+    const activePanel = cashierDialog.querySelector(`#cashier-panel-${target}`);
+    if (activePanel) {
+        const firstInput = activePanel.querySelector('input:not([type="hidden"]), select');
+        if (firstInput) firstInput.focus();
+    }
+}
+
+/** Resets all cashier forms to their initial state. */
+function resetCashierForms() {
+    // Reset deposit form
+    const depositForm = document.getElementById('cashier-deposit-form');
+    if (depositForm) depositForm.reset();
+    // Reset withdraw form
+    const withdrawForm = document.getElementById('cashier-withdraw-form');
+    if (withdrawForm) withdrawForm.reset();
+    // Reset tip form
+    const tipForm = document.getElementById('cashier-tip-form');
+    if (tipForm) tipForm.reset();
+    // Clear messages
+    for (const id of ['cashier-deposit-message', 'cashier-withdraw-message', 'cashier-tip-message']) {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = ''; el.hidden = true; el.classList.remove('is-error', 'is-success'); }
+    }
+    // Hide address sections
+    const addrSection = document.getElementById('cashier-deposit-address-section');
+    if (addrSection) addrSection.hidden = true;
+    const qrSection = document.getElementById('cashier-deposit-qr');
+    if (qrSection) qrSection.hidden = true;
+    // Reset submit buttons
+    const depositSubmit = document.getElementById('cashier-deposit-submit');
+    if (depositSubmit) depositSubmit.disabled = true;
+    const withdrawSubmit = document.getElementById('cashier-withdraw-submit');
+    if (withdrawSubmit) withdrawSubmit.disabled = false;
+    const tipSubmit = document.getElementById('cashier-tip-submit');
+    if (tipSubmit) tipSubmit.disabled = false;
+    // Hide confirm sections
+    const withdrawConfirm = document.getElementById('cashier-withdraw-confirm');
+    if (withdrawConfirm) withdrawConfirm.hidden = true;
+    const withdrawSummary = document.getElementById('cashier-withdraw-summary');
+    if (withdrawSummary) { withdrawSummary.hidden = true; withdrawSummary.replaceChildren(); }
+    // Hide fine print
+    const finePrint = document.getElementById('cashier-deposit-fine-print');
+    if (finePrint) { finePrint.hidden = true; finePrint.textContent = ''; }
+}
+
+/** Updates the balance display in the cashier header. */
+function updateCashierBalance() {
+    const balanceEl = document.getElementById('cashier-balance-amount');
+    const badgeEl = document.getElementById('cashier-balance-badge');
+    if (!balanceEl) return;
+    const balance = accountState.balance;
+    balanceEl.textContent = Number.isFinite(balance) ? formatBalance(balance) : '$0.00';
+    if (badgeEl) {
+        badgeEl.textContent = 'USD';
+        badgeEl.hidden = false;
+    }
+}
+
+/* ------------------------------------------------------------------- cashier deposit */
+
+const cashierDepositState = { currency: '', network: '', address: '', qrDataUrl: '' };
+
+async function loadCashierDepositOptions() {
+    const currencySelect = document.getElementById('cashier-deposit-currency');
+    const networkSelect = document.getElementById('cashier-deposit-network');
+    const submitBtn = document.getElementById('cashier-deposit-submit');
+    const notice = document.getElementById('provider-notice');
+    if (notice) notice.hidden = true;
+
+    try {
+        const response = await requestJson('/api/user/payment-options', { headers: authHeaders() });
+        
+        // Build currencies list from deposit assets catalogue + provider response
+        const providerCurrencies = response.cryptoCurrencies || [];
+        const providerMinimums = response.minimums || {};
+        const providerMaximums = response.maximums || {};
+        const cryptoAvailable = response.cryptoAvailable !== false;
+        
+        // Populate currency select with icons and metadata
+        currencySelect.innerHTML = '<option value="">Select coin</option>';
+        
+        // Get all deposit assets from catalogue
+        const allAssets = [
+            { code: 'BTC', label: 'Bitcoin', symbol: '₿' },
+            { code: 'ETH', label: 'Ethereum', symbol: 'Ξ' },
+            { code: 'LTC', label: 'Litecoin', symbol: 'Ł' },
+            { code: 'BCH', label: 'Bitcoin Cash', symbol: 'BCH' },
+            { code: 'SOL', label: 'Solana', symbol: '◎' },
+            { code: 'DOGE', label: 'Dogecoin', symbol: 'Ð' },
+            { code: 'XRP', label: 'XRP', symbol: 'XRP' },
+            { code: 'ADA', label: 'Cardano', symbol: 'ADA' },
+            { code: 'AVAX', label: 'Avalanche', symbol: 'AVAX' },
+            { code: 'BNB', label: 'BNB', symbol: 'BNB' },
+            { code: 'DOT', label: 'Polkadot', symbol: 'DOT' },
+            { code: 'POL', label: 'Polygon', symbol: 'POL' },
+            { code: 'TON', label: 'Toncoin', symbol: 'TON' },
+            { code: 'TRX', label: 'TRON', symbol: 'TRX' },
+            { code: 'USDC', label: 'USD Coin', symbol: 'USDC' },
+            { code: 'USDT', label: 'Tether', symbol: 'USDT' },
+        ];
+        
+        allAssets.forEach((asset) => {
+            const isAvailable = providerCurrencies.includes(asset.code.toLowerCase()) || cryptoAvailable;
+            const option = document.createElement('option');
+            option.value = asset.code;
+            option.textContent = `${asset.code} — ${asset.label} ${isAvailable ? '' : '(unavailable)'}`;
+            option.disabled = !isAvailable;
+            option.dataset.icon = getCryptoIcon(asset.code);
+            option.dataset.color = getCurrencyMeta(asset.code).color;
+            currencySelect.appendChild(option);
+        });
+
+        // Currency change handler
+        currencySelect.onchange = () => {
+            cashierDepositState.currency = currencySelect.value;
+            networkSelect.innerHTML = '<option value="">Select network</option>';
+            networkSelect.disabled = true;
+            submitBtn.disabled = true;
+            if (!cashierDepositState.currency) return;
+
+            // Build networks for selected currency
+            const networks = getNetworksForCurrency(cashierDepositState.currency);
+            networks.forEach((net) => {
+                const option = document.createElement('option');
+                option.value = net.code;
+                option.textContent = net.name || net.code;
+                option.disabled = net.disabled || false;
+                networkSelect.appendChild(option);
+            });
+            
+            if (networks.length === 1) {
+                // Only one network available - auto-select and disable dropdown
+                networkSelect.value = networks[0].code;
+                networkSelect.disabled = true;
+                cashierDepositState.network = networks[0].code;
+                submitBtn.disabled = false;
+            } else {
+                // Multiple networks - enable dropdown for user to choose
+                networkSelect.disabled = networks.length === 0;
+            }
+        };
+
+        // Network change handler
+        networkSelect.onchange = () => {
+            cashierDepositState.network = networkSelect.value;
+            submitBtn.disabled = !cashierDepositState.currency || !cashierDepositState.network;
+        };
+
+        // Form submit
+        const form = document.getElementById('cashier-deposit-form');
+        if (form) {
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                await createCashierDepositAddress();
+            };
+        }
+
+    } catch (err) {
+        console.error('Failed to load deposit options:', err);
+        setCashierDepositMessage('Failed to load deposit options. Please try again.', 'error');
+    }
+}
+
+// Network definitions for each currency
+const NETWORK_DEFINITIONS = {
+    BTC: [{ code: 'bitcoin', name: 'Bitcoin (BTC)', providerCoin: 'btc' }],
+    ETH: [{ code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'eth' }],
+    LTC: [{ code: 'litecoin', name: 'Litecoin (LTC)', providerCoin: 'ltc' }],
+    BCH: [{ code: 'bitcoin-cash', name: 'Bitcoin Cash (BCH)', providerCoin: 'bch' }],
+    SOL: [{ code: 'solana', name: 'Solana (SOL)', providerCoin: 'sol' }],
+    DOGE: [{ code: 'dogecoin', name: 'Dogecoin (DOGE)', providerCoin: 'doge' }],
+    XRP: [{ code: 'xrp', name: 'XRP (XRP)', providerCoin: 'xrp' }],
+    ADA: [{ code: 'cardano', name: 'Cardano (ADA)', providerCoin: 'ada' }],
+    AVAX: [{ code: 'avalanche', name: 'Avalanche (AVAX)', providerCoin: 'avax' }],
+    BNB: [{ code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'bnb' }],
+    DOT: [{ code: 'polkadot', name: 'Polkadot (DOT)', providerCoin: 'dot' }],
+    POL: [{ code: 'polygon', name: 'Polygon (POL)', providerCoin: 'pol' }],
+    TON: [{ code: 'ton', name: 'Toncoin (TON)', providerCoin: 'ton' }],
+    TRX: [{ code: 'tron', name: 'TRON (TRX)', providerCoin: 'trx' }],
+    USDC: [
+        { code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'usdcerc20' },
+        { code: 'polygon', name: 'Polygon', providerCoin: 'usdcmatic' },
+        { code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'usdcbsc' },
+    ],
+    USDT: [
+        { code: 'ethereum', name: 'Ethereum (ERC-20)', providerCoin: 'usdterc20' },
+        { code: 'tron', name: 'TRON (TRC-20)', providerCoin: 'usdttrc20' },
+        { code: 'polygon', name: 'Polygon', providerCoin: 'usdtmatic' },
+        { code: 'bsc', name: 'BNB Smart Chain (BEP-20)', providerCoin: 'usdtbsc' },
+    ],
+};
+
+function getNetworksForCurrency(currencyCode) {
+    return NETWORK_DEFINITIONS[currencyCode?.toUpperCase()] || [];
+}
+
+async function createCashierDepositAddress() {
+    const submitBtn = document.getElementById('cashier-deposit-submit');
+    const messageEl = document.getElementById('cashier-deposit-message');
+    const finePrint = document.getElementById('cashier-deposit-fine-print');
+    const addressSection = document.getElementById('cashier-deposit-address-section');
+    const qrSection = document.getElementById('cashier-deposit-qr');
+    const addressEl = document.getElementById('cashier-deposit-address');
+    const qrImageEl = document.getElementById('cashier-deposit-qr-image');
+    const networkNoteEl = document.getElementById('cashier-deposit-network-note');
+
+    if (!cashierDepositState.currency || !cashierDepositState.network) return;
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Generating...';
+    setCashierDepositMessage('');
+
+    try {
+        const response = await requestJson('/api/user/deposits', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({
+                method: 'crypto',
+                currency: cashierDepositState.currency.toLowerCase(),
+                amount: null
+            })
+        });
+
+        if (response.permanent && response.payAddress) {
+            cashierDepositState.address = response.payAddress;
+            addressEl.textContent = response.payAddress;
+            addressSection.hidden = false;
+
+            if (response.qrCodeSvg) {
+                cashierDepositState.qrDataUrl = response.qrCodeSvg;
+                qrImageEl.innerHTML = response.qrCodeSvg;
+                qrSection.hidden = false;
+            }
+
+            if (response.networkNote) {
+                networkNoteEl.textContent = response.networkNote;
+            }
+
+            if (response.finePrint) {
+                finePrint.textContent = response.finePrint;
+                finePrint.hidden = false;
+            }
+
+            // Copy button
+            const copyBtn = document.getElementById('cashier-deposit-copy');
+            if (copyBtn) {
+                copyBtn.onclick = () => {
+                    navigator.clipboard.writeText(response.payAddress).then(() => {
+                        copyBtn.classList.add('copied');
+                        copyBtn.querySelector('.cashier-copy-text').textContent = 'Copied!';
+                        setTimeout(() => {
+                            copyBtn.classList.remove('copied');
+                            copyBtn.querySelector('.cashier-copy-text').textContent = 'Copy';
+                        }, 2000);
+                    });
+                };
+            }
+
+            setCashierDepositMessage('Deposit address generated successfully.', 'success');
+        } else if (response.address) {
+            // Alternative response format
+            cashierDepositState.address = response.address;
+            addressEl.textContent = response.address;
+            addressSection.hidden = false;
+
+            if (response.qrCodeSvg) {
+                cashierDepositState.qrDataUrl = response.qrCodeSvg;
+                qrImageEl.innerHTML = response.qrCodeSvg;
+                qrSection.hidden = false;
+            }
+
+            if (response.networkNote) {
+                networkNoteEl.textContent = response.networkNote;
+            }
+
+            if (response.finePrint) {
+                finePrint.textContent = response.finePrint;
+                finePrint.hidden = false;
+            }
+
+            const copyBtn = document.getElementById('cashier-deposit-copy');
+            if (copyBtn) {
+                copyBtn.onclick = () => {
+                    navigator.clipboard.writeText(response.address).then(() => {
+                        copyBtn.classList.add('copied');
+                        copyBtn.querySelector('.cashier-copy-text').textContent = 'Copied!';
+                        setTimeout(() => {
+                            copyBtn.classList.remove('copied');
+                            copyBtn.querySelector('.cashier-copy-text').textContent = 'Copy';
+                        }, 2000);
+                    });
+                };
+            }
+
+            setCashierDepositMessage('Deposit address generated successfully.', 'success');
+        } else {
+            setCashierDepositMessage(response.error || 'Failed to generate deposit address.', 'error');
+        }
+    } catch (err) {
+        console.error('Failed to create deposit address:', err);
+        setCashierDepositMessage('Failed to generate deposit address. Please try again.', 'error');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Generate deposit address';
+    }
+}
+
+function showExistingCashierAddressIfAny() {
+    // This would check for existing address - for now just focus currency select
+    const currencySelect = document.getElementById('cashier-deposit-currency');
+    if (currencySelect) currencySelect.focus();
+}
+
+function loadCashierDepositHistory() {
+    // Placeholder for deposit history in cashier
+    // Could show recent deposits in the deposit panel
+}
+
+function setCashierDepositMessage(text, tone) {
+    const box = document.getElementById('cashier-deposit-message');
+    if (!box) return;
+    box.textContent = text || '';
+    box.classList.toggle('is-error', tone === 'error');
+    box.classList.toggle('is-success', tone === 'success');
+    box.hidden = !text;
+}
+
+/* ------------------------------------------------------------------- cashier withdrawal */
+
+const cashierWithdrawState = { asset: '', network: '' };
+
+async function loadCashierWithdrawalOptions() {
+    const currencySelect = document.getElementById('cashier-withdraw-currency');
+    const networkSelect = document.getElementById('cashier-withdraw-network');
+    const notice = document.getElementById('provider-notice');
+    if (notice) notice.hidden = true;
+
+    try {
+        const response = await requestJson('/api/user/withdrawal-options', { headers: authHeaders() });
+        
+        // Server returns: { assets: [...], cryptoOnly: true, minimumUsd, maximumUsd, limitsSource }
+        const assets = response.assets || [];
+        const minimumUsd = response.minimumUsd || 5;
+        const maximumUsd = response.maximumUsd || 10000;
+
+        currencySelect.innerHTML = '<option value="">Select coin</option>';
+        assets.forEach((asset) => {
+            const option = document.createElement('option');
+            option.value = asset.code;
+            option.textContent = `${asset.code} — ${asset.label} ${asset.symbol ? `(${asset.symbol})` : ''}`;
+            option.disabled = false;
+            option.dataset.icon = getCryptoIcon(asset.code);
+            option.dataset.color = getCurrencyMeta(asset.code).color;
+            currencySelect.appendChild(option);
+        });
+
+        currencySelect.onchange = () => {
+            cashierWithdrawState.asset = currencySelect.value;
+            networkSelect.innerHTML = '<option value="">Select network</option>';
+            networkSelect.disabled = true;
+            if (!cashierWithdrawState.asset) return;
+
+            const selectedAsset = assets.find(a => a.code === cashierWithdrawState.asset);
+            if (selectedAsset && selectedAsset.networks) {
+                selectedAsset.networks.forEach((net) => {
+                    const option = document.createElement('option');
+                    option.value = net.value;
+                    option.textContent = net.label;
+                    option.disabled = false;
+                    option.dataset.providerCoin = net.providerCoin;
+                    option.dataset.minimumCoin = net.minimumCoin;
+                    option.dataset.estimatedFeeCoin = net.estimatedFeeCoin;
+                    option.dataset.requiresDestinationTag = net.requiresDestinationTag;
+                    option.dataset.addressHint = net.addressHint;
+                    networkSelect.appendChild(option);
+                });
+            }
+            networkSelect.disabled = networkSelect.options.length <= 1;
+            updateCashierWithdrawFields();
+        };
+
+        networkSelect.onchange = () => {
+            cashierWithdrawState.network = networkSelect.value;
+            updateCashierWithdrawFields();
+        };
+
+        // Form submit
+        const form = document.getElementById('cashier-withdraw-form');
+        if (form) {
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                await submitCashierWithdrawal();
+            };
+        }
+
+        // Max button
+        const maxBtn = document.getElementById('cashier-withdraw-max');
+        if (maxBtn) {
+            maxBtn.onclick = () => {
+                const amountInput = document.getElementById('cashier-withdraw-amount');
+                const available = accountState.balance;
+                if (Number.isFinite(available) && amountInput) {
+                    amountInput.value = available.toFixed(2);
+                    amountInput.dispatchEvent(new Event('input'));
+                }
+            };
+        }
+
+        // Amount input conversion
+        const amountInput = document.getElementById('cashier-withdraw-amount');
+        if (amountInput) {
+            amountInput.addEventListener('input', updateCashierWithdrawConversion);
+        }
+
+    } catch (err) {
+        console.error('Failed to load withdrawal options:', err);
+        setCashierWithdrawMessage('Failed to load withdrawal options. Please try again.', 'error');
+    }
+}
+
+function updateCashierWithdrawFields() {
+    const networkSelect = document.getElementById('cashier-withdraw-network');
+    const tagField = document.getElementById('cashier-withdraw-tag-field');
+    const tagInput = document.getElementById('cashier-withdraw-tag');
+    const amountInput = document.getElementById('cashier-withdraw-amount');
+    const submitBtn = document.getElementById('cashier-withdraw-submit');
+    const addressHint = document.getElementById('cashier-withdraw-address-hint');
+    const feeHint = document.getElementById('cashier-withdraw-fee-hint');
+
+    const hasAsset = !!cashierWithdrawState.asset;
+    const hasNetwork = !!cashierWithdrawState.network;
+
+    if (tagField) tagField.hidden = true;
+    if (tagInput) tagInput.required = false;
+    if (addressHint) addressHint.textContent = '';
+
+    // Get selected network option data
+    const selectedOption = networkSelect?.options[networkSelect?.selectedIndex];
+    const requiresTag = selectedOption?.dataset?.requiresDestinationTag === 'true';
+    const addressHintText = selectedOption?.dataset?.addressHint;
+    const estimatedFee = selectedOption?.dataset?.estimatedFeeCoin;
+
+    // Tag field for networks that need it (XRP, etc.)
+    if (requiresTag) {
+        if (tagField) tagField.hidden = false;
+        if (tagInput) tagInput.required = true;
+        if (addressHint) addressHint.textContent = addressHintText || 'This network requires a destination tag/memo.';
+    }
+
+    // Update fee hint
+    if (feeHint && estimatedFee) {
+        feeHint.textContent = `Network fee: ~${estimatedFee}`;
+    } else if (feeHint) {
+        feeHint.textContent = 'Network fee: varies by network';
+    }
+
+    // Enable/disable submit
+    const balance = accountState.balance;
+    const hasBalance = Number.isFinite(balance) && balance >= 5;
+    const addressInput = document.getElementById('cashier-withdraw-address');
+    const hasAddress = addressInput && addressInput.value.trim().length > 0;
+    const hasAmount = amountInput && Number(amountInput.value) >= 5;
+
+    if (submitBtn) {
+        submitBtn.disabled = !(hasAsset && hasNetwork && hasAddress && hasAmount && hasBalance);
+    }
+
+    updateCashierWithdrawConversion();
+}
+
+function updateCashierWithdrawConversion() {
+    const amountInput = document.getElementById('cashier-withdraw-amount');
+    const conversion = document.getElementById('cashier-withdraw-conversion');
+    const conversionValue = document.getElementById('cashier-withdraw-conversion-value');
+    const symbolEl = document.getElementById('cashier-withdraw-symbol');
+
+    if (!amountInput || !conversion || !conversionValue) return;
+
+    const amount = Number(amountInput.value);
+    const asset = cashierWithdrawState.asset;
+
+    if (Number.isFinite(amount) && amount > 0 && asset) {
+        conversion.hidden = false;
+        // For USD-pegged stablecoins, show 1:1
+        if (['USDT', 'USDC', 'BUSD', 'DAI'].includes(asset.toUpperCase())) {
+            conversionValue.textContent = `${amount.toFixed(2)} ${asset.toUpperCase()}`;
+        } else {
+            // For other coins, just show the amount in the coin
+            conversionValue.textContent = `${amount.toFixed(8)} ${asset.toUpperCase()}`;
+        }
+        if (symbolEl) symbolEl.textContent = '$';
+    } else {
+        conversion.hidden = true;
+    }
+}
+
+function loadCashierWithdrawalHistory() {
+    // Placeholder for withdrawal history in cashier
+}
+
+async function submitCashierWithdrawal() {
+    const submitBtn = document.getElementById('cashier-withdraw-submit');
+    const messageEl = document.getElementById('cashier-withdraw-message');
+    const addressInput = document.getElementById('cashier-withdraw-address');
+    const amountInput = document.getElementById('cashier-withdraw-amount');
+    const tagInput = document.getElementById('cashier-withdraw-tag');
+
+    const address = addressInput?.value.trim();
+    const amount = Number(amountInput?.value);
+    const tag = tagInput?.value.trim();
+
+    if (!address || !Number.isFinite(amount) || amount < 5) return;
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Processing...';
+    setCashierWithdrawMessage('');
+
+    try {
+        const response = await requestJson('/api/user/withdraw', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({
+                paymentMethod: 'crypto',
+                paymentAddress: address,
+                assetCode: cashierWithdrawState.asset,
+                network: cashierWithdrawState.network,
+                amount,
+                destinationTag: tag || undefined
+            })
+        });
+
+        if (response.requiresConfirmation) {
+            // Show confirmation panel
+            showCashierWithdrawConfirmation(response);
+        } else if (response.success) {
+            setCashierWithdrawMessage('Withdrawal submitted successfully.', 'success');
+            setTimeout(() => {
+                resetCashierForms();
+                switchCashierTab('withdraw');
+            }, 2000);
+        } else {
+            setCashierWithdrawMessage(response.error || 'Withdrawal failed.', 'error');
+        }
+    } catch (err) {
+        console.error('Withdrawal failed:', err);
+        setCashierWithdrawMessage('Withdrawal failed. Please try again.', 'error');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Withdraw';
+    }
+}
+
+function showCashierWithdrawConfirmation(data) {
+    const confirmSection = document.getElementById('cashier-withdraw-confirm');
+    const factsEl = document.getElementById('cashier-withdraw-confirm-facts');
+    const form = document.getElementById('cashier-withdraw-form');
+    const submitBtn = document.getElementById('cashier-withdraw-submit');
+
+    if (form) form.hidden = true;
+    if (submitBtn) submitBtn.hidden = true;
+    if (confirmSection) confirmSection.hidden = false;
+
+    // Server may return either camelCase or snake_case property names
+    const currency = data.currency || data.assetCode || cashierWithdrawState.asset;
+    const network = data.network || cashierWithdrawState.network;
+    const address = data.address || data.paymentAddress || document.getElementById('cashier-withdraw-address')?.value;
+    const amount = data.amount || '';
+    const tag = data.tag || data.destinationTag || '';
+    const fee = data.fee || data.estimatedFee || '$0.01';
+    const total = data.total || data.amount || amount;
+
+    if (factsEl) {
+        factsEl.innerHTML = `
+            <dt>Coin</dt><dd>${currency}</dd>
+            <dt>Network</dt><dd>${network}</dd>
+            <dt>Address</dt><dd>${address}</dd>
+            <dt>Amount</dt><dd>${amount}</dd>
+            ${tag ? `<dt>Tag/Memo</dt><dd>${tag}</dd>` : ''}
+            <dt>Network fee</dt><dd>${fee}</dd>
+            <dt>Total</dt><dd>${total}</dd>
+        `;
+    }
+
+    // Code send button
+    const sendBtn = document.getElementById('cashier-withdraw-code-send');
+    if (sendBtn) {
+        sendBtn.onclick = async () => {
+            sendBtn.disabled = true;
+            sendBtn.textContent = 'Sending...';
+            try {
+                await requestJson('/api/user/withdrawals/code', {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({})
+                });
+                setCashierWithdrawMessage('Verification code sent to your email.', 'success');
+            } catch (err) {
+                setCashierWithdrawMessage('Failed to send code. Please try again.', 'error');
+            } finally {
+                sendBtn.disabled = false;
+                sendBtn.textContent = 'Email me a code';
+            }
+        };
+    }
+
+    // Resend button
+    const resendBtn = document.getElementById('cashier-withdraw-code-resend');
+    if (resendBtn) {
+        resendBtn.onclick = () => sendBtn?.click();
+    }
+
+    // Confirm form submit
+    const codeInput = document.getElementById('cashier-withdraw-code');
+    if (codeInput) {
+        codeInput.value = '';
+        codeInput.focus();
+        codeInput.onkeydown = (e) => {
+            if (e.key === 'Enter') confirmCashierWithdrawal();
+        };
+    }
+}
+
+async function confirmCashierWithdrawal() {
+    const codeInput = document.getElementById('cashier-withdraw-code');
+    const messageEl = document.getElementById('cashier-withdraw-message');
+
+    const code = codeInput?.value.trim();
+    if (!code || code.length !== 6) {
+        setCashierWithdrawMessage('Enter the 6-digit code.', 'error');
         return;
     }
-    // The same reset a repeat deposit uses, so reopening the dialog after a completed
-    // deposit does not leave the instructions hidden, the submit button stuck on
-    // "Generating address...", and the previous countdown still ticking against a
-    // deposit the user can no longer see.
-    resetDepositForAnother();
-    depositDialog.showModal();
-    loadDepositOptions();
-    loadDepositHistory();
-}
 
-/**
- * Brings the amount back inside the range of the newly selected coin.
- *
- * Switching coins changes the range, and the value in the box does not change with it.
- * A $10 entry left in place after moving to a coin with a $25 floor is an amount the
- * server will refuse, and the only warning is a rejection after submitting. The value is
- * moved rather than merely bounded, because a box whose contents violate its own `min`
- * is one the browser will not let the user submit.
- */
-function clampDepositAmountToRange() {
-    const input = document.getElementById('deposit-amount');
-    const minimum = minimumForSelectedCurrency();
-    const maximum = maximumForSelectedCurrency();
-    if (!input) return;
-    const current = Number(input.value);
-    if (!Number.isFinite(current)) return;
-    if (current >= minimum && current <= maximum) return;
-    const corrected = current < minimum ? minimum : maximum;
-    input.value = corrected.toFixed(2);
-    if (current < minimum) {
-        setFormMessage('deposit-message', `Raised to ${formatBalance(corrected)}, the lowest this app accepts.`);
-    } else {
-        setFormMessage('deposit-message', `Reduced to ${formatBalance(corrected)}, the most this app accepts.`);
+    const confirmSection = document.getElementById('cashier-withdraw-confirm');
+    const form = document.getElementById('cashier-withdraw-form');
+    const submitBtn = document.getElementById('cashier-withdraw-submit');
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Confirming...';
+    setCashierWithdrawMessage('');
+
+    try {
+        const response = await requestJson('/api/user/withdraw', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({
+                paymentMethod: 'crypto',
+                paymentAddress: document.getElementById('cashier-withdraw-address')?.value.trim(),
+                assetCode: cashierWithdrawState.asset,
+                network: cashierWithdrawState.network,
+                amount: Number(document.getElementById('cashier-withdraw-amount')?.value),
+                destinationTag: document.getElementById('cashier-withdraw-tag')?.value.trim() || undefined,
+                code
+            })
+        });
+
+        if (response.success) {
+            setCashierWithdrawMessage('Withdrawal confirmed and submitted.', 'success');
+            if (confirmSection) confirmSection.hidden = true;
+            if (form) form.hidden = false;
+            if (submitBtn) submitBtn.hidden = false;
+            resetCashierForms();
+            switchCashierTab('withdraw');
+        } else {
+            setCashierWithdrawMessage(response.error || 'Confirmation failed.', 'error');
+        }
+    } catch (err) {
+        console.error('Confirmation failed:', err);
+        setCashierWithdrawMessage('Confirmation failed. Please try again.', 'error');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Withdraw';
     }
 }
 
-/**
- * The floor the amount box itself enforces.
- *
- * For crypto this is only a guard against a blank or negative field: the provider is the only
- * party that knows what it will accept, its figure moves between reads, and hard-coding it here
- * made the form jump to a number the user never typed. Card deposits keep the app's $1.00,
- * which is a real network/processing floor rather than a guess.
- */
-function minimumForSelectedCurrency() {
-    if (depositState.method === 'crypto') return 0.01;
-    const appMinimum = depositState.options?.appMinimumUsd;
-    return Number.isFinite(appMinimum) && appMinimum > 0 ? appMinimum : 1;
+function setCashierWithdrawMessage(text, tone) {
+    const box = document.getElementById('cashier-withdraw-message');
+    if (!box) return;
+    box.textContent = text || '';
+    box.classList.toggle('is-error', tone === 'error');
+    box.classList.toggle('is-success', tone === 'success');
+    box.hidden = !text;
+}
+
+/* ------------------------------------------------------------------- cashier tip */
+
+function syncCashierTipBalance() {
+    const available = accountState.balance;
+    const shown = Number.isFinite(available) ? formatBalance(available) : '--';
+    const availEl = document.getElementById('cashier-tip-available');
+    if (availEl) availEl.textContent = `Available: ${shown}`;
+
+    const amountInput = document.getElementById('cashier-tip-amount');
+    const submitBtn = document.getElementById('cashier-tip-submit');
+    if (amountInput) amountInput.min = String(TIP_MINIMUM_USD);
+    if (submitBtn) submitBtn.disabled = !Number.isFinite(available) || available < TIP_MINIMUM_USD;
+
+    const hint = document.getElementById('cashier-tip-amount-hint');
+    if (hint) hint.textContent = `Minimum ${formatBalance(TIP_MINIMUM_USD)}. No maximum.`;
+
+    // Quick amount buttons
+    document.querySelectorAll('.cashier-quick-amount-btn').forEach((btn) => {
+        btn.onclick = () => {
+            const amount = Number(btn.dataset.amount);
+            if (amountInput) {
+                amountInput.value = amount;
+                amountInput.dispatchEvent(new Event('input'));
+            }
+            document.querySelectorAll('.cashier-quick-amount-btn').forEach(b => b.classList.remove('is-active'));
+            btn.classList.add('is-active');
+        };
+    });
+}
+
+function loadCashierTipHistory() {
+    // Load tip history
+    const historyList = document.getElementById('cashier-tip-history-list');
+    const historyContainer = document.getElementById('cashier-tip-history');
+    if (!historyList) return;
+
+    historyList.innerHTML = 'Loading...';
+    historyContainer.hidden = false;
+
+    // This would fetch tip history from the API
+    // For now, just show a placeholder
+    setTimeout(() => {
+        historyList.innerHTML = '<p class="cashier-field-hint">No tips sent yet.</p>';
+    }, 500);
+}
+
+async function submitCashierTip() {
+    const usernameInput = document.getElementById('cashier-tip-username');
+    const amountInput = document.getElementById('cashier-tip-amount');
+    const submitBtn = document.getElementById('cashier-tip-submit');
+    const messageEl = document.getElementById('cashier-tip-message');
+
+    const username = usernameInput?.value.trim();
+    const amount = Number(amountInput?.value);
+
+    if (!username || !Number.isFinite(amount) || amount < TIP_MINIMUM_USD) {
+        setCashierTipMessage('Enter a valid username and amount.', 'error');
+        return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending...';
+    setCashierTipMessage('');
+
+    try {
+        const response = await requestJson('/api/user/tip', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({ username, amount })
+        });
+
+        if (response.success) {
+            setCashierTipMessage('Tip sent successfully!', 'success');
+            usernameInput.value = '';
+            amountInput.value = '';
+            document.querySelectorAll('.cashier-quick-amount-btn').forEach(b => b.classList.remove('is-active'));
+            loadCashierTipHistory();
+            refreshBalance();
+        } else {
+            setCashierTipMessage(response.error || 'Failed to send tip.', 'error');
+        }
+    } catch (err) {
+        console.error('Tip failed:', err);
+        setCashierTipMessage('Failed to send tip. Please try again.', 'error');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Send tip';
+    }
+}
+
+function setCashierTipMessage(text, tone) {
+    const box = document.getElementById('cashier-tip-message');
+    if (!box) return;
+    box.textContent = text || '';
+    box.classList.toggle('is-error', tone === 'error');
+    box.classList.toggle('is-success', tone === 'success');
+    box.hidden = !text;
+}
+
+/* ------------------------------------------------------------------- tip (legacy redirect) */
+
+function syncTipBalance() {
+    syncCashierTipBalance();
+}
+
+function setTipMessage(text, tone) {
+    setCashierTipMessage(text, tone);
+}
+
+function openTipDialog() {
+    openCashier('tip');
 }
 
 /**
- * The provider's real ceiling for the selected coin.
+ * Checks the tip form before any request goes out.
  *
- * The ceiling is per-currency, not global: a coin the provider caps at $900 must not be
- * offered the app-wide $5,000, because that deposit is refused at payment creation, after
- * the customer has committed to it. Falls back to the picker-level maximum, which is
- * itself the largest per-currency ceiling, so narrowing can only reduce the range.
+ * Everything knowable on this side is checked here, so a form that cannot succeed does not get to
+ * spend a request. What cannot be checked -- whether the balance has moved since it was painted,
+ * whether the name exists -- is the server's to answer, and it is the only party that knows.
  */
-function maximumForSelectedCurrency() {
-    const options = depositState.options;
-    if (!options) return 5000;
-    if (depositState.method !== 'crypto') return options.maximumUsd;
-    const currency = document.getElementById('deposit-currency')?.value;
-    const perCurrency = options.maximums?.[currency];
-    return Number.isFinite(perCurrency) && perCurrency > 0 ? perCurrency : options.maximumUsd;
+function validateTip() {
+    const usernameEl = document.getElementById('tip-username');
+    const amountEl = document.getElementById('tip-amount');
+    const username = usernameEl ? usernameEl.value.trim() : '';
+    const amount = Number(amountEl ? amountEl.value : NaN);
+
+    if (!username) {
+        setTipMessage('Enter the username you are tipping.', 'error');
+        usernameEl?.focus();
+        return null;
+    }
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
+        setTipMessage('Usernames are 3-32 characters: letters, numbers, underscores or hyphens.', 'error');
+        usernameEl?.focus();
+        return null;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+        setTipMessage('Enter an amount.', 'error');
+        amountEl?.focus();
+        return null;
+    }
+    if (amount < TIP_MINIMUM_USD) {
+        setTipMessage(`The minimum tip is ${formatBalance(TIP_MINIMUM_USD)}.`, 'error');
+        amountEl?.focus();
+        return null;
+    }
+    const balance = accountState.balance;
+    if (Number.isFinite(balance) && amount > balance) {
+        setTipMessage('That is more than your balance.', 'error');
+        amountEl?.focus();
+        return null;
+    }
+    return { username, amount };
 }
 
 /**
- * States the bounds the form actually applies.
+ * Sends the tip.
  *
- * For crypto that is deliberately not a provider figure. The provider's quoted minimum moves
- * between reads and is different per coin, so putting it here made the one number a user reads
- * before typing disagree with the one that decides acceptance -- and made a small deposit look
- * like it should work and then fail. The provider is asked instead, and the server translates a
- * real refusal into a sentence with a number in it.
+ * One request, with no confirmation step between the form and it. That is the difference from a
+ * withdrawal and it is deliberate: a withdrawal's destination is an address the reader typed, and a
+ * wrong one is unrecoverable, so it earns a code. A tip's destination is a username the reader
+ * chose on purpose, and nothing leaves this site, so the code would cost a round trip and an
+ * inbox to guard against a typo that cannot send money to a stranger.
  */
-function updateDepositAmountHint() {
-    const hint = document.getElementById('deposit-amount-hint');
-    if (!hint) return;
-    const options = depositState.options;
-    if (!options) return;
+async function submitTip() {
+    if (tipState.sending) return;
+    const details = validateTip();
+    if (!details) return;
 
-    const minimum = minimumForSelectedCurrency();
-    const maximum = maximumForSelectedCurrency();
+    tipState.sending = true;
+    const button = document.getElementById('tip-submit');
+    const original = button ? button.textContent : 'Send tip';
+    if (button) { button.disabled = true; button.textContent = 'Sending...'; }
+    setTipMessage('');
 
-    hint.textContent = depositState.method === 'crypto'
-        ? `No minimum set by us. Maximum ${formatBalance(maximum)}.`
-        : `Minimum ${formatBalance(minimum)}. Maximum ${formatBalance(maximum)}.`;
-    validateDepositAmount();
+    try {
+        const tip = await requestJson('/api/user/tips', {
+            method: 'POST',
+            headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify(details)
+        });
+
+        for (const id of ['tip-username', 'tip-amount']) {
+            const element = document.getElementById(id);
+            if (element) element.value = '';
+        }
+        await refreshBalance();
+        syncTipBalance();
+        loadTipHistory();
+        showToast('Tip sent', `${formatBalance(tip.amount)} sent to ${tip.recipientUsername}.`, { tone: 'success' });
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+        setTipMessage(error.message || 'Could not send the tip.', 'error');
+    } finally {
+        tipState.sending = false;
+        if (button) { button.textContent = original; button.disabled = false; }
+        syncTipBalance();
+    }
 }
+
+async function loadTipHistory() {
+    const container = document.getElementById('tip-history');
+    if (!container) return;
+    if (!getSessionToken()) { container.textContent = 'Sign in to see your tips.'; return; }
+    try {
+        const result = await requestJson('/api/user/tips', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        container.replaceChildren();
+        if (!result.rows.length) {
+            container.textContent = 'No tips yet.';
+            return;
+        }
+        for (const row of result.rows) container.append(buildTipRow(row));
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+        container.textContent = error.message || 'Could not load your tips.';
+    }
+}
+
+/** One row in the tip history. The direction is stated, because a signed number is not one. */
+function buildTipRow(row) {
+    const element = document.createElement('div');
+    element.className = 'history-row';
+
+    const main = document.createElement('div');
+    main.className = 'history-main';
+    const label = document.createElement('strong');
+    label.textContent = row.direction === 'sent' ? `To ${row.counterparty}` : `From ${row.counterparty}`;
+    const when = document.createElement('span');
+    when.className = 'history-subtitle';
+    when.textContent = formatDateTime(row.createdAt);
+    main.append(label, when);
+
+    const badge = document.createElement('span');
+    badge.className = `payment-status ${row.direction === 'sent' ? 'processing' : 'confirmed'}`;
+    badge.textContent = `${row.direction === 'sent' ? '−' : '+'}${formatBalance(row.amount)}`;
+
+    element.append(main, badge);
+    return element;
+}
+
+/**
+ * Whether the deposit panel is currently showing a live address someone still has to pay.
+ *
+ * Read off the panel rather than off any tracked state, because the question is "is there
+ * something on screen right now that the wallet's own navigation would destroy" -- and the panel
+ * is the only thing that knows.
+ */
+function hasLiveDepositPanel() {
+    const instructions = document.getElementById('deposit-instructions');
+    return Boolean(instructions) && !instructions.hidden && instructions.childElementCount > 0;
+}
+
+function openDeposits(options = {}) {
+    // Redirect to cashier dialog
+    openCashier('deposit', options);
+}
+
+
+
+
 
 /**
  * The one place the deposit button is turned back on.
@@ -4607,64 +7143,18 @@ function setDepositSubmitEnabled() {
  *
  * Split from the amount so the option-painting and the end-of-submission paths can ask this
  * without also asking the floor question, which no longer gates anything.
+ *
+ * Crypto only. The card path is gone from this app -- there is no card markup to submit it from
+ * and no hosted checkout to send anyone to -- so availability is one question rather than two,
+ * and a coin the server has marked unavailable is the only thing that blocks the button.
  */
 function depositBlockedForAvailability() {
     const chosen = depositState.options?.currencies?.find((c) => c.code === depositState.currency);
     if (chosen?.disabled) return true;
-    const options = depositState.options;
-    return !(options?.stripeAvailable || options?.cryptoAvailable);
+    return !depositState.options?.cryptoAvailable;
 }
 
-/**
- * Keeps the amount hint in a neutral state.
- *
- * Nothing is annotated and nothing is blocked here. The provider's quoted minimum is advisory,
- * it moves between reads, and gating on it stopped deposits that would otherwise have been
- * created -- so a user who is under it presses the button and finds out for real, from the
- * server's translated refusal.
- */
-function validateDepositAmount() {
-    const hint = document.getElementById('deposit-amount-hint');
-    if (hint) hint.classList.remove('is-error');
-}
 
-/**
- * States the floor for the coin currently chosen, so it stays on screen after the menu closes.
- *
- * The option labels read "from $X", which makes the choice informed before it is made but
- * leaves the number behind once it is made. This app does not impose a crypto minimum of its
- * own, so what it can honestly say here is that the provider decides -- not a figure that moves
- * between reads and would then contradict what the amount box accepts.
- */
-function updateCoinSummary() {
-    const summary = document.getElementById('deposit-coin-summary');
-    if (!summary) return;
-
-    const select = document.getElementById('deposit-currency');
-    const code = select?.value;
-    if (!code) {
-        summary.hidden = true;
-        summary.replaceChildren();
-        return;
-    }
-
-    const name = cryptoCurrencyNames[code] || code.toUpperCase();
-
-    const amount = document.createElement('strong');
-    amount.className = 'coin-summary-amount';
-    amount.textContent = 'any amount';
-
-    // One line, not a paragraph. This sits between the coin picker and the button, so every
-    // sentence it does not need is a line the user scrolls past to reach the action.
-    summary.replaceChildren(
-        document.createTextNode('Our minimum is '),
-        amount,
-        document.createTextNode(
-            ` for ${name}. The payment provider may still set a minimum for this network.`
-        )
-    );
-    summary.hidden = false;
-}
 
 async function loadDepositOptions() {
     const submit = document.getElementById('deposit-submit');
@@ -4686,39 +7176,9 @@ async function loadDepositOptions() {
         });
         depositState.options = options;
 
-        const stripeButton = document.querySelector('[data-deposit-method="stripe"]');
-        const cryptoButton = document.querySelector('[data-deposit-method="crypto"]');
-        if (stripeButton) stripeButton.disabled = !options.stripeAvailable;
-        if (cryptoButton) cryptoButton.disabled = !options.cryptoAvailable;
-        // A greyed-out card with no explanation is a dead end: the only way to find out why
-        // Card is unavailable was to guess. The reason is stated on the card itself, so the
-        // answer is where the question is asked -- and it distinguishes the two reasons that
-        // look identical from here. "Not configured" means nobody set the keys up. "Temporarily
-        // unavailable" means they are set and Stripe itself is refusing charges, which is
-        // retried and recovers on its own, and it is worth telling the customer to try cards
-        // again later rather than writing the feature off.
-        describeDepositMethod(stripeButton, options.stripeAvailable
-            ? 'Visa, Mastercard, Apple Pay'
-            : unavailableDescriptor(options.stripeUnavailableBecause));
-        const cryptoAvailableText = Array.isArray(options.cryptoCurrencies)
-            ? `${options.cryptoCurrencies.length} ${options.cryptoCurrencies.length === 1 ? 'coin' : 'coins'} available`
-            : 'Not configured on this deployment';
-        describeDepositMethod(cryptoButton, options.cryptoAvailable
-            ? cryptoAvailableText
-            : 'Not configured on this deployment');
-
-        // `depositState.method` defaults to `crypto`, so a deployment with no card provider
-        // opened on a method that could not work, with a greyed-out card beside it and no
-        // reason the selection had moved. Anything that cannot be chosen is not a choice:
-        // if the current selection is unavailable and the other one is not, the selection
-        // follows what is actually configured.
-        const availableMethods = [
-            options.stripeAvailable ? 'stripe' : null,
-            options.cryptoAvailable ? 'crypto' : null
-        ].filter(Boolean);
-        if (availableMethods.length > 0 && !availableMethods.includes(depositState.method)) {
-            depositState.method = availableMethods[0];
-        }
+        // Crypto only. There is no card option in the markup, and no hosted checkout to send anyone to,
+        // so the card path is not read here: a control that is not on the page is a control that
+        // costs a lookup and tells the reader nothing.
 
         const currencySelect = document.getElementById('deposit-currency');
         if (currencySelect && Array.isArray(options.cryptoCurrencies)) {
@@ -4727,28 +7187,27 @@ async function loadDepositOptions() {
                 const option = document.createElement('option');
                 option.value = currency;
                 // The provider's own floor is shown in the list itself, phrased as a starting
-                // point rather than a hard limit, because that is what it is: NOWPayments will
-                // refuse a smaller payment, but this app adds no floor of its own and lets the
-                // submission through so the provider can actually be asked.
-                // Putting the figure here means it is known *before* the coin is chosen, instead
-                // of only after, when a sub-minimum amount is already in the box.
-                const name = cryptoCurrencyNames[currency] || currency.toUpperCase();
-                const minimum = options.minimums?.[currency];
-                const maximum = options.maximums?.[currency];
-                const range = [];
-                if (Number.isFinite(minimum) && minimum > 0) range.push(`from ${formatBalance(minimum)}`);
-                if (Number.isFinite(maximum) && maximum > 0) range.push(`up to ${formatBalance(maximum)}`);
-                option.textContent = range.length ? `${name} (${range.join(', ')})` : name;
+                // The picker names the coin and nothing else.
+                //
+                // The provider's quoted range used to be printed against every option, as a
+                // lower and an upper figure. Three reasons it is not: the figure moves between
+                // reads, it is not the number that decides acceptance (the provider is asked at
+                // payment creation and its refusal comes back as a sentence carrying the
+                // figure), and a permanent figure beside the coin reads as this site's minimum
+                // when it is the provider's. So the option is the coin's name, which is what
+                // the reader is choosing between.
+                option.textContent = cryptoCurrencyNames[currency];
                 return option;
             }));
-            if (options.cryptoCurrencies.includes(previous)) {
+            // The coin that has already been chosen is kept, rather than re-picking on every load.
+            if (previous && currencySelect.querySelector(`option[value="${CSS.escape(previous)}"]`)) {
                 currencySelect.value = previous;
             } else {
-                // Open on the coin the provider will accept the least of. The app no longer
-                // imposes a minimum, so this is purely about a good first impression: taking
-                // the provider's order made the first thing a depositor met a coin with a floor
-                // near $18.80, which reads as "nothing small is possible here".
-                const cheapest = [...options.cryptoCurrencies].sort((a, b) => {
+                // Opens on the coin the provider will accept the least of. The app imposes no
+                // minimum of its own, so this is purely about the first impression: the provider's
+                // order opens on a coin with a floor near $18.80, which reads as "nothing small is
+                // possible here" before the reader has sent anything.
+                const cheapest = [...(options.cryptoCurrencies || [])].sort((a, b) => {
                     const floor = (code) => {
                         const value = Number(options.minimums?.[code]);
                         return Number.isFinite(value) && value > 0 ? value : Number.MAX_SAFE_INTEGER;
@@ -4759,18 +7218,6 @@ async function loadDepositOptions() {
             }
         }
 
-        const amount = document.getElementById('deposit-amount');
-        if (amount) {
-            amount.min = String(minimumForSelectedCurrency());
-            amount.max = String(maximumForSelectedCurrency());
-            // The default 10.00 can sit outside the first coin's range, which would leave the
-            // form un-submittable on open with no visible reason why.
-            clampDepositAmountToRange();
-        }
-        updateDepositAmountHint();
-        updateCoinSummary();
-        syncDepositPresets();
-
         // Repaint after the method may have moved. The selection is settled above, before the
         // coin list and the amount bounds are read, because both of those depend on it -- the
         // old fallback sat after them, so the bounds were computed for a method the user was
@@ -4778,40 +7225,51 @@ async function loadDepositOptions() {
         // the card that had just been ruled out.
         updateDepositFields();
 
-        if (options.stripeAvailable || options.cryptoAvailable) {
-            if (notice) notice.classList.add('is-ready', 'is-compact');
-            const available = [
-                options.stripeAvailable ? 'card' : null,
-                options.cryptoAvailable ? 'crypto' : null
-            ].filter(Boolean).join(' and ');
-            if (title) title.textContent = 'Provider available';
-            // Once a provider answers, the long explanation is noise between the user and
-            // the form. The reassurance that credit waits for confirmation is kept, because
-            // it is the one sentence a first-time depositor actually needs; the rest of the
-            // wording is moved into the fine print under the form so nothing is lost.
-            if (copy) copy.textContent = `Pay by ${available}.`;
+        // Nothing is said when the provider works.
+        //
+        // This used to read "Provider available" and "Pay by crypto." on every healthy
+        // deployment. That is a confirmation of something the reader did not ask about and cannot
+        // act on, and it sat between them and the form. A panel that only speaks up when there is
+        // a problem is a panel worth reading when it does.
+        //
+        // The reassurance that used to ride along with it is not lost: it is the fine print
+        // under the form, where a reader who wants it will find it.
+        if (options.cryptoAvailable) {
+            if (notice) {
+                notice.classList.remove('is-ready', 'is-offline', 'is-compact');
+                notice.hidden = true;
+            }
+            if (title) title.textContent = '';
+            if (copy) copy.textContent = '';
             if (providerFinePrint) {
                 providerFinePrint.textContent = 'Your balance is credited only after the provider confirms the payment.';
                 providerFinePrint.hidden = false;
             }
         } else {
             if (notice) notice.classList.add('is-offline');
-            if (title) title.textContent = 'Payment providers are not configured';
-            if (copy) copy.textContent = 'Set Stripe or NOWPayments credentials in the server environment to accept deposits.';
+            if (title) title.textContent = 'Deposits are not available';
+            if (copy) copy.textContent = 'This deployment has no crypto payment provider configured.';
         }
 
         // A locally hosted build cannot receive confirmations: the provider posts to
-        // APP_BASE_URL from the public internet and cannot resolve localhost. Without this
+        // APP_BASE_URL from the public internet and cannot resolve localhost. Without saying so
         // the deposit is created, the address is shown, the money is sent, and the balance
-        // simply never moves -- which reads as a broken provider rather than a callback
-        // that could not be delivered.
-        const warning = document.getElementById('callback-warning');
-        if (warning && options.callbacksReachable === false) {
-            warning.textContent = options.publicBaseUrl
-                ? `This build is hosted at ${options.publicBaseUrl}, which payment providers cannot reach. ` +
-                  'Deposits will not be credited automatically until APP_BASE_URL points at a public HTTPS address.'
-                : 'This build cannot receive payment confirmations because its public address is not reachable from the internet.';
-            warning.hidden = false;
+        // simply never moves -- which reads as a broken provider rather than a callback that could
+        // not be delivered.
+        //
+        // Said here rather than under the form. It was its own block above the submit button, and
+        // that block was permanent on a local build: a warning that never goes away and never
+        // changes stops being read as a warning and starts being part of the page.
+        if (options.callbacksReachable === false) {
+            if (notice) notice.classList.add('is-offline');
+            if (title) title.textContent = 'Payments will not be credited automatically';
+            if (copy) {
+                copy.textContent = options.publicBaseUrl
+                    ? `This build is hosted at ${options.publicBaseUrl}, which payment providers cannot reach. `
+                      + 'Deposits will not be credited until APP_BASE_URL points at a public HTTPS address.'
+                    : 'This build cannot receive payment confirmations, so deposits will not be credited automatically.';
+            }
+            if (submit) submit.disabled = true;
         }
         updateDepositFields();
     } catch (error) {
@@ -4852,42 +7310,14 @@ function unavailableDescriptor(reason) {
 }
 
 function updateDepositFields() {
-    const isCrypto = depositState.method === 'crypto';
-    document.querySelectorAll('[data-deposit-method]').forEach((button) => {
-        const selected = button.dataset.depositMethod === depositState.method;
-        button.classList.toggle('is-active', selected);
-        button.setAttribute('aria-pressed', String(selected));
-    });
-
-    // A two-option picker where one option is permanently disabled is not a choice, it is a
-    // dead control with a promise on it. When exactly one method is configured the group and
-    // its label are removed entirely, so what is on screen is the thing that works. Both
-    // available keeps the picker, because then it is a real decision.
-    const options = depositState.options;
-    const usable = Boolean(options && (options.stripeAvailable || options.cryptoAvailable));
-    const onlyOne = usable && Number(Boolean(options.stripeAvailable)) + Number(Boolean(options.cryptoAvailable)) === 1;
-    const methodGroup = document.querySelector('.deposit-method-options');
-    const methodLabel = document.getElementById('deposit-method-label');
-    if (methodGroup) methodGroup.hidden = onlyOne;
-    if (methodLabel) methodLabel.hidden = onlyOne;
-
+    // There is no method picker and no card path. The group and its label were removed rather
+    // than hidden, so what is on screen is the one thing that works and the button always says
+    // what pressing it does.
     const cryptoFields = document.getElementById('crypto-deposit-fields');
-    if (cryptoFields) cryptoFields.hidden = !isCrypto;
+    if (cryptoFields) cryptoFields.hidden = false;
     const submit = document.getElementById('deposit-submit');
-    if (submit) {
-        submit.textContent = isCrypto ? 'Generate crypto payment address' : 'Continue to secure checkout';
-    }
+    if (submit) submit.textContent = 'Generate crypto payment address';
 
-    // Card and crypto have different limits, so the amount bounds and the stated range
-    // both have to follow the method as well as the coin.
-    const amount = document.getElementById('deposit-amount');
-    if (amount) {
-        amount.min = String(minimumForSelectedCurrency());
-        amount.max = String(maximumForSelectedCurrency());
-    }
-    updateDepositAmountHint();
-
-    const chosen = document.querySelector(`[data-deposit-method="${depositState.method}"]`);
     if (submit) {
         // Three reasons the button can be off, and all three are real: the selected method is
         // unavailable, nothing on this deployment can take a payment, or the amount is below the
@@ -4898,59 +7328,23 @@ function updateDepositFields() {
     }
 }
 
-function syncDepositPresets() {
-    const amountEl = document.getElementById('deposit-amount');
-    const amount = amountEl ? Number(amountEl.value) : 0;
-    const minimum = minimumForSelectedCurrency();
-    const maximum = maximumForSelectedCurrency();
-    // A preset is a one-tap way to fill the box, so it is judged against the bounds THIS FORM
-    // applies -- the app's own floor and ceiling. It used to be compared against the provider's
-    // quoted minimum too, which greyed out most of the presets on this account (the provider
-    // quotes ~$18.74 for every coin while the presets are $5-$50) and left a deposit form where
-    // most of the one-tap options could not be pressed. The provider is asked at submit time and
-    // its refusal is translated into a sentence, so nothing is lost by letting the user press.
-    document.querySelectorAll('[data-deposit-amount]').forEach((button) => {
-        const value = Number(button.dataset.depositAmount);
-        const selected = amount === value;
-        const usable = value >= minimum && value <= maximum;
-        button.classList.toggle('is-active', selected && usable);
-        button.disabled = !usable;
-        button.setAttribute('aria-pressed', String(selected && usable));
-        button.title = usable ? '' : `Outside the ${formatBalance(minimum)} to ${formatBalance(maximum)} this form accepts`;
-    });
-}
 
-/** Fills the amount box with the largest deposit the selected coin will accept. */
-function setMaximumDepositAmount() {
-    const input = document.getElementById('deposit-amount');
-    if (!input) return;
-    input.value = maximumForSelectedCurrency().toFixed(2);
-    syncDepositPresets();
-    validateDepositAmount();
-    input.focus();
-}
 
 async function createDeposit(event) {
     event.preventDefault();
     const submit = document.getElementById('deposit-submit');
     if (!submit) return;
-    const isCrypto = depositState.method === 'crypto';
-    const amountEl = document.getElementById('deposit-amount');
     const currencyEl = document.getElementById('deposit-currency');
     const originalLabel = submit.textContent;
 
-    // No floor refusal here. This used to refuse the submission client-side and print the
-    // provider's quoted minimum, because "amountTo is too small" is an unusable message to
-    // show someone. The translation is still worth having -- it now happens on the server,
-    // where the provider has actually answered -- but doing it before the request meant
-    // refusing deposits that would have been created, since a quoted minimum is not a promise
-    // about what the next request will be accepted for.
+    // No amount on the wire, and this is load-bearing rather than tidiness.
     //
-    // So the amount is sent and the provider decides. If it refuses, the error handler below
-    // receives the actionable sentence instead of the raw provider text.
-
+    // The form has no amount field: a permanent address serves whatever is sent to it. Sending
+    // one anyway would store that figure as the value the deposit is credited for, and a user who
+    // sent something different would have their deposit refused by the webhook with no way to
+    // recover it. So the request names the currency and nothing else.
     submit.disabled = true;
-    submit.textContent = isCrypto ? 'Generating address...' : 'Creating checkout...';
+    submit.textContent = 'Generating address...';
     setFormMessage('deposit-message', '');
 
     try {
@@ -4961,9 +7355,8 @@ async function createDeposit(event) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                amount: Number(amountEl?.value),
-                method: depositState.method,
-                currency: isCrypto ? currencyEl?.value : null
+                method: 'crypto',
+                currency: currencyEl?.value
             })
         });
 
@@ -4973,6 +7366,18 @@ async function createDeposit(event) {
         }
 
         renderDepositInstructions(result);
+        // Written into the cache as well as painted, so switching back to this coin shows its
+        // address immediately instead of asking the server for something this page already knows.
+        if (result.payAddress && result.assetCode) {
+            depositState.savedAddresses[String(result.assetCode).toUpperCase()] = {
+                payAddress: result.payAddress,
+                payinExtraId: result.payinExtraId,
+                assetCode: result.assetCode,
+                network: result.network,
+                qrCodeSvg: result.qrCodeSvg || null
+            };
+            depositState.savedAddressesLoaded = true;
+        }
         const depositForm = document.getElementById('deposit-form');
         if (depositForm) depositForm.hidden = true;
         await loadDepositHistory();
@@ -5024,6 +7429,26 @@ function renderDepositInstructions(result) {
     const stage = document.createElement('div');
     stage.className = 'receipt-stage';
 
+    // The permanent-address banner, and the single most important sentence on this panel.
+    //
+    // Everything else here is ambiguous by default. A deposit address with a countdown reads as
+    // "use this now or lose it", which is exactly the wrong instruction for an address that never
+    // expires -- and wrong in the expensive direction, because someone who believes the address is
+    // about to die either hurries a payment they should have taken their time over, or abandons a
+    // deposit they had already started.
+    //
+    // Said plainly, in the accent colour, above the address rather than in a footnote under it:
+    // this is the fact that changes what the reader does next.
+    if (result.permanent || result.resumed || !result.expiresAt) {
+        const banner = document.createElement('p');
+        banner.className = 'deposit-permanent';
+        banner.textContent =
+            'This address is yours permanently. Send to it whenever you like, as many times as you '
+            + 'like, in any amount -- there is no minimum and no countdown, and each deposit is '
+            + 'credited separately.';
+        stage.append(banner);
+    }
+
     if (result.qrCodeSvg) {
         const qr = document.createElement('div');
         qr.className = 'receipt-qr';
@@ -5051,7 +7476,12 @@ function renderDepositInstructions(result) {
         lead.textContent = 'This deposit address has expired. Start a new deposit to get a fresh address and countdown.';
         lead.style.color = 'var(--warning)';
     } else {
-        lead.textContent = `Send exactly ${result.payAmount} ${result.assetCode} on the ${result.network} network.`;
+        // "Any amount", never a figure. A permanent address serves every payment sent to it, so
+        // printing a number beside it tells the reader to send something the deposit is not
+        // credited for -- and the figure quoted would be the one this app last read, not a
+        // promise about what the next payment will be accepted for.
+        lead.textContent = `Send any amount of ${result.assetCode} on the ${result.network} network.`
+            + ' It is credited as soon as the payment is confirmed.';
     }
 
     const network = document.createElement('p');
@@ -5066,29 +7496,54 @@ function renderDepositInstructions(result) {
     addressLabel.className = 'receipt-label';
     addressLabel.textContent = 'Your deposit address';
 
+    // The address, in a bordered box with the copy control inside it.
+    //
+    // Boxed rather than bare text because it is the one string on the panel a person has to read
+    // character by character before comparing it against their wallet, and a line of monospace
+    // with a button floating next to it gives that string nowhere to sit. The copy button goes
+    // *inside* for the same reason: a control beside the value invites reading it as a label,
+    // and one inside reads as part of the value it belongs to.
+    const addressRow = document.createElement('div');
+    addressRow.className = 'deposit-address-row';
+
     const address = document.createElement('code');
     address.className = 'deposit-address';
     address.textContent = result.payAddress;
 
     const copy = document.createElement('button');
-    copy.className = 'button button-light copy-address';
+    copy.className = 'copy-address';
     copy.type = 'button';
-    copy.textContent = 'Copy address';
+    copy.setAttribute('aria-label', 'Copy your deposit address');
+    copy.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" '
+        + 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        + '<rect x="9" y="9" width="12" height="12" rx="2"></rect>'
+        + '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
     copy.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText(result.payAddress);
-            copy.textContent = 'Copied';
+            // Swapped for a tick rather than a word. The button is an icon inside the address
+            // box, and "Copied" written there would sit over the value it is meant to confirm
+            // copying -- and would make the box jump as its width changed.
+            copy.classList.add('is-copied');
+            copy.setAttribute('aria-label', 'Address copied');
         } catch {
             // Clipboard access can be refused (no permission, insecure context). Selecting
             // the address is the useful fallback, so the user can still copy manually.
-            copy.textContent = 'Press Ctrl+C to copy';
+            copy.classList.add('is-failed');
             const selection = window.getSelection();
             const range = document.createRange();
             range.selectNodeContents(address);
             selection.removeAllRanges();
             selection.addRange(range);
         }
+        // Back to the icon after a moment, so the box is left as it was found.
+        window.setTimeout(() => {
+            copy.classList.remove('is-copied', 'is-failed');
+            copy.setAttribute('aria-label', 'Copy your deposit address');
+        }, 1600);
     });
+    addressRow.append(address, copy);
 
     // Chains that route by a destination tag cannot receive from the address alone, so it
     // is called out here rather than only in the withdrawal form.
@@ -5099,7 +7554,7 @@ function renderDepositInstructions(result) {
         details.append(extra);
     }
 
-     details.append(network, warning, addressLabel, address, copy);
+    details.append(network, warning, addressLabel, addressRow);
 
     const note = document.createElement('p');
     note.className = 'receipt-note';
@@ -5186,6 +7641,91 @@ function startCountdown() {
  * Without this the form stayed hidden behind the instructions panel, so making another
  * deposit meant closing and reopening the dialog -- and re-reading the provider status.
  */
+/**
+ * Paints the saved permanent address for the selected coin, if this account has one.
+ *
+ * Synchronous, because "instantly" is the requirement. A saved address is fixed for the life of
+ * the account, so there is nothing to re-check: once the list has been fetched, switching coins
+ * is a lookup and a repaint. The network is consulted only to fill a cold cache, and its answer
+ * repaints whatever is selected at the time -- so an address that arrives after the reader has
+ * already moved on still appears, rather than being dropped as stale.
+ *
+ * A panel that cannot show a remembered address is still a working panel: the form is untouched
+ * and the button mints one. Nothing here is worth an error message.
+ */
+function showExistingAddressIfAny() {
+    const select = document.getElementById('deposit-currency');
+    if (!select || !select.value) return;
+    if (document.getElementById('deposit-instructions')?.childElementCount) return;
+
+    const wanted = String(select.value).toUpperCase();
+    const cached = depositState.savedAddresses[wanted];
+    if (cached) paintSavedAddress(cached, wanted);
+    if (!depositState.savedAddressesLoaded) loadSavedAddresses();
+}
+
+/** Draws a cached address, having first confirmed the reader still wants that coin. */
+function paintSavedAddress(existing, wanted) {
+    const select = document.getElementById('deposit-currency');
+    // The cache lookup is synchronous, but a render callback may not be: repainting a coin the
+    // reader has already switched away from would be worse than showing nothing.
+    if (!select || String(select.value).toUpperCase() !== wanted) return;
+
+    const panel = document.getElementById('deposit-instructions');
+    if (panel && panel.childElementCount) return;
+
+    renderDepositInstructions({
+        payAddress: existing.payAddress,
+        payAmount: null,
+        payinExtraId: existing.payinExtraId,
+        assetCode: existing.assetCode,
+        network: existing.network,
+        qrCodeSvg: existing.qrCodeSvg || null,
+        // A permanent address has no deadline. Null here is what stops the panel printing a
+        // countdown against an address that does not expire -- which reads as "use this now or
+        // lose it", the wrong instruction in the expensive direction.
+        expiresAt: null,
+        // Marks this as the account's own address rather than one just minted for a single
+        // payment, so the panel says so in words rather than by the absence of a timer.
+        permanent: true
+    });
+
+    const form = document.getElementById('deposit-form');
+    if (form) form.hidden = true;
+    liveState.awaitingDeposit = true;
+    paintDepositStatus();
+}
+
+/**
+ * Fills the saved-address cache, once.
+ *
+ * Guarded against re-entry because the deposit dialog is opened from several places on the page
+ * and each of them calls this. The answer is the same every time until a new address is minted,
+ * which is also when the caller that minted it writes the cache directly.
+ */
+async function loadSavedAddresses() {
+    if (depositState.savedAddressesLoading) return;
+    depositState.savedAddressesLoading = true;
+    try {
+        const result = await requestJson('/api/user/deposits/addresses', { headers: authHeaders() });
+        const next = {};
+        for (const entry of result.addresses || []) {
+            const code = String(entry.assetCode).toUpperCase();
+            if (code) next[code] = entry;
+        }
+        depositState.savedAddresses = next;
+        depositState.savedAddressesLoaded = true;
+        // Repaint against whatever is selected now, not against whatever was selected when the
+        // request went out.
+        showExistingAddressIfAny();
+    } catch {
+        // A cache that could not be filled is not a failure: the form still mints an address, and
+        // the next open tries again. Nothing here is worth an error message.
+    } finally {
+        depositState.savedAddressesLoading = false;
+    }
+}
+
 function resetDepositForAnother() {
     window.clearInterval(depositCountdownTimer);
     depositCountdownTimer = undefined;
@@ -5198,55 +7738,27 @@ function resetDepositForAnother() {
 
     const form = document.getElementById('deposit-form');
     if (form) form.hidden = false;
-
     const submit = document.getElementById('deposit-submit');
     if (submit) {
         // Through the helper, for the same reason as the end of a submission: the amount that
         // was in the box a moment ago may be under the coin's floor, and a second deposit starts
         // with the box disabled until the user types something payable.
         setDepositSubmitEnabled();
-        submit.textContent = depositState.method === 'crypto'
-            ? 'Generate crypto payment address'
-            : 'Continue to secure checkout';
+        // One label, always. There is no card path to branch to, so a button offering a hosted
+        // checkout page for some method is a promise about a page this app has no route to.
+        submit.textContent = 'Generate crypto payment address';
     }
 
     clearDepositMessage();
     updateDepositFields();
-    const amountEl = document.getElementById('deposit-amount');
-    if (amountEl) amountEl.focus();
+    document.getElementById('deposit-currency')?.focus();
 }
 
 /* ------------------------------------------------------------ withdrawals */
 
 function openWithdrawal() {
-    if (!getSessionToken()) {
-        const dialog = document.getElementById('account-dialog');
-        if (dialog) dialog.showModal();
-        return;
-    }
-    // As with `openDeposits`: the dialog is on the account and offers pages, and the header's
-    // account menu is on every page. Without the dialog this was a menu item that closed the
-    // menu and stopped, so a page that carries the menu has to send the visitor to one that
-    // carries the dialog.
-    const withdrawDialog = document.getElementById('withdraw-dialog');
-    if (!withdrawDialog) {
-        window.location.assign('/account#withdraw');
-        return;
-    }
-    setFormMessage('withdraw-message', '');
-    // A previous visit may have left the confirmation panel showing, which would open the
-    // dialog straight onto a receipt for a request that is already in the history below.
-    const confirmation = document.getElementById('withdraw-confirmation');
-    if (confirmation) {
-        confirmation.hidden = true;
-        confirmation.replaceChildren();
-    }
-    const withdrawForm = document.getElementById('withdraw-form');
-    if (withdrawForm) withdrawForm.hidden = false;
-    withdrawDialog.showModal();
-    loadWithdrawalOptions();
-    loadWithdrawalHistory();
-    refreshBalance();
+    // Redirect to cashier dialog
+    openCashier('withdraw');
 }
 
 /**
@@ -5256,15 +7768,42 @@ function openWithdrawal() {
  * controller. They now come from the server, so adding a destination there is enough.
  */
 async function loadWithdrawalOptions() {
-    const container = document.getElementById('withdraw-method-options');
-    if (!container) return;
+    const assetContainer = document.getElementById('withdraw-asset-options');
+    if (!assetContainer) return;
+
+    // Built once and kept on the state, so it is not torn down and rebuilt underneath the
+    // reader every time the options are re-read -- which is what happens each time the panel is
+    // opened, and would close an open listbox under the pointer.
+    if (!withdrawState.assetSelect && window.CurrencySelect) {
+        withdrawState.assetSelect = window.CurrencySelect.create({
+            onChange: (value) => {
+                withdrawState.asset = value;
+                withdrawState.network = '';
+                renderNetworkChoices();
+                updateWithdrawFields();
+            }
+        });
+        assetContainer.append(withdrawState.assetSelect);
+    }
+
     try {
         if (!withdrawState.options) {
-            container.textContent = 'Loading payment methods...';
+            // The "Loading" text goes into a *sibling*, not into the container. Setting
+            // `textContent` on the container replaced whatever was in it -- including the picker
+            // that had just been appended above -- so the control vanished and was replaced by a
+            // line of text that then never went away, because nothing was left to paint over it.
+            // The panel read "Loading currencies..." permanently.
+            const pending = document.getElementById('withdraw-assets-loading');
+            if (pending) pending.hidden = false;
             withdrawState.options = await requestJson('/api/user/withdrawal-options', {
                 headers: authHeaders()
             });
         }
+        // Declared out here rather than inside the branch: it has to be reachable whether the
+        // options were already loaded -- in which case nothing above ran and the name below would
+        // be reading a variable that was never declared.
+        const loading = document.getElementById('withdraw-assets-loading');
+        if (loading) loading.hidden = true;
         const options = withdrawState.options;
 
         // The floor and ceiling are the provider's, but the balance is the real limit, so
@@ -5274,43 +7813,63 @@ async function loadWithdrawalOptions() {
         syncWithdrawBalance();
         updateWithdrawAmountHint();
 
-        renderChoiceGroup(container, 'withdrawMethod', options.methods, withdrawState.method, (value) => {
-            withdrawState.method = value;
-            if (value !== 'crypto') {
-                withdrawState.network = '';
-            } else if (!withdrawState.asset) {
-                withdrawState.asset = options.assets[0]?.code || '';
-                renderNetworkChoices();
-            }
-            updateWithdrawFields();
-        });
-
-        renderChoiceGroup(document.getElementById('withdraw-asset-options'), 'withdrawAsset',
-            options.assets.map((asset) => ({
-                value: asset.code,
-                label: `${asset.symbol} ${asset.label}`,
-                symbol: asset.symbol
-            })),
-            withdrawState.asset || options.assets[0]?.code || '',
-            (value) => {
-                withdrawState.asset = value;
-                withdrawState.network = '';
-                renderNetworkChoices();
-                updateWithdrawFields();
-            });
+        // The currencies, drawn as a listbox rather than a `<select>`.
+        //
+        // A native select cannot show what this control has to show: a coin glyph, the name and
+        // its ticker together, and the spendable figure for that coin on the right. The browser's
+        // own control puts every option on one line in one style, so the figure either is missing
+        // or has to be jammed into the label as text -- and a ticker repeated in a label read by
+        // a screen reader on every option is worse than not having one.
+        //
+        // Each entry carries the balance, because the question this control answers is "which of
+        // these can I actually pay out in", and an answer needing a second field is an answer the
+        // reader has to hold two numbers in their head to use.
+        if (withdrawState.assetSelect && window.CurrencySelect) {
+            withdrawState.assetSelect.setOptions(
+                options.assets.map((asset) => ({
+                    value: asset.code,
+                    label: `${asset.symbol} ${asset.label}`,
+                    symbol: asset.symbol,
+                    // Don't show cash balance per asset - it's the same cash pool for all.
+                    // The cash balance is shown once in the dialog header instead.
+                    available: undefined
+                })),
+                withdrawState.asset || options.assets[0]?.code || ''
+            );
+        } else {
+            renderChoiceGroup(assetContainer, 'withdrawAsset',
+                options.assets.map((asset) => ({
+                    value: asset.code,
+                    label: `${asset.symbol} ${asset.label}`,
+                    symbol: asset.symbol
+                })),
+                withdrawState.asset || options.assets[0]?.code || '',
+                (value) => {
+                    withdrawState.asset = value;
+                    withdrawState.network = '';
+                    renderNetworkChoices();
+                    updateWithdrawFields();
+                });
+        }
 
         if (!withdrawState.network) renderNetworkChoices();
         updateWithdrawFields();
     } catch (error) {
-        container.replaceChildren();
+        // The error goes in a sibling too. Clearing the container would remove the picker
+        // permanently, and the next successful load would have nothing to paint into.
+        const loading = document.getElementById('withdraw-assets-loading');
+        if (loading) {
+            loading.hidden = false;
+            loading.textContent = error.message || 'Could not load your currencies.';
+        }
         if (handleUnauthorized(error)) {
-            const withdrawDialog = document.getElementById('withdraw-dialog');
-            if (withdrawDialog) withdrawDialog.close();
+            const cashierDialog = document.getElementById('cashier-dialog');
+            if (cashierDialog) cashierDialog.close();
             const accountDialog = document.getElementById('account-dialog');
             if (accountDialog) accountDialog.showModal();
             return;
         }
-        setFormMessage('withdraw-message', error.message, 'error');
+        setCashierWithdrawMessage(error.message, 'error');
     }
 }
 
@@ -5356,9 +7915,30 @@ function selectedAsset() {
 
 function renderNetworkChoices() {
     const select = document.getElementById('withdraw-network');
+    const row = document.getElementById('withdraw-network-row');
+    if (!select) return;
     const asset = selectedAsset();
     const networks = asset?.networks || [];
     const previous = withdrawState.network;
+
+    if (networks.length <= 1) {
+        // Hidden outright for the assets with one network. For those the control asked a question
+        // with only one possible answer and spent a full row on it, which is the row the reader
+        // actually wanted for the address. The coin names the chain -- BTC is Bitcoin, SOL is
+        // Solana -- so nothing is lost.
+        if (row) row.hidden = true;
+        // Hidden is not unset: the form still submits a network, and the asset names the only
+        // one there is. Leaving it empty would make the server refuse a request the reader filled
+        // in correctly.
+        withdrawState.network = networks[0]?.value || '';
+        return;
+    }
+
+    // USDT and USDC keep it. They live on four and three chains, and three of those are EVM
+    // chains whose addresses are byte-for-byte the same `0x` string -- an address cannot say
+    // which one the reader means, so the control is the only thing standing between a typo and a
+    // payout that never arrives.
+    if (row) row.hidden = false;
     select.replaceChildren(...networks.map((network) => {
         const option = document.createElement('option');
         option.value = network.value;
@@ -5370,6 +7950,23 @@ function renderNetworkChoices() {
     } else {
         withdrawState.network = select.value;
     }
+}
+
+/**
+ * Guesses the network from the address, where the address is unambiguous.
+ *
+ * Only ever called for assets with more than one network, and only ever sets a value the address
+ * actually rules out. TRON's `T...` addresses cannot exist on Ethereum or Bitcoin, so a match
+ * there is a fact rather than a preference. Everything else is left to the reader, because the
+ * three EVM chains share one address format and guessing between them would be a coin flip
+ * presented as a convenience.
+ */
+function guessNetworkFromAddress(address) {
+    const value = String(address || '').trim();
+    if (!value) return '';
+    const asset = selectedAsset();
+    if (!asset || (asset.networks || []).length <= 1) return '';
+    return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value) ? 'tron' : '';
 }
 
 function selectedNetwork() {
@@ -5799,8 +8396,8 @@ function showWithdrawalConfirmation(result) {
     close.type = 'button';
     close.textContent = 'Done';
     close.addEventListener('click', () => {
-        const withdrawDialog = document.getElementById('withdraw-dialog');
-        if (withdrawDialog) withdrawDialog.close();
+        const cashierDialog = document.getElementById('cashier-dialog');
+        if (cashierDialog) cashierDialog.close();
     });
 
     const another = document.createElement('button');
@@ -5932,6 +8529,67 @@ function buildCancelWithdrawalButton(item) {
 }
 
 /**
+ * The Cancel control on a cancellable deposit row.
+ *
+ * Separate from the withdrawal one rather than a shared builder taking a kind, because the
+ * accessible names differ in what they name -- a withdrawal is "of $40.00", a deposit is "$40.00
+ * of Bitcoin" -- and a shared string with a blank in the middle announces as a half sentence.
+ */
+function buildCancelDepositButton(item) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button button-ghost history-cancel';
+    button.textContent = 'Cancel';
+
+    // The accessible name carries the coin and the amount, because "Cancel" alone is ambiguous
+    // when the list holds several deposits and a screen reader user has just heard it with no
+    // indication of what it applies to.
+    const coin = item.asset_code || 'crypto';
+    const amount = formatCoinAmount(item.pay_amount ?? item.amount);
+    button.setAttribute(
+        'aria-label',
+        `Cancel deposit #${item.id} of ${amount} ${coin} and close that address`
+    );
+
+    button.addEventListener('click', () => {
+        cancelDeposit(item, button);
+    });
+
+    return button;
+}
+
+/**
+ * Cancels a deposit and reflects the result.
+ *
+ * Cancelling a deposit closes the address it was made against and returns anything already sent
+ * to the balance, so the refund is the provider's to settle rather than this app's. The row is
+ * re-read from the server afterwards rather than painted optimistically: a cancelled deposit is
+ * a claim about money that has not moved, and saying "refunded" before the provider says so is
+ * the exact thing this avoids for withdrawals.
+ */
+async function cancelDeposit(item, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    setHistoryMessage('', '');
+
+    try {
+        await requestJson(`/api/user/deposits/${encodeURIComponent(item.id)}/cancel`, {
+            method: 'POST',
+            headers: authHeaders()
+        });
+        await loadHistory();
+        showToast(
+            'Deposit cancelled',
+            'Anything sent to that address is returned to your balance.',
+            { tone: 'success' }
+        );
+    } catch (error) {
+        button.disabled = false;
+        setHistoryMessage(error.message || 'Could not cancel this deposit.', 'error');
+    }
+}
+
+/**
  * Cancels a withdrawal and reflects the result.
  *
  * The button is disabled for the duration so a second click cannot race the first into two
@@ -5994,7 +8652,8 @@ async function cancelWithdrawal(item, button) {
  * rather than patched in place so a cancelled row cannot linger with a Cancel button on it.
  */
 function refreshWithdrawalViews() {
-    if (isDialogOpen('withdraw-dialog')) {
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-withdraw:not([hidden])')) {
         loadPaymentHistory('/api/user/withdrawals', 'withdrawal-history', 'withdrawal');
     }
     syncNow();
@@ -6179,16 +8838,15 @@ function buildWithdrawalDetails(item) {
     // through", and putting the two side by side under one label is how a reader ends up checking
     // an address and concluding their money is missing when it is sitting in a transaction they
     // never opened. The address link is offered only when there is no transaction to show.
+    // The transaction, and only the transaction. The destination address is already on the
+    // withdrawal's own field, and offering it as a peer to a transaction link is how a reader
+    // checks an address, does not find it, and concludes the payout is missing.
     const explorer = item.explorer || {};
-    const hasTx = Boolean(explorer.transactionUrl);
-    const explorerHref = explorer.transactionUrl || explorer.addressUrl;
-    if (explorerHref) {
+    if (explorer.transactionUrl) {
         const tx = document.createElement('a');
         tx.className = 'history-detail-link';
-        tx.href = explorerHref;
-        tx.textContent = hasTx
-            ? `View transaction on ${explorer.explorerName || 'blockchain'}`
-            : `View deposit address on ${explorer.explorerName || 'blockchain'}`;
+        tx.href = explorer.transactionUrl;
+        tx.textContent = `View transaction on ${explorer.explorerName || 'blockchain'}`;
         // A new tab, and no opener. The explorer is a third party and this is the one link on
         // the page that leaves the site entirely.
         tx.target = '_blank';
@@ -6278,25 +8936,24 @@ function buildDepositDetails(item) {
     }
     details.append(list);
 
-    // The transaction, not the address. The address is what the reader already has on the row; the
-    // transaction is the thing they cannot get from this page any other way, and it is the only
-    // one that says whether the payment actually went through. The address is offered only when
-    // there is no transaction, and labelled as an address so the two are never confused.
+    // The transaction, and only the transaction.
+    //
+    // There is deliberately no fallback to the address. The address is already on the row and in
+    // the field above, and offering it as a peer to a transaction link is how a reader ends up
+    // checking an address on an explorer, not finding it, and concluding the payment is missing
+    // while it sits in a transaction they never opened. "Did my payment go through" is answered
+    // by the transaction and nothing else.
     //
     // The urls are the server's, not built here: the chain table lives in one place and a
     // client-side copy is a second one to get wrong.
     const explorer = item.explorer || {};
-    const hasTx = Boolean(explorer.transactionUrl);
-    const href = explorer.transactionUrl || explorer.addressUrl;
-    if (href) {
+    if (explorer.transactionUrl) {
         const actions = document.createElement('div');
         actions.className = 'history-detail-links';
         const link = document.createElement('a');
         link.className = 'history-detail-link';
-        link.href = href;
-        link.textContent = hasTx
-            ? `View transaction on ${explorer.explorerName || 'blockchain'}`
-            : `View deposit address on ${explorer.explorerName || 'blockchain'}`;
+        link.href = explorer.transactionUrl;
+        link.textContent = `View transaction on ${explorer.explorerName || 'blockchain'}`;
         // A new tab, and no opener: the explorer is a third party, and this is the one link on the
         // page that leaves the site entirely.
         link.target = '_blank';
@@ -6373,6 +9030,14 @@ function buildHistoryRow(item, kind) {
         row.append(buildCancelWithdrawalButton(item));
     }
 
+    // And the same for a deposit that can still be taken back. The server computes `cancellable`
+    // in SQL by the same expression the cancel endpoint enforces, and the client derives nothing
+    // from `status` -- a `pending` deposit with a `tx_hash` is not abandoned, it is one whose
+    // webhook has not landed, and cancelling that would close an address that is about to be paid.
+    if (kind === 'deposit' && item.cancellable === true) {
+        row.append(buildCancelDepositButton(item));
+    }
+
     // The full record, for the rows that have one. Appended after the row's controls so the
     // disclosure sits last and the Cancel button stays where a user reaching for it expects.
     if (kind === 'withdrawal') {
@@ -6400,25 +9065,23 @@ function buildHistoryRow(item, kind) {
         reopen.setAttribute('aria-label', `Show how to pay deposit #${item.id} of ${formatBalance(item.amount)}`);
 
         reopen.addEventListener('click', () => {
-            const dialog = document.getElementById('deposit-dialog');
-            if (!dialog) return;
-            // The form is hidden, not removed: the customer has already paid for this one, and
-            // offering a second amount box next to a live address invites paying twice.
-            const form = document.getElementById('deposit-form');
-            if (form) form.hidden = true;
-            const providerCopy = document.getElementById('deposit-provider-copy');
-            if (providerCopy) providerCopy.hidden = true;
-            const title = document.getElementById('deposit-title');
-            if (title) title.textContent = 'Complete your deposit';
-            renderDepositInstructions({
-                payAmount: item.payAmount,
-                assetCode: item.asset_code,
-                network: item.network,
-                qrCodeSvg: item.qrCodeSvg,
-                expiresAt: item.expiresAt,
-                payAddress: item.deposit_address
-            });
-            if (!dialog.open) dialog.showModal();
+            openCashier('deposit');
+            // The cashier dialog will load the deposit options and show the existing address
+            // We need to wait for the dialog to open and then set the currency/network
+            setTimeout(() => {
+                const currencySelect = document.getElementById('cashier-deposit-currency');
+                const networkSelect = document.getElementById('cashier-deposit-network');
+                if (currencySelect && item.asset_code) {
+                    currencySelect.value = item.asset_code;
+                    currencySelect.dispatchEvent(new Event('change'));
+                }
+                if (networkSelect && item.network_code) {
+                    setTimeout(() => {
+                        networkSelect.value = item.network_code;
+                        networkSelect.dispatchEvent(new Event('change'));
+                    }, 100);
+                }
+            }, 100);
         });
 
         row.append(reopen);
@@ -6644,54 +9307,59 @@ async function loadPaymentHistory(endpoint, containerId, kind) {
         // Read before the rebuild below, for the same reason the live sync reads it: the open
         // disclosures in this list are the reader's, and a poll must not take them away.
         const openIds = openDetailIdsFor(containerId);
-        container.replaceChildren();
-
-        if (items.length === 0) {
-            container.textContent = kind === 'deposit'
-                ? 'No deposits yet.'
-                : 'No withdrawal requests yet.';
-            return { settled: false, settledCount: 0 };
-        }
-
-        const fragment = document.createDocumentFragment();
-        let settledCount = 0;
-        for (const item of items) {
-            const status = String(item.status || '').toLowerCase();
-            if (status === 'confirmed' || status === 'paid') {
-                settledCount += 1;
-            }
-
-            fragment.append(buildHistoryRow(item, kind));
-        }
-        container.append(fragment);
-        restoreOpenDetails(container, openIds);
-
-        // No announcement happens here, and that is the point of this function being
-        // render-only.
-        //
-        // It used to mark a newly-settled withdrawal as seen and open the credit screen for a
-        // newly-credited deposit -- both without announcing anything itself, on the assumption
-        // the live sync was about to. The live sync is not "about to": it runs on a timer, and
-        // this list is fetched on a timer of its own and on every `historyChanged`. So opening
-        // the withdraw dialog before the next sync arrived consumed the notification
-        // permanently -- the row said "Withdrawal sent" and the user was never told, with no
-        // way left to be told, because the flag was already set. The same code could also open
-        // the success screen for a deposit credited last month, since this function had no way
-        // to tell an old credit from a new one.
-        //
-        // `applyLiveUpdate` is the single owner of announcements. It has the version stamp, it
-        // runs on every change, and it already decides what is an event by comparing timestamps
-        // rather than by guessing from a list. A list that renders cannot announce; a path that
-        // announces cannot be reached twice with the same event.
-        //
-        // The balance is re-read only when something newly settled, so an open dialog polling
-        // every ten seconds is not issuing a balance request on every tick.
-        if (settledCount > 0) await refreshBalance();
-        return { settled: settledCount > 0, settledCount };
+        const settledCount = renderDialogHistoryPage(containerId, kind, items, openIds);
+        // The balance is re-read only when something in this page has settled, so an open dialog
+        // polling every ten seconds is not issuing a balance request on every tick.
+        if (settledCount) await refreshBalance();
+        return settledCount;
     } catch (error) {
-        container.textContent = error.message;
+        container.textContent = error.message || 'Could not load your history.';
         return { settled: false, settledCount: 0 };
     }
+}
+
+/**
+ * Draws a page of a dialog's payment history, and reports what settled.
+ *
+ * Split out of `loadPaymentHistory` because the same list is drawn from two places -- the dialog
+ * fetching its own page, and the live sync repainting what is already open -- and one copy of the
+ * row-building rules is better than two that can differ in which ones they announce.
+ *
+ * `settledCount` is the number of rows in a state the balance has already been credited for. The
+ * caller uses it to decide whether a balance refresh is worth doing; this function does not
+ * refresh, announce, or mark anything seen, because a list load is not an event. A load that
+ * consumed a notification is how a reader gets told about a deposit in the one place they were
+ * not looking, and never in the place they were.
+ *
+ * The open disclosures are carried across the rebuild. They belong to the reader, and a poll
+ * that closed the row they had opened took away the thing they were reading.
+ */
+function renderDialogHistoryPage(containerId, kind, items, openIds = []) {
+    const container = typeof containerId === 'string'
+        ? document.getElementById(containerId)
+        : containerId;
+    if (!container) return 0;
+    container.replaceChildren();
+
+    if (!Array.isArray(items) || items.length === 0) {
+        container.textContent = kind === 'deposit'
+            ? 'No deposits yet.'
+            : 'No withdrawal requests yet.';
+        return 0;
+    }
+
+    const fragment = document.createDocumentFragment();
+    let settledCount = 0;
+    for (const item of items) {
+        const status = String(item.status || '').toLowerCase();
+        if (status === 'confirmed' || status === 'paid') settledCount += 1;
+        fragment.append(buildHistoryRow(item, kind));
+    }
+    container.append(fragment);
+    restoreOpenDetails(container, openIds);
+    // The count, not an object: the only thing the caller does with the result is ask whether
+    // anything settled, and a number answers that in one word.
+    return settledCount;
 }
 
 /**

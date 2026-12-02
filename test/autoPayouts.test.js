@@ -383,7 +383,7 @@ test('a failure at the auth stage fails the withdrawal instead of stranding it',
     const row = {
         id: 5, user_id: 1, amount: '20.00', status: 'processing', payout_status: 'SUBMIT_FAILED',
         provider_reference: null, payment_method: 'crypto', payment_address: 'bc1qexample',
-        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com', user_money_emails: true
+        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com'
     };
     try {
         nowPayments.submitPayoutBatch = async () => {
@@ -525,7 +525,7 @@ test('an insufficient provider balance refunds the withdrawal instead of re-queu
     const row = {
         id: 87, user_id: 1, amount: '20.00', status: 'processing', payout_status: 'CREATING',
         provider_reference: null, payment_method: 'crypto', payment_address: 'bc1qexample',
-        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com', user_money_emails: true
+        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com'
     };
     try {
         nowPayments.submitPayoutBatch = async () => {
@@ -588,7 +588,7 @@ test('the refund email does not quote the provider error back at the user', asyn
     const row = {
         id: 87, user_id: 1, amount: '20.00', status: 'processing', payout_status: 'CREATING',
         provider_reference: null, payment_method: 'crypto', payment_address: 'bc1qexample',
-        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com', user_money_emails: true
+        asset_code: 'BTC', network: 'bitcoin', user_email: 'user@example.com'
     };
     try {
         nowPayments.submitPayoutBatch = async () => {

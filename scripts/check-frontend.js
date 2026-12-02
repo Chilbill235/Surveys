@@ -33,6 +33,11 @@ const pages = [
     // never checked at all.
     'withdrawal-receipt.html',
     'reset-password.html',
+    // Sign-in and sign-up. This page was missing here for the same reason the note above
+    // describes: it exists, it carries the form every new account is created through, and the
+    // username, referral and terms rows added to it went entirely unchecked until `app.js`
+    // started asking for ids that this list could never have found.
+    'login.html',
     'privacy.html',
     'terms.html',
     // Their own pages, linked from every footer. Listed here so the same id, label, and
@@ -741,15 +746,16 @@ if (deadControls.length) {
 // the rest -- and every reference to them is optional, so nothing else here would notice.
 //
 // `account.html` shipped `#deposit-form` with the amount block and the submit button and no
-// method selector at all. `depositState.method` defaults to `crypto` and every lookup of the
-// missing pieces is guarded by `if (element)`, so the dialog opened, reported both payment
-// providers as available in its notice, and could only ever do one of them. The coin list
-// was populated into a `#deposit-currency` that was not on the page, so `getElementById`
-// returned null and there was no way to choose a coin. The catalog page, which has the same
-// form, was fine -- which is why it read as a working feature everywhere except the one
-// screen a user reaches it from.
+// way to choose a coin at all. `getElementById` is guarded by `if (element)` everywhere, so the
+// dialog opened, reported payment providers as available in its notice, and the coin list was
+// populated into a `#deposit-currency` that was not on the page -- the select stayed empty.
+// The catalog page, which has the same form, was fine -- which is why it read as a working
+// feature everywhere except the one screen a user reaches it from.
+//
+// There is deliberately no method selector in this list any more. Deposits are crypto only, so
+// there is no choice to offer and nothing on the page to be omitted; requiring a picker here
+// would only invite the control back.
 const DEPOSIT_PARTS = [
-    ['a method selector', /data-deposit-method="stripe"/, /data-deposit-method="crypto"/],
     ['the crypto currency select', /id="deposit-currency"/],
     ['the crypto field group', /id="crypto-deposit-fields"/]
 ];

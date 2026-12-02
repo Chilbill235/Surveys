@@ -1,6 +1,5 @@
 const pool = require('../config/db');
 const payoutEmails = require('./payoutEmails');
-const { COLUMN, isMoneyEmailEnabled } = require('./emailPreferences');
 const eventNotifications = require('./eventNotifications');
 
 /**
@@ -31,10 +30,10 @@ const WITHDRAWAL_RETURN_COLUMNS = [
     'payment_method', 'payment_address', 'asset_code', 'network'
 ];
 
-/** Reads the recipient address, and the money-email opt-out, for a withdrawal that has just been closed. */
+/** Reads the recipient address for a withdrawal that has just been closed. */
 async function recipientEmail(client, withdrawalId) {
     const row = await client.query(
-        `SELECT u.email, u.${COLUMN} AS money_emails
+        `SELECT u.email
          FROM withdrawals w
          JOIN users u ON u.id = w.user_id
          WHERE w.id = $1`,
@@ -79,7 +78,6 @@ async function markWithdrawalPaid(client, withdrawalId, providerReference) {
     const withdrawal = claimed.rows[0];
     const recipient = await recipientEmail(client, withdrawal.id);
     withdrawal.user_email = recipient?.email || null;
-    withdrawal.user_money_emails = isMoneyEmailEnabled(recipient?.money_emails);
     return { changed: true, withdrawal };
 }
 
@@ -111,7 +109,7 @@ async function refundWithdrawal(client, withdrawalId, reason, { description } = 
     const settled = await client.query(
         `SELECT w.id, w.user_id, w.amount, w.status, w.provider_reference,
                 w.payment_method, w.payment_address, w.asset_code, w.network,
-                u.email AS user_email, u.${COLUMN} AS user_money_emails
+                u.email AS user_email
          FROM withdrawals w
          JOIN users u ON u.id = w.user_id
          WHERE w.id = $1 FOR UPDATE`,
@@ -166,14 +164,10 @@ async function refundWithdrawal(client, withdrawalId, reason, { description } = 
     if (closed.rows.length === 0) {
         return { changed: false, reason: 'already-resolved', withdrawal };
     }
-    // The email and the opt-out came from the pre-flight SELECT above, not from this UPDATE,
-    // because an UPDATE cannot join another table in its RETURNING clause. Carried over so the
-    // caller can notify the right person, or correctly skip, without a second lookup against a
-    // row that may have moved. `isMoneyEmailEnabled` is applied here for the same reason it is
-    // applied to the value read after a paid write: the caller should not have to know that a
-    // missing value means "send" and a string means "parse".
+    // The email came from the pre-flight SELECT above, not from this UPDATE, because an UPDATE
+    // cannot join another table in its RETURNING clause. Carried over so the caller can notify
+    // the right person without a second lookup against a row that may have moved.
     closed.rows[0].user_email = withdrawal.user_email;
-    closed.rows[0].user_money_emails = isMoneyEmailEnabled(withdrawal.user_money_emails);
 
     const balanceUpdate = await client.query(
         'UPDATE users SET balance = balance + $1 WHERE id = $2 RETURNING balance',
@@ -294,6 +288,24 @@ async function cancelWithdrawalByUser(withdrawalId, userId) {
         // the withdrawal id, both inside this transaction, and a repeat attempt is a rollback
         // rather than a second credit.
         return refundWithdrawal(client, withdrawalId, 'Cancelled by you. Your balance has been updated.');
+    }).then((result) => {
+        // After the commit, which `withTransaction` has already done by the time this runs.
+        // Recorded inside the transaction instead would leave a notice claiming the money came
+        // back even when a later write in the same transaction failed and rolled all of it back --
+        // a cancellation notice about a cancellation that did not happen.
+        //
+        // Recorded here rather than by `refundWithdrawal` itself, because that function is also
+        // the operator's refund and an operator refund already reports itself through the
+        // `withdrawalFailed` path. Recording both would give one cancellation two notifications
+        // saying two different things about the same money.
+        if (result?.changed) {
+            eventNotifications.withdrawalCancelled({
+                userId,
+                withdrawalId,
+                amount: result.withdrawal?.amount
+            });
+        }
+        return result;
     });
 }
 
@@ -402,13 +414,10 @@ async function reverseWithdrawal(withdrawalId, reason, { emailReason, descriptio
 
 /** Fires the "your money was sent" message, if there is an address to send it to. */
 async function notifySent(withdrawal) {
-    // The durable notification first, and deliberately above every email check below.
-    //
-    // "Money emails switched off" means the reader does not want mail. It does not mean they do
-    // not want to be told their withdrawal left, and the bell is not an email: it is a live status
-    // on a page they are already signed in to. Putting this after the preference check would have
-    // tied the in-app notification to an email setting, which is a different thing the reader
-    // never agreed to conflate.
+    // The durable notification first, and deliberately ahead of the email. The bell is a live
+    // status on a page they are already signed in to, so it is not something a user can switch
+    // off by declining mail -- a withdrawal that leaves the balance must be visible in-product
+    // regardless of where the email ended up.
     eventNotifications.withdrawalPaid({
         userId: withdrawal?.user_id,
         withdrawalId: withdrawal?.id,
@@ -417,10 +426,6 @@ async function notifySent(withdrawal) {
 
     const email = String(withdrawal?.user_email || '').trim();
     if (!email) return;
-    if (!isMoneyEmailEnabled(withdrawal?.user_money_emails)) {
-        console.log(`Withdrawal ${withdrawal?.id}: user has money email switched off, sent email not sent.`);
-        return;
-    }
     await payoutEmails.sendWithdrawalSentEmail({
         to: email,
         amount: withdrawal.amount,
@@ -433,10 +438,10 @@ async function notifySent(withdrawal) {
 
 /** Fires the "your money is back" message, if there is an address to send it to. */
 async function notifyRefunded(withdrawal, reason) {
-    // Above the email preference check, for the same reason as `notifySent`: this is the bell, not
-    // an email, and a reader who has turned money mail off still needs to be told their balance
-    // went back up. The `reason` is not carried into the notification -- it is the provider's
-    // wording, it is for an operator, and the bell's job is to say the money is safe.
+    // Ahead of the email, for the same reason as `notifySent`: this is the bell, and a reader
+    // still needs to be told their balance went back up. The `reason` is not carried into the
+    // notification -- it is the provider's wording, it is for an operator, and the bell's job is
+    // to say the money is safe.
     eventNotifications.withdrawalFailed({
         userId: withdrawal?.user_id,
         withdrawalId: withdrawal?.id,
@@ -446,15 +451,69 @@ async function notifyRefunded(withdrawal, reason) {
 
     const email = String(withdrawal?.user_email || '').trim();
     if (!email) return;
-    if (!isMoneyEmailEnabled(withdrawal?.user_money_emails)) {
-        console.log(`Withdrawal ${withdrawal?.id}: user has money email switched off, refunded email not sent.`);
-        return;
-    }
     await payoutEmails.sendWithdrawalRefundedEmail({
         to: email,
         amount: withdrawal.amount,
         reason
     });
+}
+
+/**
+ * Replaces a placeholder reference on an already-paid withdrawal with a real one.
+ *
+ * A withdrawal is closed with whatever the provider gave at the time, and for a finished payout
+ * that is often our own `payout:<id>` or `batch:<id>` placeholder rather than the on-chain hash.
+ * `explorerLinks` rejects those by name, so the row is honest but the user is shown no transaction
+ * link for a payment that demonstrably went through. The hash sometimes only becomes available on a
+ * later callback or reconciliation pass, and this is where that second chance is taken.
+ *
+ * The read and the write are one statement. Checking the current value with a separate SELECT
+ * first leaves a window in which a concurrent pass can write a real hash and this one overwrite it
+ * with its own -- two identical values in the common case, two different providers' hashes in the
+ * bad one, with the second write silently winning.
+ *
+ * Only `paid` rows are touched, and only while the stored value is still a placeholder or empty.
+ * A withdrawal that is not yet settled has no hash to record, and one that already has a real
+ * reference is never downgraded to a value that was fetched later.
+ *
+ * Returns `{ changed, reason, withdrawal }`; `changed: false` carries why, so a caller that cared
+ * could log it and this one does not have to guess.
+ */
+async function updateWithdrawalProviderReference(withdrawalId, providerReference) {
+    const reference = String(providerReference || '').trim();
+    if (!reference) {
+        return { changed: false, reason: 'missing-reference' };
+    }
+    if (reference.length > 200) {
+        return { changed: false, reason: 'reference-too-long' };
+    }
+    // A placeholder arriving as the "real" reference would replace one unusable value with another
+    // while being reported as a successful upgrade, and the user would still be shown no link.
+    if (/^(payout|batch):/i.test(reference)) {
+        return { changed: false, reason: 'sentinel-reference' };
+    }
+
+    const updated = await pool.query(
+        `UPDATE withdrawals
+            SET provider_reference = $1, updated_at = NOW()
+          WHERE id = $2
+            AND status = 'paid'
+            AND (provider_reference IS NULL
+                 OR provider_reference = ''
+                 OR provider_reference LIKE 'payout:%'
+                 OR provider_reference LIKE 'batch:%')
+          RETURNING ${WITHDRAWAL_RETURN_COLUMNS.join(', ')}`,
+        [reference, withdrawalId]
+    );
+    if (updated.rows.length === 0) {
+        return { changed: false, reason: 'not-upgradeable' };
+    }
+    const withdrawal = updated.rows[0];
+    // `pool`, not `updated`: `recipientEmail` runs a query, and a `pg` Result is not something
+    // that can be queried. Passing the result object is a TypeError on every call.
+    const recipient = await recipientEmail(pool, withdrawal.id);
+    withdrawal.user_email = recipient?.email || null;
+    return { changed: true, withdrawal };
 }
 
 /**
@@ -493,5 +552,6 @@ module.exports = {
     refundSourceId,
     resolvableStatuses,
     terminalStatuses,
-    settledStatuses
+    settledStatuses,
+    updateWithdrawalProviderReference
 };

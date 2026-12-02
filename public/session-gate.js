@@ -27,8 +27,8 @@
  * gate that redirected to itself would be a loop.
  */
 (() => {
-    const LOGIN_PATH = '/login';
-    const RETURN_PARAM = 'next';
+    const LOGIN_PATH = '/identity/u/login';
+    const RETURN_PARAM = 'ReturnUrl';
     const TOKEN_KEY = 'offerNetworkSessionToken';
     /** Where a signed-in visitor who opens the sign-in page goes when they named no page. */
     const DEFAULT_DESTINATION = '/account';
@@ -136,7 +136,7 @@
      * Called on every page load. Returns true when the visitor may stay.
      *
      * Two cases, and the second is the one that is easy to miss: a signed-in visitor who
-     * lands on `/login?next=/account` should be sent onward rather than shown a sign-in form
+     * lands on `/u/login?next=/account` should be sent onward rather than shown a sign-in form
      * they do not need. That is what makes "signed out, go here, come back" work when they
      * already have a session from a moment ago.
      */
@@ -161,7 +161,7 @@
     /**
      * Keeps a signed-out visitor on the sign-in page.
      *
-     * `/login` is its own page with nothing behind it, so there is no page content to hide
+     * `/u/login` is its own page with nothing behind it, so there is no page content to hide
      * and no dialog to dismiss -- a visitor cannot reach `/offers` or `/account` from here
      * except by signing in. What this does guard is the one navigation that would defeat
      * that: a magic link or a `next` value is fine, but the Back button is not, because

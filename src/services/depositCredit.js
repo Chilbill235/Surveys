@@ -8,10 +8,29 @@ const creditingProviderStatuses = new Set([
     PAYMENT_STATUSES?.FINISHED || 'finished'
 ]);
 
-/** Provider statuses that mean the payment will never succeed. */
+/** Provider statuses that mean the payment was refused and will never succeed. */
 const failingProviderStatuses = new Set([
     PAYMENT_STATUSES?.FAILED || 'failed',
-    PAYMENT_STATUSES?.REFUNDED || 'refunded',
+    PAYMENT_STATUSES?.REFUNDED || 'refunded'
+]);
+
+/**
+ * Provider statuses that mean the address lapsed, rather than the payment being refused.
+ *
+ * Split out from `failingProviderStatuses` even though both close the deposit, because they are
+ * different facts and the user is told different things about each.
+ *
+ * `failed` says the payment was rejected. `expired` says the address timed out before anything
+ * was sent. They have been folded together since the schema gained an `expired` status, which
+ * meant the column was written by nothing and `notifyDepositFailed` -- which reads the *stored*
+ * status to decide -- always reported every lapse as a failure. The consequence was a user who
+ * simply forgot a deposit being told their payment "could not be completed", and an expiry notice
+ * that never fired for the one case it was written for.
+ *
+ * Ordered before the failing set in `targetStatusFor` because a status can only be in one of
+ * them, and the more specific answer is the one worth keeping.
+ */
+const expiringProviderStatuses = new Set([
     PAYMENT_STATUSES?.EXPIRED || 'expired'
 ]);
 
@@ -75,10 +94,18 @@ function isPaymentFullyPaid(payload) {
 
 /**
  * Maps a provider status onto the stored `deposits.status`.
+ *
+ * Returns one of `confirmed`, `failed`, `expired` or `confirming`. The first three are terminal;
+ * `confirming` is the "keep watching this one" answer for a payment that is moving but not done.
+ *
+ * `expired` is checked before `failed` because it is the more specific of the two, and the stored
+ * status is what every downstream reader -- the notification copy, the failure email, the history
+ * badge -- uses to decide what to tell the user.
  */
 function targetStatusFor(providerStatus) {
     const status = String(providerStatus || '').toLowerCase();
     if (creditingProviderStatuses.has(status)) return 'confirmed';
+    if (expiringProviderStatuses.has(status)) return 'expired';
     if (failingProviderStatuses.has(status)) return 'failed';
     return 'confirming';
 }
@@ -273,6 +300,7 @@ module.exports = {
     targetStatusFor,
     creditingProviderStatuses,
     failingProviderStatuses,
+    expiringProviderStatuses,
     knownProviderStatuses,
     isPaymentFullyPaid,
     PAYOUT_STATUSES,

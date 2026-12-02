@@ -101,9 +101,23 @@ async function runStubbedQuery(query, values = []) {
         db.code = null;
         return { rows: [], rowCount: 1 };
     }
+    // `creditReferrer` runs inside the verification transaction: it claims the confirmation and
+    // pays the referrer in one statement, so a re-delivered code cannot pay twice. The account
+    // under verification is referred by nobody in these tests, which is the honest default --
+    // the referral cases are covered where a referrer actually exists -- so the claim matches no
+    // rows and the verification is written by the controller's own UPDATE.
+    if (/UPDATE users SET email_verified_at = NOW\(\)\s+WHERE id = \$1 AND email_verified_at IS NULL/i.test(sql)) {
+        if (db.user.email_verified_at) return { rows: [] };
+        db.verified = true;
+        db.user.email_verified_at = 'now';
+        return { rows: [{ referred_by: null }] };
+    }
+    if (/SET referral_earnings = COALESCE/i.test(sql)) {
+        return { rows: [] };
+    }
     if (/UPDATE users SET email_verified_at = NOW\(\)/i.test(sql)) {
         db.verified = true;
-        return { rows: [{ id: db.user.id, email: db.user.email, balance: '0.00', demo_balance: '0.00', token_version: db.tokenVersion }] };
+        return { rows: [{ id: db.user.id, email: db.user.email, balance: '0.00', demo_balance: '0.00', token_version: db.tokenVersion, referral_earnings: '0.00' }] };
     }
     if (/password_hash[\s\S]*FROM users WHERE LOWER\(email\)/i.test(sql)) {
         if (!db.user) return { rows: [] };

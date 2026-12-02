@@ -67,22 +67,55 @@ const { createHmac } = require('crypto');
     // The click hop: the request that used to land the user back on the catalog.
     const offer = offers[0];
     if (offer) {
+        const smokeEmail = `smoke-${Date.now()}@example.test`;
+        const smokePassword = 'smoke-test-password-123';
+        // A username is required at registration (migration 035): it is the account's permanent
+        // identifier and the route refuses to mint an account without one. Derived from the same
+        // timestamp as the address so a rerun cannot collide with the previous run's name -- the
+        // username index is unique and case-insensitive, so a fixed name would fail on the second
+        // run with a 409 rather than anything to do with the route being exercised.
+        const smokeUsername = `smoke_${Date.now()}`;
         const registered = await fetch(`${origin}/api/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: `smoke-${Date.now()}@example.test`, password: 'smoke-test-password-123' })
+            body: JSON.stringify({ email: smokeEmail, password: smokePassword, username: smokeUsername })
         });
-        const session = await registered.json();
+        let session = await registered.json();
+
+        // Registration has two correct answers and this script has to accept both.
+        //
+        // With a mail provider configured, the address has not been proven yet, so the route
+        // answers `requiresVerification` and issues no token -- and the code that would prove it
+        // is stored hashed and emailed, so it cannot be read back here. Without a mail provider
+        // the code is logged and the address is treated as already confirmed, and the route
+        // hands back a session directly.
+        //
+        // Assuming the second is the failure this was: it made the smoke suite depend on a
+        // deployment happening to have no mail configured, and fail on the one where it does.
+        let token = session.token;
+        if (!token && session.requiresVerification) {
+            // What the emailed code would have done, done directly, so the click hop below can be
+            // exercised without standing up a mail provider.
+            await pool.query('UPDATE users SET email_verified_at = NOW() WHERE email = $1', [smokeEmail]);
+            const loggedIn = await fetch(`${origin}/api/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: smokeEmail, password: smokePassword })
+            });
+            session = await loggedIn.json();
+            token = session.token;
+        }
+
         // 201 is the correct answer for a new account; both are accepted so the check is
         // about having a session, not about which status the route chose.
-        if (![200, 201].includes(registered.status) || !session.token) {
+        if (![200, 201].includes(registered.status) || !token) {
             console.log(`FAIL  could not register a session: ${registered.status} ${JSON.stringify(session).slice(0, 120)}`);
             failures += 1;
         } else {
             smokeUserId = session.user && session.user.id;
             const click = await fetch(`${origin}/api/click/${offer.id}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: '{}'
             });
             const clickBody = await click.json();

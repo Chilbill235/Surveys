@@ -507,13 +507,22 @@ function showResult(data) {
         : 'Saved. This is simulated test credit only and has no cash value.',
         'success');
     if (!repeat) {
-        showDemoToast(
-            data.cashValue ? 'Task completed' : 'Demo task completed',
-            data.cashValue
-                ? `Added ${formatMoney(data.credited)} to your balance.`
-                : `Added ${formatMoney(data.credited)} to your test-only balance.`,
-            data.cashValue ? 'success' : 'info'
-        );
+        // A cash reward is a claim about real money, so it is announced twice: once as a toast,
+        // which interrupts, and once in the bell, which is the durable record.
+        //
+        // A demo reward is only recorded. Completing a task on this page is a single click, and a
+        // reader moving through a catalogue can fire four of them in a minute -- four full-width
+        // toasts, each styled as a balance change, stacked over the page they are trying to read.
+        // The inline result line above already says what happened, in the place they are looking,
+        // and the bell keeps it. Interrupting is for the events a reader would want to know about
+        // the moment they stop, and test credit is not one of them.
+        if (data.cashValue) {
+            showDemoToast(
+                'Task completed',
+                `Added ${formatMoney(data.credited)} to your balance.`,
+                'success'
+            );
+        }
         pushDemoNotification(
             data.cashValue ? 'Task completed' : 'Demo task completed',
             data.cashValue

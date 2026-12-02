@@ -25,6 +25,7 @@ const path = require('node:path');
  */
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'account.html'), 'utf8');
+const style = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
 /** The single `<a class="account-menu-item">` whose id is `id`. */
@@ -77,7 +78,32 @@ test('every item in the account menu is reachable by keyboard', () => {
     const inner = panelContents();
 
     const items = inner.match(/\bclass="[^"]*\baccount-menu-item\b[^"]*"/g) || [];
-    assert.ok(items.length >= 6, `expected the Offers link plus the existing items, found ${items.length}`);
+
+    // The exact set, by id, not a count. A bare count is a number that goes stale the moment the
+    // menu changes and nobody updates it -- which is how it survived two changes in a row: the
+    // Deposit/Withdraw pair collapsing into one Wallet item, and then Wallet moving out to the
+    // header beside the balance. Each time the count went down, the assertion still said six, and
+    // the test failed on the change while telling nobody what had changed. Naming the items makes
+    // a menu edit a deliberate act, and this test is where an item that lost its class gets
+    // noticed.
+    // Reordered deliberately: Profile, Transactions, Offers, then Sign out. The menu is ordered by
+    // how often each item is used rather than alphabetically, and Sign out stays last under a
+    // rule because it is the only destructive action in a list of navigation.
+    const expected = [
+        'account-menu-profile',
+        'account-menu-history',
+        'account-menu-offers',
+        'account-menu-signout'
+    ];
+    // Anchors and buttons separately so the items come out in document order rather than in
+    // whichever pattern matched first. `panelContents` only contains the panel, so nothing else
+    // in the page can contribute an id here.
+    const ids = [
+        ...[...inner.matchAll(/<a\b[^>]*\bid="(account-menu-[a-z-]+)"/g)].map((m) => m[1]),
+        ...[...inner.matchAll(/<button\b[^>]*\bid="(account-menu-[a-z-]+)"/g)].map((m) => m[1])
+    ].sort((a, b) => inner.indexOf(a) - inner.indexOf(b));
+
+    assert.deepEqual(ids, expected, 'the account menu items changed -- update this list on purpose');
 
     // Every one of them declares a menu role, so assistive technology announces the menu as a
     // list of commands rather than as a pile of links.
@@ -86,6 +112,52 @@ test('every item in the account menu is reachable by keyboard', () => {
         withRole.length,
         items.length,
         'an account menu item is missing role="menuitem"'
+    );
+});
+
+test('the account menu trigger is the avatar alone', () => {
+    // It used to read "ijustnutted / wakaflockaky@gmail.com" beside the avatar, which was 229px of
+    // the header's 512px at 1280px -- and the widest thing in the row by a wide margin, sitting
+    // next to a balance pill, a Wallet button and a bell. Hidden below 860px only, which also
+    // meant the header changed shape between a desktop and a phone for no reason.
+    assert.match(
+        style,
+        /\.account-menu-identity \{ display: none; \}/,
+        'the name and address are back in the header trigger'
+    );
+
+    // The trigger is a circle now. With the identity gone, the pill's asymmetric padding and its
+    // 260px cap existed only to wrap two lines of text, and a pill around a single avatar leaves
+    // a stub of background on either side that reads as a second, empty control.
+    assert.match(
+        style,
+        /\.account-menu-trigger \{[\s\S]*?border-radius: 50%;/,
+        'the trigger is not a circle around its avatar'
+    );
+    assert.match(
+        style,
+        /\.account-menu-trigger \{[\s\S]*?max-width: 60px;/,
+        'the trigger still reserves room for the identity it no longer shows'
+    );
+
+    // The caret is hidden by scoping, not deleted. The header's balance pill uses the same class
+    // and does need a caret -- it is the only thing saying "this opens a panel" -- so a global
+    // `display: none` would have removed it from there too.
+    assert.match(
+        style,
+        /\.account-menu-trigger \.account-menu-caret \{ display: none; \}/,
+        'the caret is either still showing or was removed for the balance pill as well'
+    );
+
+    // And the information is not lost: the panel's own header carries the name and the address.
+    // This is the assertion that would fail if someone had deleted the markup rather than
+    // hiding it.
+    const panel = /<div class="account-menu-panel"[\s\S]*?\n\s*<\/div>/.exec(html);
+    assert.ok(panel, 'no account menu panel in the page');
+    assert.match(
+        panel[0],
+        /account-menu-name|account-menu-email/,
+        'the name and address are not reachable anywhere -- neither in the trigger nor the panel'
     );
 });
 

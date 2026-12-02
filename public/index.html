@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Browse available offers and track your rewards.">
     <title>Offers | RewardZone</title>
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=20261201-17">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -17,28 +17,87 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-    <script src="/clock.js" defer></script>
+<script src="/clock.js" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/app.js" defer></script>
-    <script src="/helpdesk.js" defer></script>
+    <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
+     the two execute in document order, so loading it first means `playNotificationSound` is
+     defined by the time anything can call it rather than after. The `typeof` guard in
+     `pushNotification` is what covers a page that loads one without the other. -->
+<script src="/sounds.js" defer></script>
+<script src="/currency-select.js" defer></script>
+<script src="/crypto-icons.js" defer></script>
+<script src="/dark-select.js" defer></script>
+<script src="/cashier-store.js" defer></script>
+<script src="/cashier-modal.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/helpdesk.js" defer></script>
+    <script src="/contact.js" defer></script>
 </head>
-<body class="has-action-bar" data-requires-session="true">
+<body class="has-action-bar" data-requires-session="true" data-page="offers">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
         <a class="brand" href="/" aria-label="RewardZone home">
             <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
             <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
-        <nav class="header-nav" aria-label="Main">
-            <a class="header-nav-link" href="/offers" aria-current="page">Offers</a>
-            <a class="header-nav-link" href="/account">Account</a>
-        </nav>
+
         <div class="account-tools">
              <!-- The identity first, then the bell, then the signed-out-only action. Same
                   order as the account page's header, deliberately: the two pages share this
                   cluster's markup so a visitor who signs out of one and back into the other
                   finds the controls in the same place. -->
              <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
+             <!--
+                  The balance cluster, identical to the one on the account page and on the home
+                  page. Same reasoning, same markup, so the money controls are in the same place
+                  on every page and there is one layout to keep correct rather than three.
+
+                  It matters most here: this page has no balance card -- the catalog owns the
+                  space -- so before this the header was the only place a balance could have gone,
+                  and it had none.
+              -->
+             <div class="balance-cluster" id="balance-cluster" hidden>
+                 <div class="balance-popover" id="balance-popover">
+                     <button type="button" class="balance-trigger" id="balance-trigger"
+                             aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
+                         <span class="visually-hidden">Cash balance</span>
+                          <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
+                         <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
+                         <span class="account-menu-caret" aria-hidden="true"></span>
+                     </button>
+                     <div class="balance-panel" id="balance-panel" role="dialog" aria-labelledby="balance-panel-title" hidden>
+                         <div class="balance-panel-head">
+                             <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
+                             <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
+                             <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
+                             <!-- How fresh that figure is. The topbar's `#live-indicator` answers
+                                  whether the connection is up; this answers whether the number is
+                                  the one your account holds. Same id as the account page's, so
+                                  `paintBalanceFreshness` is shared. -->
+                             <p class="account-freshness" id="account-freshness" aria-live="polite">
+                                 <span class="account-freshness-dot" aria-hidden="true"></span>
+                                 <span id="account-freshness-text">Checking your balance</span>
+                             </p>
+                         </div>
+                         <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
+<dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
+                              <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
+                          </dl>
+                          <!-- Wallet settings button - placed at bottom of balance panel -->
+                          <button type="button" class="balance-panel-settings" id="wallet-settings-open"
+                                  aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
+                              <span class="balance-panel-settings-icon" aria-hidden="true">
+                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                      <circle cx="12" cy="12" r="3"></circle>
+                                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                                  </svg>
+                              </span>
+                              <span>Wallet settings</span>
+                          </button>
+                          </div>
+                 </div>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Wallet</button>
+             </div>
              <!-- The account menu. Same markup and behaviour as the account page, so the
                   identity a visitor sees is identical wherever they are and the only way to
                   sign out is the same place on both. Previously this page had a bare brand
@@ -63,10 +122,9 @@
                              <p class="account-menu-header-email" id="account-menu-header-email"></p>
                          </div>
                      </div>
-                     <a class="account-menu-item" id="account-menu-profile" href="/account#profile-settings" role="menuitem">Profile &amp; settings</a>
-                     <a class="account-menu-item" id="account-menu-history" href="/account#history" role="menuitem">Transactions</a>
-                     <button type="button" class="account-menu-item" id="account-menu-deposit" role="menuitem">Add funds</button>
-                     <button type="button" class="account-menu-item" id="account-menu-withdraw" role="menuitem">Withdraw</button>
+<a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
                      <div class="account-menu-divider" role="separator"></div>
                      <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                  </div>
@@ -85,8 +143,8 @@
                  <div class="notification-dropdown" id="notification-dropdown" hidden role="dialog" aria-labelledby="notification-title" aria-modal="false">
                      <div class="notification-header">
                          <h3 id="notification-title">Notifications</h3>
-                         <button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
-                           <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button>
+                         <div class="notification-header-actions"><button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
+                        <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button></div>
                      </div>
                      <div class="notification-list" id="notification-list">
                          <p class="notification-empty">No new notifications.</p>
@@ -106,60 +164,6 @@
     </header>
 
     <main class="page-shell">
-        <!--
-            The balance, as a card at the top of the page rather than a line in the header.
-
-            It was a three-line stack in the topbar: label, amount, test-only amount, and a
-            live-sync badge underneath. On a desktop that is cramped, and on a phone it was
-            actively broken -- the header has a fixed budget for its height, so at 768px the
-            block pushed the notification bell past the right edge of the viewport and the page
-            scrolled sideways. The fix was never to squeeze the balance harder; it was that the
-            balance did not belong there. The topbar is for identity and navigation, and the
-            account menu next to it already answers "who am I".
-
-            Here it can be the same shape as the account page's balance, which is the other half
-            of the problem: a user comparing the two pages should not have to work out that two
-            different-looking numbers are the same number.
-
-            The Deposit and Withdraw buttons move in with it, for the same reason. On a phone
-            the action bar at the bottom of the screen already covers this, so these are the
-            desktop and tablet path, and both routes now show the same two choices in the same
-            order as the account page.
-
-            Same element IDs as before, so nothing in app.js changed. That is deliberate: the
-            live-sync logic, the balance fetch, and the formatting all keep working because
-            only the position and the styling moved.
-        -->
-        <section class="offer-balance-card" aria-label="Your balance">
-            <div class="offer-balance-block" aria-live="polite">
-                <span class="balance-label">Available balance</span>
-                <strong id="user-balance" class="offer-balance-main">--</strong>
-                <span class="demo-balance-line">Test-only balance <strong id="demo-balance">--</strong></span>
-                <!-- The live-sync status is not in this card. `clock.js` puts it in the topbar,
-                     in the same place on every page, rather than in whichever page happened to
-                     have a balance card -- which had it in three places at three different
-                     heights, and not at all on the homepage. A page that updates itself has to
-                     be able to say it stopped, and it can only do that from a fixed spot.
-                     `#live-indicator` is what `paintLiveIndicator()` looks for, and it finds
-                     the one in the header. -->
-            </div>
-            <!--
-                No Deposit or Withdraw here, and that is the whole point of this card.
-
-                They were in it as a second copy of the pair the header's account menu already
-                carries -- "Add funds" and "Withdraw", on every page, one tap from anywhere on
-                the screen. With the pair here as well, the offers page had two Deposit buttons
-                on a phone (this card's and the action bar's) and a third path in the menu, and
-                the card's own job -- the figure, and whether it is current -- was pushed down
-                the page by a row of buttons.
-
-                The account page is the one place the pair belongs in a card, because that is
-                the page you come to in order to move money, and its buttons are the only money
-                controls on screen there. Here the menu owns them, and on a phone the action bar
-                mirrors the menu so they stay in thumb reach.
-            -->
-        </section>
-
         <section class="catalog-heading" aria-labelledby="page-title">
             <div>
                 <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Reward catalog</p>
@@ -260,7 +264,7 @@
             <a href="/">Home</a>
             <a href="/offers">Offers</a>
             <a href="/account">Your account</a>
-            <a href="/login">Sign in</a>
+            <a href="/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
@@ -293,12 +297,18 @@
          and sign out, so a bar item repeating that was a second copy in the one place a thumb
          rests. It was also the item that could sign you out by accident: `data-mirror` resolved
          to a `display: none` button, and a hidden button still fires its handler on `.click()`. -->
-    <nav class="action-bar" aria-label="Payment and notification actions">
-        <button class="action-bar-item" id="mobile-deposit-button" type="button" data-mirror="account-menu-deposit" disabled>
+<nav class="action-bar" aria-label="Payment and notification actions">
+        <!--
+             The narrow action bar's money pair, mirroring the header's single Wallet button.
+             `data-mirror` only lifts the disabled state, so one header control and two tab
+             choices is consistent -- the two bar buttons each name the end they open with
+             through `data-cashier-tab`, and the header button opens Deposit.
+        -->
+        <button class="action-bar-item" id="mobile-deposit-button" type="button" data-mirror="header-wallet-btn" data-cashier-tab="deposit" disabled>
             <span class="action-bar-icon action-bar-icon-plus" aria-hidden="true">&#43;</span>
             <span class="action-bar-label">Deposit</span>
         </button>
-        <button class="action-bar-item is-primary" id="mobile-withdraw-button" type="button" data-mirror="account-menu-withdraw" disabled>
+        <button class="action-bar-item is-primary" id="mobile-withdraw-button" type="button" data-mirror="header-wallet-btn" data-cashier-tab="withdraw" disabled>
             <span class="action-bar-icon action-bar-icon-arrow" aria-hidden="true">&#8593;</span>
             <span class="action-bar-label">Withdraw</span>
         </button>
@@ -313,7 +323,9 @@
     </nav>
 
     <!-- Account -->
-    <dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
+    
+    >
+<dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
         <form class="dialog-panel" id="account-form">
             <div class="dialog-heading">
                 <div>
@@ -327,6 +339,68 @@
                 <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
                 <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
             </div>
+<!--
+    Registration-only fields.
+
+    All three live in the same form rather than in a second form. A second form means a second
+    submit handler, a second validation path, and a second place the email-verification step to
+    be launched from -- and this codebase already had a bug of exactly that shape, where the
+    confirmation screen was reachable from one path and not the other. One form, with the
+    register-only rows hidden and un-required in the other modes, keeps one path through the
+    code.
+
+    `hidden` on each row rather than on a wrapper, because `required` has to move with the row.
+    A field that is visually gone but still required blocks submission with a message about an
+    input the reader cannot see, which is the single most confusing thing a sign-in form can do.
+
+    The username is the account's permanent identifier and the database refuses to move it
+    (migration 035), so this is the one and only chance to set it.
+-->
+<div class="auth-row" id="account-username-row" hidden>
+    <label class="form-label" for="account-username">Username</label>
+    <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
+           autocomplete="username" spellcheck="false" autocapitalize="off"
+           pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint">
+    <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
+</div>
+
+<!--
+    Referral, hidden unless the box is ticked.
+
+    A checkbox rather than a field that is simply there. The overwhelming majority of people are
+    referred by nobody, and an empty box labelled "referral code" is a question every one of them
+    has to answer and most cannot. Ticking the box is the only way to see the field at all.
+
+    Nothing is credited for a referral. The Affiliates panel says so in words, and this hint does
+    not promise otherwise -- it says the code is attached, which is exactly what the code does.
+-->
+<div class="auth-row auth-referral" id="account-referral-row" hidden>
+    <label class="check-row" for="account-has-referral">
+        <input type="checkbox" id="account-has-referral">
+        <span>I have a referral code</span>
+    </label>
+    <div class="auth-referral-field" id="account-referral-field" hidden>
+        <label class="form-label" for="account-referral">Referral code</label>
+        <input class="form-control" id="account-referral" type="text" maxlength="17"
+               autocomplete="off" spellcheck="false" autocapitalize="off"
+               placeholder="Enter referral code" aria-describedby="account-referral-hint">
+        <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
+    </div>
+</div>
+
+<!--
+    Terms, register only.
+
+    Not `required` on the element, because a hidden `required` field blocks submission with a
+    message about a box the reader cannot see. Checked here instead, in `connectAccount`, where
+    the message can be about the box it belongs to.
+-->
+<div class="auth-row" id="account-terms-row" hidden>
+    <label class="check-row" for="account-terms">
+        <input type="checkbox" id="account-terms">
+        <span>I agree to the <a href="/terms">Terms &amp; Conditions</a> and the <a href="/privacy">Privacy Policy</a></span>
+    </label>
+</div>
 
             <label class="form-label" for="account-email">Email</label>
             <input class="form-control" id="account-email" type="email" maxlength="254" autocomplete="email" required>
@@ -384,198 +458,273 @@
                 </div>
             </div>
         </div>
-    </dialog>
+</dialog>
 
-    <!-- Deposit -->
-    <dialog class="dialog dialog-deposit" id="deposit-dialog" aria-labelledby="deposit-title">
-        <div class="dialog-panel">
-            <div class="dialog-heading">
-                <div>
-                    <p class="eyebrow">Deposit</p>
-                    <h2 id="deposit-title">Add funds</h2>
+    <!-- Unified Cashier Dialog -->
+    <dialog class="dialog dialog-cashier" id="cashier-dialog" aria-labelledby="cashier-title">
+        <div class="dialog-panel cashier-panel">
+            <!-- Cashier Header -->
+            <div class="cashier-header">
+                <div class="cashier-title-block">
+                    <div class="cashier-icon-wrapper">
+                        <svg class="cashier-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
+                        </svg>
+                    </div>
+                    <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
+                    <div class="cashier-balance">
+                        <span class="cashier-balance-label">Balance:</span>
+                        <strong class="cashier-balance-amount" id="cashier-balance-amount">$0.00</strong>
+                    </div>
                 </div>
-                <button class="icon-button" type="button" data-close="deposit-dialog" aria-label="Close">&times;</button>
+                <button class="icon-button cashier-close" type="button" data-close="cashier-dialog" aria-label="Close">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
             </div>
 
-            <div class="provider-notice" id="provider-notice">
-                <span class="provider-indicator" aria-hidden="true"></span>
-                <div>
-                    <strong id="deposit-provider-title">Checking payment providers</strong>
-                    <p id="deposit-provider-copy">Contacting the configured payment services...</p>
+            <!-- Cashier Tab Bar -->
+            <div class="cashier-tabs" role="tablist" aria-label="Cashier sections">
+                <button type="button" class="cashier-tab is-active" role="tab" aria-selected="true" data-cashier-tab="deposit" aria-controls="cashier-panel-deposit">Deposit</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="withdraw" aria-controls="cashier-panel-withdraw">Withdraw</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="tip" aria-controls="cashier-panel-tip">Tip</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="redeem" aria-controls="cashier-panel-redeem">Redeem</button>
+            </div>
+
+            <!-- Deposit Panel -->
+            <div class="cashier-tabpanel is-active" id="cashier-panel-deposit" role="tabpanel" aria-labelledby="cashier-tab-deposit">
+                <form id="cashier-deposit-form" novalidate>
+                    <div class="cashier-section">
+                        <div class="cashier-field-row">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-currency">Coin / Payment Method</label>
+                                <dark-select id="cashier-deposit-currency" placeholder="Select coin" required></dark-select>
+                            </div>
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-network">Network / Chain</label>
+                                <dark-select id="cashier-deposit-network" placeholder="Select coin first" required disabled></dark-select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section cashier-address-section" id="cashier-deposit-address-section" hidden>
+                        <div class="cashier-address-block">
+                            <div class="cashier-address-header">
+                                <span class="cashier-address-label">Your personal deposit address</span>
+                                <button type="button" class="cashier-copy-btn" id="cashier-deposit-copy" aria-label="Copy deposit address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                    </svg>
+                                    <span class="cashier-copy-text">Copy</span>
+                                </button>
+                            </div>
+                            <div class="cashier-address-value" id="cashier-deposit-address"></div>
+                            <div class="cashier-address-notes" id="cashier-deposit-notes"></div>
+                        </div>
+                        <div class="cashier-qr-block" id="cashier-deposit-qr" hidden>
+                            <div class="cashier-qr-image" id="cashier-deposit-qr-image"></div>
+                            <p class="cashier-qr-caption">Scan to deposit</p>
+                        </div>
+                    </div>
+
+                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn" id="cashier-deposit-submit" disabled>Generate deposit address</button>
+                    <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
+                </form>
+            </div>
+
+            <!-- Withdraw Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
+                <form id="cashier-withdraw-form" novalidate>
+                    <div class="cashier-section">
+                        <div class="cashier-field-row">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-currency">Coin</label>
+                                <dark-select id="cashier-withdraw-currency" placeholder="Select coin" required></dark-select>
+                            </div>
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-network">Network</label>
+                                <dark-select id="cashier-withdraw-network" placeholder="Select coin first" required disabled></dark-select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-withdraw-address">Withdraw address</label>
+                        <input class="cashier-field-input" id="cashier-withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Your wallet address" required>
+                        <p class="cashier-field-hint" id="cashier-withdraw-address-hint"></p>
+                        <div class="cashier-tag-field" id="cashier-withdraw-tag-field" hidden>
+                            <label class="cashier-field-label" for="cashier-withdraw-tag">Destination tag / Memo</label>
+                            <input class="cashier-field-input" id="cashier-withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
+                            <p class="cashier-field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section cashier-amount-section">
+                        <div class="cashier-amount-header">
+                            <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
+                            <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                        </div>
+                        <div class="cashier-amount-input-wrapper">
+                            <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
+                            <input class="cashier-field-input cashier-amount-input" id="cashier-withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                            <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
+                        </div>
+                        <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
+                            <span class="cashier-conversion-label">≈</span>
+                            <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
+                        <p class="cashier-fee-hint" id="cashier-withdraw-fee-hint">Network fee: $0.01</p>
+                        <p class="cashier-callout is-warning is-compact" id="cashier-withdraw-minimum-unconfirmed" hidden></p>
+                    </div>
+
+                    <div class="cashier-confirm-section" id="cashier-withdraw-confirm" hidden>
+                        <h3 class="cashier-confirm-title">Confirm this withdrawal</h3>
+                        <p class="cashier-confirm-lead">We email a 6-digit code to confirm it is really you moving the money.</p>
+                        <dl class="cashier-confirm-facts" id="cashier-withdraw-confirm-facts"></dl>
+                        <div class="cashier-confirm-code">
+                            <label class="cashier-field-label" for="cashier-withdraw-code">6-digit code</label>
+                            <input class="cashier-field-input cashier-code-input" id="cashier-withdraw-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                        </div>
+                        <div class="cashier-confirm-actions">
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-send">Email me a code</button>
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-resend" hidden>Send another</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-withdraw-code-hint" hidden></p>
+                    </div>
+
+                    <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
+
+                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn cashier-submit-btn-coral" id="cashier-withdraw-submit">Withdraw</button>
+                </form>
+            </div>
+
+            <!-- Tip Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-tip" role="tabpanel" aria-labelledby="cashier-tab-tip" hidden>
+                <form id="cashier-tip-form" novalidate>
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-tip-username">To username</label>
+                        <input class="cashier-field-input" id="cashier-tip-username" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Their username" required>
+                        <p class="cashier-field-hint" id="cashier-tip-username-hint">The permanent username, not their email address.</p>
+                    </div>
+
+                    <div class="cashier-section cashier-amount-section">
+                        <div class="cashier-amount-header">
+                            <label class="cashier-field-label" for="cashier-tip-amount">Amount</label>
+                            <span class="cashier-amount-available" id="cashier-tip-available">Available: $0.00</span>
+                        </div>
+                        <div class="cashier-amount-input-wrapper">
+                            <span class="cashier-amount-symbol">$</span>
+                            <input class="cashier-field-input cashier-amount-input" id="cashier-tip-amount" type="number" min="1" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                            <button type="button" class="cashier-max-btn" id="cashier-tip-max">Max</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-tip-amount-hint">Minimum $1.00. No maximum.</p>
+                    </div>
+
+                    <div class="cashier-quick-amounts" id="cashier-tip-quick-amounts">
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="1">$1</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="5">$5</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="10">$10</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="25">$25</button>
+                    </div>
+
+                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">Send tip</button>
+                </form>
+
+                <div class="cashier-tip-history" id="cashier-tip-history" hidden>
+                    <h3 class="cashier-history-title">Your tips</h3>
+                    <div id="cashier-tip-history-list" class="cashier-history-list">Loading tips...</div>
                 </div>
             </div>
 
-            <p class="callout is-warning" id="callback-warning" hidden></p>
-
-            <form id="deposit-form" class="deposit-form" novalidate>
-                <div class="amount-block">
-                    <div class="amount-block-head">
-                        <label class="form-label" for="deposit-amount">Amount to add</label>
-                    </div>
-                    <!-- One group, one box: symbol, number, currency, and the action that fills
-                         the box. Max belonged to the row above the field and read as a control of
-                         its own; inside the field it is the right-hand end of the thing it acts
-                         on. Kept identical to the account page's block, because the script that
-                         drives it is shared. -->
-                    <div class="amount-field deposit-amount-field">
-                        <span aria-hidden="true">$</span>
-                        <input class="form-control" id="deposit-amount" type="number" min="0.01" max="5000" step="0.01" value="10.00" inputmode="decimal" required>
-                        <span class="amount-suffix" aria-hidden="true">USD</span>
-                        <button class="max-button" id="deposit-max" type="button">Max</button>
-                    </div>
-                    <div class="amount-presets" role="group" aria-label="Quick amount choices">
-                        <button type="button" data-deposit-amount="5">$5</button>
-                        <button type="button" data-deposit-amount="10">$10</button>
-                        <button type="button" data-deposit-amount="25">$25</button>
-                        <button type="button" data-deposit-amount="50">$50</button>
-                    </div>
-                    <p class="field-hint" id="deposit-amount-hint">No minimum set by us. Maximum $5,000.00.</p>
+            <!-- Redeem Panel (placeholder) -->
+            <div class="cashier-tabpanel" id="cashier-panel-redeem" role="tabpanel" aria-labelledby="cashier-tab-redeem" hidden>
+                <div class="cashier-placeholder">
+                    <div class="cashier-placeholder-icon">🎁</div>
+                    <h3 class="cashier-placeholder-title">Redeem</h3>
+                    <p class="cashier-placeholder-text">Redeem codes and gift cards coming soon.</p>
                 </div>
-
-                <span class="form-label" id="deposit-method-label">Payment type</span>
-                <div class="deposit-method-options" role="group" aria-labelledby="deposit-method-label">
-                    <button class="deposit-method-option" type="button" data-deposit-method="stripe" aria-pressed="false">
-                        <strong>Card</strong><span data-method-detail>Visa, Mastercard, Apple Pay</span>
-                    </button>
-                    <button class="deposit-method-option is-active" type="button" data-deposit-method="crypto" aria-pressed="true">
-                        <strong>Crypto</strong><span data-method-detail>Wallet address</span>
-                    </button>
-                </div>
-
-                <div id="crypto-deposit-fields" class="field-group" hidden>
-                    <label class="form-label" for="deposit-currency">Pay with</label>
-                    <select class="form-control" id="deposit-currency"></select>
-                    <!-- Resolved for the chosen coin. The option labels carry "from $X" so the
-                         choice is informed before it is made, but the number the user needs to
-                         work against is otherwise only visible inside the closed menu. -->
-                    <p class="coin-summary" id="deposit-coin-summary" hidden></p>
-                    <p class="form-note">You will be shown a deposit address and an exact amount. Send only that asset on that network.</p>
-                </div>
-
-                <p id="deposit-message" class="form-message" role="status"></p>
-                <button id="deposit-submit" class="button button-accent button-wide" type="submit">Continue to secure checkout</button>
-                <p class="fine-print" id="deposit-provider-fine-print" hidden></p>
-            </form>
-
-            <div id="deposit-instructions" class="deposit-receipt" hidden></div>
-
-            <h3 class="history-title">Recent deposits</h3>
-            <div id="deposit-history" class="receipt-list" aria-live="polite">Loading deposit history...</div>
+            </div>
         </div>
     </dialog>
+                    <div class="cashier-placeholder-icon">🎁</div>
+                    <h3 class="cashier-placeholder-title">Redeem</h3>
+                    <p class="cashier-placeholder-text">Redeem codes and gift cards coming soon.</p>
+                </div>
+            </div>
 
-    <!-- Withdraw -->
-    <dialog class="dialog dialog-withdraw" id="withdraw-dialog" aria-labelledby="withdraw-title">
-        <!-- A plain panel wrapper, not a form, so the confirmation screen can be a sibling of
-             the form rather than a child of it. The panel owns the padding, background, and
-             scroll container; when the confirmation lived outside it, the receipt rendered
-             flush against the dialog edge with none of that -- the one screen in this dialog
-             that looked like it belonged to a different app. This mirrors the deposit dialog,
-             where the same arrangement already worked. -->
-        <div class="dialog-panel">
-        <form id="withdraw-form" novalidate>
+            <!-- Coin Panel (placeholder) -->
+            <div class="cashier-tabpanel" id="cashier-panel-coin" role="tabpanel" aria-labelledby="cashier-tab-coin" hidden>
+                <div class="cashier-placeholder">
+                    <div class="cashier-placeholder-icon">🪙</div>
+                    <h3 class="cashier-placeholder-title">Coin Management</h3>
+                    <p class="cashier-placeholder-text">Manage your coin preferences and settings.</p>
+                </div>
+            </div>
+        </div>
+</dialog>
+
+    <!-- Wallet Settings Dialog -->
+    <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
+        <form class="dialog-panel" id="wallet-settings">
             <div class="dialog-heading">
                 <div>
-                    <p class="eyebrow">Payout</p>
-                    <h2 id="withdraw-title">Request a withdrawal</h2>
+                    <p class="eyebrow">Wallet</p>
+                    <h2 id="wallet-settings-title">Wallet settings</h2>
                 </div>
-                <button class="icon-button" type="button" data-close="withdraw-dialog" aria-label="Close">&times;</button>
+                <button type="button" class="icon-button" id="wallet-settings-close" aria-label="Close wallet settings">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
             </div>
 
-            <div class="balance-card">
-                <div>
-                    <span class="balance-card-label">Available to withdraw</span>
-                    <strong id="withdraw-available">--</strong>
-                </div>
-                <button class="max-button" id="withdraw-max" type="button">Withdraw all</button>
+            <div class="wallet-setting-list">
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Hide empty balances</span>
+                        <span class="wallet-setting-note">Only show coins you hold something of.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-hide-zero">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Show USD value</span>
+                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Sounds</span>
+                        <span class="wallet-setting-note">Play a tone when money arrives or leaves.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-sounds">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Require withdrawal code</span>
+                        <span class="wallet-setting-note">Require a 6-digit email code for every withdrawal.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-require-withdrawal-code">
+                </label>
             </div>
 
-            <div class="callout is-warning" id="withdraw-process-notice">
-                <span>Your balance is held as soon as you submit. Crypto payouts are sent automatically when automatic payouts are on; PayPal and Venmo are always paid by an operator.</span>
+            <div class="dialog-actions">
+                <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>
             </div>
-
-            <div class="amount-block">
-                <label class="form-label" for="withdraw-amount">Amount</label>
-                <div class="amount-field">
-                    <span aria-hidden="true">$</span>
-                    <input class="form-control" id="withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
-                    <span class="amount-suffix" aria-hidden="true">USD</span>
-                </div>
-                    <p class="field-hint" id="withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
-                    <!-- Shown only when the provider refused to report its per-network payout
-                         floors, so the $1.00 above is known to be our own rule rather than a
-                         limit the provider has agreed to. -->
-                    <p class="callout is-warning is-compact" id="withdraw-minimum-unconfirmed" hidden></p>
-
-                    <!-- The email confirmation step.
-                         Separate from the form above and below it on purpose: a code is issued
-                         for one specific amount and destination, so changing either of those
-                         after the code arrives invalidates it. Keeping the code in its own
-                         block, with a summary of what it was issued for, makes that visible
-                         instead of leaving the user to find out from a rejection. -->
-                    <div class="withdraw-confirm" id="withdraw-confirm" hidden>
-                        <h3 class="withdraw-confirm-title">Confirm this withdrawal</h3>
-                        <p class="withdraw-confirm-lead" id="withdraw-confirm-lead">
-                            We email a 6-digit code to confirm it is really you moving the money.
-                        </p>
-                        <dl class="withdraw-confirm-facts" id="withdraw-confirm-facts"></dl>
-                        <div class="withdraw-confirm-code">
-                            <label class="form-label" for="withdraw-code">6-digit code</label>
-                            <input
-                                class="form-control code-input"
-                                id="withdraw-code"
-                                type="text"
-                                inputmode="numeric"
-                                autocomplete="one-time-code"
-                                pattern="[0-9]{6}"
-                                maxlength="6"
-                                placeholder="000000"
-                            />
-                        </div>
-                        <div class="withdraw-confirm-actions">
-                            <button class="button button-light" type="button" id="withdraw-code-send">Email me a code</button>
-                            <button class="button" type="button" id="withdraw-code-resend" hidden>Send another</button>
-                        </div>
-                        <p class="field-hint" id="withdraw-code-hint" hidden></p>
-                    </div>
-            </div>
-
-            <fieldset class="fieldset-reset">
-                <legend class="form-label legend-label">Payment method</legend>
-                <div class="choice-grid" id="withdraw-method-options" role="group"></div>
-            </fieldset>
-
-            <div id="crypto-withdraw-fields" class="field-group" hidden>
-                <p class="form-label legend-label" id="withdraw-asset-label">Crypto asset</p>
-                <div class="choice-grid" id="withdraw-asset-options" role="group" aria-labelledby="withdraw-asset-label"></div>
-
-                <label class="form-label" for="withdraw-network">Network</label>
-                <select class="form-control" id="withdraw-network" required></select>
-                <p class="field-hint" id="withdraw-network-hint"></p>
-            </div>
-
-            <div class="field-group">
-                <label class="form-label" for="withdraw-address" id="withdraw-address-label">Payment destination</label>
-                <input class="form-control" id="withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Email or wallet address" required>
-                <p class="field-hint" id="withdraw-address-hint"></p>
-                <div id="withdraw-tag-field" hidden>
-                    <label class="form-label" for="withdraw-tag">Destination tag</label>
-                    <input class="form-control" id="withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
-                    <p class="field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
-                </div>
-            </div>
-
-            <dl class="withdraw-summary" id="withdraw-summary" hidden></dl>
-
-            <p id="withdraw-message" class="form-message" role="status"></p>
-            <button class="button button-coral button-wide button-lg" id="withdraw-submit" type="submit">Submit request</button>
-
-            <h3 class="history-title">Recent requests</h3>
-            <div id="withdrawal-history" class="receipt-list" aria-live="polite">Loading withdrawal history...</div>
+            <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>
         </form>
-
-        <div id="withdraw-confirmation" class="confirmation" hidden></div>
-        </div>
     </dialog>
 
     <!-- Contact support -->

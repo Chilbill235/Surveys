@@ -8,7 +8,7 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your RewardZone account dashboard. View your balance, deposit, withdraw, and transaction history.">
     <title>Account | RewardZone</title>
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=20261201-17">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -18,30 +18,38 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-    <script src="/clock.js" defer></script>
+<script src="/clock.js" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/app.js" defer></script>
+    <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
+     the two execute in document order, so loading it first means `playNotificationSound` is
+     defined by the time anything can call it rather than after. The `typeof` guard in
+     `pushNotification` is what covers a page that loads one without the other. -->
+<script src="/sounds.js" defer></script>
+<script src="/currency-select.js" defer></script>
+<script src="/crypto-icons.js" defer></script>
+<script src="/dark-select.js" defer></script>
+<script src="/cashier-store.js" defer></script>
+<script src="/cashier-modal.js" defer></script>
+<script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/history.js" defer></script>
+    <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
     <script src="/account-passkeys.js" defer></script>
 </head>
 <!-- Gated, and separate from the sign-in page on purpose. A signed-out visitor here is sent to
-     `/login`, which is its own page with no account content behind it. This dialog remains for
+     `/u/login`, which is its own page with no account content behind it. This dialog remains for
      the signed-out case that is genuinely a choice rather than a dead end: clicking "Connect
      account" in the header of a page that *is* reachable signed out. There the account page is
      legitimately on screen and the dialog is a layer over it, which is what a dialog is for. -->
-<body class="has-action-bar" data-requires-session="true">
+<body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
         <a class="brand" href="/" aria-label="RewardZone home">
             <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
             <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
-        <nav class="header-nav">
-            <a class="header-nav-link" href="/offers">Offers</a>
-            <a class="header-nav-link" href="/account" aria-current="page">Account</a>
-        </nav>
+
         <div class="account-tools">
             <!--
                 The header's account cluster, left to right: who you are, then what is new, then
@@ -64,22 +72,58 @@
                 null-checks `#deposit-button` / `#withdraw-button`, so their absence is not a
                 fault.
 
-                The balance is not repeated here either: the balance card at the top of the
+The balance is not repeated here either: the balance card at the top of the
                 page body owns both figures, so a second copy in the header only invited the
                 two to disagree.
             -->
-            <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
-            <!-- The account menu.
-                 Sign-out lives here rather than in the header row, for two reasons. It is a
-                 destructive action that a signed-in user reaches perhaps once a session, and
-                 giving it permanent space in the header gives it the same visual weight as the
-                 two things people actually came to do. And the identity it hangs off -- the
-                 picture and the name -- is the answer to "who am I and how do I get out of
-                 here", which belongs together rather than split across an icon and a separate
-                 button.
-                 `#account-button` below is the signed-out path only, so exactly one sign-out
-                 control exists on this page at any moment. -->
-            <div class="account-menu" id="account-menu" hidden>
+                        <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
+            <!-- The balance cluster, identical to the one on the home page and history page.
+                 Same reasoning, same markup, so the money controls are in the same place
+                 on every page and there is one layout to keep correct rather than three. -->
+            <div class="balance-cluster" id="balance-cluster" hidden>
+                <div class="balance-popover" id="balance-popover">
+                    <button type="button" class="balance-trigger" id="balance-trigger"
+                            aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
+                        <span class="visually-hidden">Cash balance</span>
+                         <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
+                        <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
+                        <span class="account-menu-caret" aria-hidden="true"></span>
+                    </button>
+                    <div class="balance-panel" id="balance-panel" role="dialog" aria-labelledby="balance-panel-title" hidden>
+                        <div class="balance-panel-head">
+                            <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
+                            <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
+                            <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
+                            <!-- How fresh that figure is. The topbar's `#live-indicator` answers
+                                 whether the connection is up; this answers whether the number is
+                                 the one your account holds. Same id as the history page's, so
+                                 `paintBalanceFreshness` is shared. -->
+                            <p class="account-freshness" id="account-freshness" aria-live="polite">
+                                <span class="account-freshness-dot" aria-hidden="true"></span>
+                                <span id="account-freshness-text">Checking your balance</span>
+                            </p>
+                        </div>
+                        <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
+<dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
+                             <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
+                         </dl>
+                         <!-- Wallet settings button - placed at bottom of balance panel -->
+                         <button type="button" class="balance-panel-settings" id="wallet-settings-open"
+                                 aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
+                             <span class="balance-panel-settings-icon" aria-hidden="true">
+                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                     <circle cx="12" cy="12" r="3"></circle>
+                                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                                 </svg>
+                             </span>
+                             <span>Wallet settings</span>
+                         </button>
+                     </div>
+                 </div>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Wallet</button>
+             </div>
+             <!-- The account menu. -->
+             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
                     <img class="account-menu-avatar" id="account-menu-avatar" src="/brand.gif" alt="" width="38" height="38">
@@ -97,11 +141,24 @@
                             <p class="account-menu-header-email" id="account-menu-header-email"></p>
                         </div>
                     </div>
-                        <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
-                    <a class="account-menu-item" id="account-menu-profile" href="#profile-settings" role="menuitem">Profile &amp; settings</a>
-                    <a class="account-menu-item" id="account-menu-history" href="#history" role="menuitem">Transactions</a>
-                    <button type="button" class="account-menu-item" id="account-menu-deposit" role="menuitem">Add funds</button>
-                    <button type="button" class="account-menu-item" id="account-menu-withdraw" role="menuitem">Withdraw</button>
+                        <!--
+                        Ordered by how often they are used, not alphabetically: Profile and
+                        settings first because it is where anyone lands when they arrive looking
+                        for something, Transactions second because the second thing they want,
+                        Offers third because the offers are already one click away on the page
+                        and this is a way back rather than a way in. Sign out last and below a
+                        rule, because it is the one item in this list that must never be hit by
+                        a misclick -- it is the only destructive action in a menu of navigation.
+
+                        Profile points at `/account`, not `/account/profile`. The profile tab has
+                        its own address so it can be linked to, but `/account` lands on the same
+                        panel with the account section already showing, so the entry point and the
+                        deep link now open the same thing rather than one opening a page the other
+                        does not reach.
+                    -->
+                    <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -121,8 +178,8 @@
                 <div class="notification-dropdown" id="notification-dropdown" hidden role="dialog" aria-labelledby="notification-title" aria-modal="false">
                     <div class="notification-header">
                         <h3 id="notification-title">Notifications</h3>
-                        <button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
-                          <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button>
+                        <div class="notification-header-actions"><button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
+                        <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button></div>
                     </div>
                     <div class="notification-list" id="notification-list">
                         <p class="notification-empty">No new notifications.</p>
@@ -135,157 +192,411 @@
 
     <main class="page-shell">
         <section id="account-dashboard" class="account-dashboard" aria-label="Account dashboard">
-            <div class="account-balance-card">
-<div class="account-balance-block">
-                    <p class="account-greeting" id="account-greeting" hidden></p>
-                    <span class="account-balance-label">Available balance</span>
-                    <!--
-                        `is-updated` is added by `noteBalanceChange()` for about a second and a
-                        half whenever the figure changes, and is what the highlight and the pulse
-                        animate off. It lives on the figure rather than on the card so the CSS can
-                        target one element, and so the class means "this number changed" and
-                        nothing else.
-                    -->
-                    <strong id="account-balance-main" class="account-balance-main">--</strong>
-                    <span class="account-demo-balance">Test-only balance <strong id="account-demo-balance">--</strong></span>
-                    <!--
-                        How fresh this figure is, as opposed to whether the connection is up.
+            <!--
+                The four things this page is, in the order a reader meets them.
 
-                        The header's `#live-indicator` answers the second question -- "Live",
-                        "Waiting for payment...", "Connection lost". This answers the first: is
-                        the number above the one your account actually holds? Those are different
-                        facts and collapsing them into one indicator means either the freshness
-                        is never stated or the connection state is stated twice.
+                It was one long column: the activity panel, then the profile editor, then the whole
+                transaction list with its filters, then seven settings cards. On a phone that is
+                four screens of scrolling to reach the second thing, and every visit afterwards --
+                to check a balance, to change a display name -- means passing the entire
+                transaction list on the way. The profile card in particular was moved to the top
+                of the page once already for exactly this reason, and it drifted back down as
+                things were added above it.
 
-                        `aria-live="polite"` and no per-second writes: the text changes when the
-                        balance changes and once a minute after that, so a screen reader is told
-                        that the money moved without being interrupted about it.
-                    -->
-                    <p class="account-freshness" id="account-freshness" aria-live="polite">
-                        <span class="account-freshness-dot" aria-hidden="true"></span>
-                        <span id="account-freshness-text">Checking your balance</span>
-                    </p>
-                    <!-- The live-sync status is not in this card. `clock.js` puts it in the
-                         topbar, in the same place on every page, rather than in whichever page
-                         happened to have a balance card -- which had it in three places at three
-                         different heights, and not at all on the homepage. `#live-indicator` is
-                         what `paintLiveIndicator()` looks for, and it finds the one in the
-                         header. -->
-</div>
-                <!--
-                    Deposit and Withdraw, in the card, on every width.
+                Tabs are the honest answer now that there are four sections rather than one page,
+                and the panels are wrappers rather than a reordering: every id below is the one it
+                always was, so the twenty-odd scripts that reach for `#history`,
+                `#profile-settings` and the rest find exactly what they found before. What changed
+                is which of them is on screen.
 
-                    They were taken out of this card on the grounds that a row of two big buttons
-                    made it read as a checkout, and the copy was moved into the header's account
-                    menu and the fixed action bar at the foot of the page. That was the wrong
-                    trade in both directions: the page whose job is moving money was left with no
-                    money control on it at all above the fold, and a phone then showed the same
-                    pair twice -- once here and once in the bar -- which is the duplication worth
-                    removing rather than this.
-
-                    So the card owns the pair, on this page and on the offers page, and the bar
-                    does not carry a copy. The header's account menu keeps "Add funds" and
-                    "Withdraw" because it is the only money path on the pages that have no
-                    balance card at all -- the home page -- and a dropdown is not a second pair
-                    on screen.
-                -->
-                <div class="account-balance-actions">
-                    <button class="button button-accent button-lg" id="account-deposit-btn" type="button" disabled>Deposit</button>
-                    <button class="button button-light button-lg" id="account-withdraw-btn" type="button" disabled>Withdraw</button>
-                </div>
+                The tab state is in the path and not in a parameter, and `app.js` owns the
+                mapping. `/transactions` and its sub-paths select Transactions as well, because
+                that is where a notification link and a receipt email point.
+            -->
+            <div class="account-tabs" role="tablist" aria-label="Account sections">
+                <button type="button" class="account-tab is-active" role="tab"
+                        id="account-tab-account" data-account-tab="account"
+                        aria-controls="account-panel-account" aria-selected="true" tabindex="0">Account</button>
+                <button type="button" class="account-tab" role="tab"
+                        id="account-tab-affiliates" data-account-tab="affiliates"
+                        aria-controls="account-panel-affiliates" aria-selected="false" tabindex="-1">Affiliates</button>
+                <button type="button" class="account-tab" role="tab"
+                        id="account-tab-transactions" data-account-tab="transactions"
+                        aria-controls="account-panel-transactions" aria-selected="false" tabindex="-1">Transactions</button>
             </div>
+
+            <div class="account-panel" id="account-panel-account" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-account" data-account-panel="account">
+            <!--
+                Who you are, in one row, and a button to change it.
+
+                This is the third arrangement this has been in and the first one that is not a
+                function of what else is on the page. It was a card at the very top, then a tab, and
+                each of those was a reasonable answer to a page that happened to be laid out that
+                way: a card cost 200px on every visit to check a balance, and a tab cost a quarter
+                of the strip for something done once and then never again.
+
+                One row, 72px, carrying the picture, the name and the button. The editor is a
+                dialog -- see `#profile-dialog` below.
+
+                `#profile-avatar-preview` stays on this element rather than on the dialog's, because
+                it is the one that was there first and the tests and the account menu both reach
+                for it. `renderProfileEditor` writes every `[data-profile-avatar-preview]` it finds,
+                so the card and the dialog can never show different faces.
+            -->
+            <div class="account-identity">
+                <img class="account-identity-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview src="/brand.gif" alt="" width="48" height="48">
+                <div class="account-identity-text">
+                    <p class="eyebrow">Profile</p>
+                    <h2 class="section-title" id="account-identity-name">Your account</h2>
+                </div>
+                <button type="button" class="button button-ghost account-identity-edit" id="profile-edit-open">Edit Profile</button>
+            </div>
+<!--
+                Live activity, in the space the balance card used to hold.
+
+                The card was the page's whole top: a label, a large figure, the test-only figure,
+                a freshness line, and two big money buttons. It was the right idea and the wrong
+                execution now that the header carries the balance and the Wallet button.
+
+                Two things were duplicated. The figure and the money pair both exist in the header
+                on every page, so this page showed the balance twice and the buttons three times
+                -- here, in the header, and in the fixed bar on a phone. And it was large: a
+                `--step-5` figure in a full-width card whose only other content was two buttons,
+                which pushed the profile editor and every transaction off the first screen of the
+                page whose job is transactions.
+
+                What replaces it is the thing the page does not have anywhere else -- a live view
+                of the money moving. It is fed by the same live-sync payload that drives the
+                balance, so a deposit that lands repaints this list without a request. "All
+                transactions" goes to the history section below, which is unchanged and still
+                the complete record; this is the five most recent things, not a second history.
+
+                The freshness line moved rather than going: it answers "is the number in the
+                header current", which is a question about that figure, so it now sits inside the
+                balance panel beside it. `#account-freshness` keeps its id and
+                `paintBalanceFreshness` is untouched.
+            -->
+            <section class="account-activity" id="account-activity" aria-labelledby="account-activity-title">
+                <div class="account-activity-head">
+                    <div>
+                        <p class="account-greeting" id="account-greeting" hidden></p>
+                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Live activity</p>
+                        <h2 class="account-activity-title" id="account-activity-title">Your money, moving</h2>
+                    </div>
+                    <!--
+                        The way to the full list is at the bottom of this list, not in the header
+                        above it. It used to be in both -- "All transactions" up here and "See all
+                        transactions" down there -- which put two links to one destination on one
+                        screen, asked the reader to choose between two names for the same thing,
+                        and put the answer in the heading where it competed with the heading.
+
+                        The bottom one is the survivor because it sits where the reader is after
+                        reading the preview, and it only appears once there is something past the
+                        cap to see.
+                    -->
+                </div>
+                <ul class="activity-list" id="activity-list" aria-label="Recent deposits and withdrawals" aria-live="polite">
+                    <li class="activity-empty">Loading your recent activity&hellip;</li>
+                </ul>
+                <!--
+                    The cap, and the way past it.
+
+                    Three rows, not five, and the number is not the point -- the point is that this
+                    panel is a preview and should look like one. Five rows of a list that is
+                    already below it on the same page made the page look like a page about
+                    transactions, which it is not: it is a page about the account. A short list
+                    with a way to the whole thing reads as a summary, and the reader who wanted
+                    the summary gets it without scrolling at all.
+
+                    `renderLiveActivity` writes the count and hides this when there is nothing to
+                    go to, so an account with no transactions does not get a link to an empty list.
+                -->
+                <div class="activity-more" id="activity-more" hidden>
+                    <a class="link-button activity-more-link" id="activity-more-link" href="/account/transactions">See all transactions</a>
+                </div>
+            </section>
+
 
             <!--
-                Profile. Directly under the balance and above the transactions.
+                Profile, and only the profile. It is its own tab rather than a card near the top of
+                the page, which is where it was twice before.
 
-                It used to be the first card inside Settings, at the very bottom of the page.
-                That is a defensible filing system and a bad interface: setting a display name
-                is a thing you do once, but every visit afterwards means scrolling past the
-                entire transaction list to reach the control, and scrolling back down to find
-                the save button and the status message that tells you whether it worked. The
-                status line is the part that suffers most, because it appears exactly where
-                the user is no longer looking.
+                Both of those were arrangements of a page that had one thing on it, and the reason
+                is the same each time: setting a display name is a thing you do once, but every
+                visit afterwards meant scrolling past the entire transaction list to reach the
+                control -- and scrolling back down to find the save button and the status message
+                that tells you whether it worked. The status line is the part that suffered most,
+                because it appears exactly where the user is no longer looking.
 
-                Putting it here fixes both. It is the first thing below the balance, so it is
-                visible on a phone without scrolling at all, and the save button and its
-                status message are on screen at the same time as the field they belong to.
-
-                The second arrangement inside it is a grid of three things -- the picture, who
-                you are, and the controls -- and the placement rule is that a control sits next
-                to the thing it changes. The picture controls used to live in the far column,
-                a whole card-width away from the picture they replace, so the reader had to hold
-                "choose" and "this face" in their head across the gutter. They are now stacked
-                directly under the name, immediately beside the avatar, and the name field keeps
-                the right-hand column to itself because it is the part with a save button
-                attached to it.
+                A tab is the arrangement that holds as the page grows. The card is unchanged -- same
+                ids, same grid, same controls -- and the two rules inside it still apply: a control
+                sits next to the thing it changes, and the name field keeps the right-hand column
+                to itself because it is the part with a save button attached to it. The picture
+                controls used to live in the far column, a whole card-width away from the picture
+                they replace, so the reader had to hold "choose" and "this face" in their head
+                across the gutter; they are stacked directly under the name for that reason.
             -->
-            <div class="account-profile" id="profile-settings">
-                <div class="account-profile-identity">
-                    <img class="profile-avatar-preview account-profile-avatar" id="profile-avatar-preview" src="/brand.gif" alt="" width="88" height="88">
-                    <div class="account-profile-text">
-                        <p class="eyebrow">Profile</p>
-                        <h2 class="section-title" id="profile-heading">Your account</h2>
-                        <p class="body-text is-muted">Your name and picture appear in your account menu. Only you can see them, and neither affects your sign-in or your balance.</p>
-                    </div>
-                    <div class="profile-avatar-actions">
-                        <div class="profile-avatar-buttons">
-                            <label class="button button-ghost" for="profile-avatar-input">Choose picture</label>
-                            <input type="file" id="profile-avatar-input" accept="image/*" hidden>
-                            <button type="button" class="link-button" id="profile-avatar-remove" hidden>Remove picture</button>
-                        </div>
-                        <!--
-                            Shortened. It listed six formats and then three clauses of explanation,
-                            which is a paragraph sitting under a button at the exact moment someone
-                            has just clicked it and wants to know what happens next. The formats are
-                            still all named; what went is the restatement of what the surrounding
-                            copy already says.
-                        -->
-                        <p class="field-hint" id="profile-avatar-hint">PNG, JPEG, GIF, WebP, AVIF or BMP, up to 10&nbsp;MB. Cropped square before it is sent.</p>
-                    </div>
-                </div>
-
-                <div class="profile-editor">
-                    <div class="field-row">
-                        <label class="form-label" for="profile-display-name">Display name</label>
-                        <!--
-                            The counter is `aria-hidden`. A live region that announced every
-                            keystroke would talk over the person typing, and the number is the
-                            same information the field's own limit already gives -- it is here to
-                            answer "how much room is left" at a glance, not to narrate.
-                        -->
-                        <span class="field-count" id="profile-name-count" aria-hidden="true">0 / 60</span>
-                    </div>
-                    <input class="form-control" id="profile-display-name" type="text" maxlength="60" placeholder="Your name" autocomplete="nickname" aria-describedby="profile-display-name-hint">
-                    <p class="field-hint" id="profile-display-name-hint">Shown in your account menu and at the top of this page.</p>
-                    <div class="profile-actions">
-                        <button class="button button-accent" id="profile-save" type="button" disabled>Save profile</button>
-                        <p class="account-setting-status" id="profile-status" role="status" aria-live="polite"></p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="account-history" id="history">
+            <div class="account-settings">
                 <div class="home-section-heading">
                     <div>
-                        <p class="eyebrow">Transactions</p>
-                        <h2 class="section-title">History</h2>
+                        <p class="eyebrow">Account</p>
+                        <h2 class="section-title">Security, email, and your data</h2>
                     </div>
                 </div>
+                <div class="account-settings-grid">
+                    <h3 class="account-settings-heading" id="settings-security">Security</h3>
+                    <div class="account-setting-card">
+                        <h4 class="account-setting-title">Password</h4>
+                        <p class="body-text is-muted">We cannot show your password, so changing it means proving your address. We email a link that signs you out everywhere and lets you set a new one.</p>
+                        <button type="button" class="button button-ghost" id="account-password-btn">Change password</button>
+                    </div>
+                    <!--
+                        Passkeys. The private key is created by the device and never leaves it,
+                        so this is worth more than a saved password: there is nothing here to
+                        steal, and the sign-in cannot be phished because the credential is
+                        bound to this origin. It sits next to the password rather than under it
+                        because they are alternatives, not a sequence.
 
-                <p id="history-intro" class="body-text">
-                    Every deposit, withdrawal, and reward credited to your balance, in order.
-                </p>
+                        The whole card is hidden by `passkeys.js` on a browser with no WebAuthn
+                        support, rather than rendered with a disabled button -- a permanently
+                        greyed-out control is an invitation to click something that was never
+                        going to work.
+                    -->
+                    <div class="account-setting-card" id="passkey-card" hidden>
+                        <h4 class="account-setting-title">Passkeys</h4>
+                        <p class="body-text is-muted">Sign in with Face ID, Touch ID, or your device screen lock instead of a password. The key stays on the device, so there is nothing for anyone to steal or for a fake site to ask you for.</p>
 
-                <div class="history-filters" role="tablist" aria-label="Filter by type">
-                    <button type="button" class="history-filter-button is-active" data-filter="all" aria-selected="true">All</button>
-                    <button type="button" class="history-filter-button" data-filter="deposit" aria-selected="false">Deposits</button>
-                    <button type="button" class="history-filter-button" data-filter="withdrawal" aria-selected="false">Withdrawals</button>
-                    <button type="button" class="history-filter-button" data-filter="conversion" aria-selected="false">Rewards</button>
-                    <button type="button" class="history-filter-button" data-filter="refund" aria-selected="false">Refunds</button>
+                        <!-- Why this is here at all.
+                             The card used to be revealed only after a successful list request and
+                             a `PublicKeyCredential` check, so on an iPhone that could not use a
+                             passkey it simply never appeared. A control that vanishes is
+                             indistinguishable from a feature that does not exist, and on iOS
+                             that is the common case: Face ID has to be enrolled, and Safari has
+                             to be 16.4 or newer. This notice states the situation instead of
+                             hiding it, and `account-passkeys.js` fills in the specific reason
+                             and the fix. `hidden` because a device that genuinely has no
+                             WebAuthn should not see it at all. -->
+                        <div class="passkey-notice" id="passkey-notice" hidden>
+                            <p class="passkey-notice-title" id="passkey-notice-title"></p>
+                            <p class="passkey-notice-body" id="passkey-notice-body"></p>
+                        </div>
+
+                        <button type="button" class="button button-ghost" id="passkey-add">Add this device</button>
+                        <p class="account-setting-status" id="passkey-status" role="status" aria-live="polite"></p>
+                        <ul class="passkey-list" id="passkey-list"></ul>
+
+                        <!-- Setup instructions.
+                             These are static rather than generated because they are the same on
+                             every device, and because the moment someone needs them is the
+                             moment they are looking at a button that did nothing. -->
+                        <details class="passkey-help" id="passkey-help">
+                            <summary class="passkey-help-summary">How to set up Face ID or Touch ID</summary>
+                            <div class="passkey-help-body">
+                                <p class="passkey-help-intro">Passkeys need your device's biometric lock switched on first. If you have never set it up, here is what it takes.</p>
+                                <ol class="passkey-help-steps">
+                                    <li>On your iPhone, open <strong>Settings</strong> and choose <strong>Face ID &amp; Passcode</strong>.</li>
+                                    <li>Tap <strong>Set Up Face ID</strong> and follow the prompts. You will need the passcode you use to unlock the phone.</li>
+                                    <li>If Face ID is already on, skip this. You can check by unlocking the phone and looking for the Face ID symbol.</li>
+                                    <li>Open this site in <strong>Safari</strong> and go to your account settings.</li>
+                                    <li>Press <strong>Add this device</strong>. Your phone shows the Face ID sheet; look at the screen and it is done.</li>
+                                </ol>
+                                <p class="passkey-help-note">On an Android phone the same button uses your fingerprint or face unlock, and the wording says "screen lock" instead.</p>
+                                <p class="passkey-help-note">If the button does nothing at all, check that you are in Safari and not inside another app's browser. Instagram, Facebook and some email apps open pages in a stripped-down viewer where Face ID is not available, and passkeys cannot be created there.</p>
+                            </div>
+                        </details>
+                    </div>
+                    <!--
+                        Two-factor authentication, stated rather than offered.
+
+                        A reader who comes here looking for a second factor is asking a real
+                        question, and this site has no answer to give: there is no TOTP enrolment,
+                        no challenge on sign-in, and no recovery codes, so a switch here would be a
+                        control that turned on nothing.
+
+                        The card says so, and points at the thing that does the job instead. A
+                        passkey is not a worse version of two-factor -- for this site it is the
+                        stronger of the two, because the credential is bound to this origin and
+                        cannot be phished, which is the failure a code typed into a fake login page
+                        is entirely about. On a browser with no WebAuthn the passkey card above is
+                        hidden, and this copy is written so that it still makes sense on its own.
+                    -->
+                    <div class="account-setting-card" id="two-factor-card">
+                        <h4 class="account-setting-title">Two-factor authentication</h4>
+                        <p class="body-text is-muted">We do not offer a second factor, so there is nothing to switch on here. What stops a stolen password from being enough is a passkey: the key never leaves your device and is bound to this site, so a fake login page cannot ask for it.</p>
+                        <div class="profile-actions">
+                            <button type="button" class="button button-ghost" id="two-factor-goto-passkey">Add a passkey instead</button>
+                        </div>
+                        <p class="account-setting-status" id="two-factor-status" role="status" aria-live="polite"></p>
+                    </div>
+                    <!--
+                        The Email section is gone.
+
+                        It held one switch -- whether deposit and withdrawal emails reach you --
+                        and it was always on. The row it lived in could not be turned off: the
+                        panel underneath said so in words ("Always sent: email confirmation,
+                        password reset, and the six-digit code that authorises a withdrawal"),
+                        and the reason it could not is that those three are how you get into the
+                        account and how money leaves it. A switch wired to a constant is a control
+                        that cannot do anything, and a disabled control with a paragraph under it
+                        explaining why it is disabled is worse than no control: it invites the
+                        reader to go looking for the setting somewhere it might actually work.
+
+                        So there is no setting. Deposit and withdrawal email is what this site
+                        does, the receipts and the progress updates are on the account page and in
+                        the history either way, and the address they go to is the one they signed
+                        up with -- which is on the Security card above if it needs saying.
+
+                        What went with it: the whole of `src/services/emailPreferences.js`, the
+                        `GET`/`PATCH /api/user/email-preferences` endpoint, the `money_emails_enabled`
+                        reads in the deposit, payout and withdrawal services, and the client state
+                        that painted it. The column stays, because a migration that drops it is a
+                        second migration and nothing reads it now.
+                    -->
+
+                    <!--
+                        Where you're signed in, as two rows rather than one paragraph.
+
+                        "Sign out" in the account menu only closes this browser tab, because the
+                        token lives in sessionStorage. On a shared or borrowed device the previous
+                        user reopens the page and is still signed in, and that is the thing someone
+                        is actually asking about when they go looking for a sign-out button. The
+                        old card answered it with one sentence that had to explain the tab-scoped
+                        sign out, what the button did instead, and that you get signed out here
+                        too -- three consequences in one paragraph, none of which survives being
+                        read once.
+
+                        Two rows fix that. The first is about the device the reader is holding, and
+                        it is the one most people want. The second reaches beyond this browser, and
+                        it is the only control on this page that does, which is why it carries the
+                        warning tint: the Password card above is also consequential and is not
+                        tinted, because it asks for an emailed link first. This one fires the moment
+                        it is pressed, so it is the one worth looking twice at.
+
+                        Neither row lists devices, and that is a limitation rather than an omission.
+                        Sign-in is a stateless token with no server-side session record, so there is
+                        nothing to list -- showing a device inventory would mean inventing one. What
+                        the two controls can honestly promise is exactly what they do: this tab, or
+                        everything.
+                    -->
+                    <h3 class="account-settings-heading" id="settings-sessions">Where you're signed in</h3>
+                    <div class="account-setting-card">
+                        <h4 class="account-setting-title">This device</h4>
+                        <p class="body-text is-muted">The browser you are reading this in. Signing out here ends this tab only, and every other device stays signed in.</p>
+                        <div class="account-setting-actions">
+                            <button type="button" class="button button-ghost" id="account-signout-this-device-btn">Sign out of this browser</button>
+                            <p class="account-setting-status" id="account-signout-this-device-status" role="status" aria-live="polite"></p>
+                        </div>
+                    </div>
+                    <div class="account-setting-card is-warning-tinted">
+                        <h4 class="account-setting-title">All devices</h4>
+                        <p class="body-text is-muted">Everywhere you are signed in, including a phone or a shared computer you left open. You will be signed out here as well, and will need to sign in again.</p>
+                        <div class="account-setting-actions">
+                            <button type="button" class="button button-ghost" id="account-revoke-sessions-btn">Sign out everywhere</button>
+                            <p class="account-setting-status" id="account-revoke-sessions-status" role="status" aria-live="polite"></p>
+                        </div>
+                    </div>
+                    <h3 class="account-settings-heading" id="settings-data">Your data</h3>
+                    <!-- Your data. Both of these are real and work offline of support: the export
+                         is built in the browser from the same history the page is already
+                         showing, so it is the same numbers with no second source to disagree
+                         with them. The reference is what support asks for first when something
+                         looks wrong. -->
+                    <div class="account-setting-card">
+                        <h4 class="account-setting-title">Download and reference</h4>
+                        <p class="body-text is-muted">Download every transaction on this account as a spreadsheet, or copy the reference support will ask for.</p>
+                        <div class="profile-actions">
+                            <button type="button" class="button button-ghost" id="account-export-btn">Download CSV</button>
+                            <button type="button" class="button button-ghost" id="account-copy-ref-btn">Copy account reference</button>
+                        </div>
+                        <p class="account-setting-status" id="account-data-status" role="status" aria-live="polite"></p>
+                    </div>
+                    </div>
+            </div>
+            </div><!-- /account-panel-account -->
+
+            <div class="account-panel" id="account-panel-transactions" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-transactions" data-account-panel="transactions" hidden>
+            <div class="account-history" id="history">
+                <!--
+                    Centred, and this is the block the reader is usually looking at when they
+                    scroll to it, so the treatment is worth getting right.
+
+                    Left-aligned it read as the top of a form: an eyebrow, a title, a sentence and
+                    a row of controls stacked at the left edge of a wide column, with the list
+                    underneath. Centred as a flex column -- rather than with `text-align: center`
+                    on a wrapper, which centres each block's inline content while leaving the
+                    boxes themselves flush left, which is what made an earlier attempt at this
+                    look unchanged -- the four elements read as one heading and the list below it
+                    reads as the thing the heading is about.
+                -->
+                <div class="history-heading">
+                    <p class="eyebrow">Your account</p>
+                    <h2 class="section-title" id="account-history-title">History</h2>
+                    <p id="history-intro" class="history-intro">
+                        Every deposit, withdrawal, and reward credited to your balance, in order.
+                    </p>
+                </div>
+
+                <!--
+                    The same row as the history page, and deliberately the same markup rather than
+                    a simplified copy. It is the same list, driven by the same code in
+                    `history.js`, so the two were two places to update a filter -- and the last
+                    time a filter was added to one of them the other kept asking the server for a
+                    type the endpoint had stopped accepting, which is a 400 on a page nobody was
+                    looking at.
+                -->
+                <div class="history-filters" role="group" aria-label="Filter by type">
+                    <button type="button" class="history-filter-button is-active" data-filter="all" aria-pressed="true">All</button>
+                    <button type="button" class="history-filter-button" data-filter="credit_grants" aria-pressed="false">Credit Grants</button>
+
+                    <details class="history-menu" id="history-others-menu">
+                        <summary class="history-menu-trigger" id="history-others-trigger">
+                            <span id="history-others-label">Others</span>
+                            <span class="account-menu-caret" aria-hidden="true"></span>
+                        </summary>
+                        <div class="history-menu-panel" id="history-others-panel">
+                            <button type="button" class="history-menu-item" data-filter="deposits" aria-pressed="false">Deposits</button>
+                            <button type="button" class="history-menu-item" data-filter="withdrawals" aria-pressed="false">Withdrawals</button>
+                            <button type="button" class="history-menu-item" data-filter="rewards" aria-pressed="false">Rewards</button>
+                            <button type="button" class="history-menu-item" data-filter="offers" aria-pressed="false">Offers</button>
+                            <button type="button" class="history-menu-item" data-filter="refunds" aria-pressed="false">Refunds</button>
+                        </div>
+                    </details>
+                </div>
+
+                <div class="history-page-size">
+                    <label class="history-page-size-label" for="history-page-size">Rows per page</label>
+                    <select class="form-control history-page-size-select" id="history-page-size">
+                        <option value="15">15</option>
+                        <option value="30">30</option>
+                        <option value="45">45</option>
+                        <option value="60">60</option>
+                        <option value="75">75</option>
+                        <option value="90">90</option>
+                        <option value="100">100</option>
+                    </select>
                 </div>
 
                 <div id="history-container">
-                    <p id="history-loading" class="body-text">Loading your history&hellip;</p>
+                    <div id="history-loading" class="history-loading" role="status" aria-busy="true">
+                        <span class="visually-hidden">Loading your transactions</span>
+                        <!-- Shaped like the rows that are coming, so the list does not jump when
+                             they land. Four of them because that is roughly one screen of history
+                             on a phone, and a skeleton shorter than the viewport reads as "there is
+                             almost nothing here" rather than "this is still arriving".
+
+                             `aria-hidden` on the bars and one sentence for a screen reader: a
+                             shimmer is a visual affordance, and announcing eight grey rectangles
+                             would be noise. The count is not announced because it is not real --
+                             there is no known number of rows to wait for. -->
+                        <div class="history-skeleton" aria-hidden="true">
+                            <div class="history-skeleton-row"><div class="skeleton-line is-medium"></div><div class="skeleton-line is-short"></div></div>
+                            <div class="history-skeleton-row"><div class="skeleton-line is-tall"></div><div class="skeleton-line is-short"></div></div>
+                            <div class="history-skeleton-row"><div class="skeleton-line is-medium"></div><div class="skeleton-line is-short"></div></div>
+                            <div class="history-skeleton-row"><div class="skeleton-line is-tall"></div><div class="skeleton-line is-short"></div></div>
+                        </div>
+                    </div>
                     <p id="history-error" class="body-text is-error" hidden>Could not load your history.</p>
                     <!--
                         Shown when a notification link asked for a row and the walk through the
@@ -330,125 +641,207 @@
                     </div>
                 </div>
             </div>
+            </div><!-- /account-panel-transactions -->
 
-            <div class="account-settings">
+            <!--
+                The profile editor, as a dialog.
+
+                It was a tab, and then it was a card at the top of the page, and both were
+                arrangements of a page that has three sections rather than one form. As a tab it
+                cost a quarter of the strip for something you do once and never again; as a card it
+                cost 200px of the top of every visit to check a balance.
+
+                A compact row plus a dialog is what it is for: the row says who you are and what to
+                press, and the form appears when it is asked for. On a phone the dialog takes the
+                whole screen, because a form in a 460px box in the middle of a 320px-wide page has
+                28px of margin on each side and reads as a card floating over the page rather than
+                as the thing you are doing. On a desktop it is centred and 460px, because the
+                alternative -- a full-screen overlay on a 1440px display -- is a page takeover for
+                a name and a picture.
+
+                Every id in here is the one it had on the card, so the editor is the same editor:
+                the same `saveProfile`, the same dirty tracking, the same counter, the same tests.
+            -->
+            <dialog class="dialog dialog-profile" id="profile-dialog" aria-labelledby="profile-dialog-title">
+                <div class="dialog-panel">
+                    <div class="dialog-heading">
+                        <div>
+                            <p class="eyebrow">Profile</p>
+                            <h2 id="profile-dialog-title">Edit Profile</h2>
+                        </div>
+                        <button type="button" class="button button-ghost button-square" id="profile-dialog-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="account-profile" id="profile-settings">
+                        <div class="account-profile-identity">
+                            <img class="profile-avatar-preview account-profile-avatar" id="profile-avatar-preview-dialog" data-profile-avatar-preview src="/brand.gif" alt="" width="88" height="88">
+                            <div class="account-profile-text">
+                                <p class="eyebrow">Your picture</p>
+                                <h2 class="section-title" id="profile-heading">Your account</h2>
+                                <p class="body-text is-muted">Your name and picture appear in your account menu. Only you can see them, and neither affects your sign-in or your balance.</p>
+                            </div>
+                            <div class="profile-avatar-actions">
+                                <div class="profile-avatar-buttons">
+                                    <label class="button button-ghost" for="profile-avatar-input">Choose picture</label>
+                                    <input type="file" id="profile-avatar-input" accept="image/*" hidden>
+                                    <button type="button" class="link-button" id="profile-avatar-remove" hidden>Remove picture</button>
+                                </div>
+                                <!--
+                                    Shortened. It listed six formats and then three clauses of explanation,
+                                    which is a paragraph sitting under a button at the exact moment someone
+                                    has just clicked it and wants to know what happens next. The formats are
+                                    still all named; what went is the restatement of what the surrounding
+                                    copy already says.
+                                -->
+                                <p class="field-hint" id="profile-avatar-hint">PNG, JPEG, GIF, WebP, AVIF or BMP, up to 10&nbsp;MB. Cropped square before it is sent.</p>
+                            </div>
+                        </div>
+
+                        <div class="profile-editor">
+                            <div class="field-row">
+                                <label class="form-label" for="profile-display-name">Display name</label>
+                                <!--
+                                    The counter is `aria-hidden`. A live region that announced every
+                                    keystroke would talk over the person typing, and the number is the
+                                    same information the field's own limit already gives -- it is here to
+                                    answer "how much room is left" at a glance, not to narrate.
+                                -->
+                                <span class="field-count" id="profile-name-count" aria-hidden="true">0 / 60</span>
+                            </div>
+                            <input class="form-control" id="profile-display-name" type="text" maxlength="60" placeholder="Your name" autocomplete="nickname" aria-describedby="profile-display-name-hint">
+                            <p class="field-hint" id="profile-display-name-hint">Shown in your account menu and next to your balance. This is a display name only -- your permanent username is set when you create the account and cannot be changed.</p>
+                            <div class="profile-actions">
+                                <button class="button button-accent" id="profile-save" type="button" disabled>Save profile</button>
+                                <p class="account-setting-status" id="profile-status" role="status" aria-live="polite"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </dialog>
+
+            <!--
+                Affiliates.
+
+                The tab is here because the reference design this page was rebuilt against has one,
+                and an empty tab is worse than no tab -- so this says what is actually true rather
+                than showing a form that would do nothing.
+
+                Referral codes now exist and are recorded at registration: a code can be entered on
+                the sign-up form and `referred_by` is written once, at creation, and never revised.
+                That is all that is wired up.
+
+                What is deliberately *not* wired up is payment. Nothing reads `referred_by`, no
+                balance is credited for it, and `referral_earnings` is still an unused column from
+                the demo-data migration. So this page shows the code -- it is a real, shareable
+                identifier -- and says plainly that sharing it earns nothing today.
+
+                The distinction matters, because "here is your code" and "here is your code and you
+                will be paid for it" are different claims and only one of them is true. Shipping a
+                share card that silently pays nothing would be worse than shipping no card at all.
+                finishing the work.
+            -->
+            <div class="account-panel account-panel-narrow" id="account-panel-affiliates" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-affiliates" data-account-panel="affiliates" hidden>
                 <div class="home-section-heading">
                     <div>
-                        <p class="eyebrow">Account</p>
-                        <h2 class="section-title">Security, email, and your data</h2>
+                        <p class="eyebrow">Affiliates</p>
+                        <h2 class="section-title">Referring people</h2>
                     </div>
                 </div>
-                <div class="account-settings-grid">
-                    <div class="account-setting-card">
-                        <h3 class="account-setting-title">Password</h3>
-                        <p class="body-text is-muted">We cannot show your password, so changing it means proving your address. We email a link that signs you out everywhere and lets you set a new one.</p>
-                        <button type="button" class="button button-ghost" id="account-password-btn">Change password</button>
+
+<!--
+                    The share card: the link and code in one beautiful card.
+                    The link auto-fills on click, the code is for manual entry.
+                -->
+                <div class="affiliate-hero">
+                    <div class="affiliate-hero-text">
+                        <p class="affiliate-hero-eyebrow">Your affiliate link</p>
+                        <h3 class="affiliate-hero-title">Share this link — they get the code auto-filled</h3>
                     </div>
-                    <!--
-                        Passkeys. The private key is created by the device and never leaves it,
-                        so this is worth more than a saved password: there is nothing here to
-                        steal, and the sign-in cannot be phished because the credential is
-                        bound to this origin. It sits next to the password rather than under it
-                        because they are alternatives, not a sequence.
-
-                        The whole card is hidden by `passkeys.js` on a browser with no WebAuthn
-                        support, rather than rendered with a disabled button -- a permanently
-                        greyed-out control is an invitation to click something that was never
-                        going to work.
-                    -->
-                    <div class="account-setting-card" id="passkey-card" hidden>
-                        <h3 class="account-setting-title">Passkeys</h3>
-                        <p class="body-text is-muted">Sign in with Face ID, Touch ID, or your device screen lock instead of a password. The key stays on the device, so there is nothing for anyone to steal or for a fake site to ask you for.</p>
-
-                        <!-- Why this is here at all.
-                             The card used to be revealed only after a successful list request and
-                             a `PublicKeyCredential` check, so on an iPhone that could not use a
-                             passkey it simply never appeared. A control that vanishes is
-                             indistinguishable from a feature that does not exist, and on iOS
-                             that is the common case: Face ID has to be enrolled, and Safari has
-                             to be 16.4 or newer. This notice states the situation instead of
-                             hiding it, and `account-passkeys.js` fills in the specific reason
-                             and the fix. `hidden` because a device that genuinely has no
-                             WebAuthn should not see it at all. -->
-                        <div class="passkey-notice" id="passkey-notice" hidden>
-                            <p class="passkey-notice-title" id="passkey-notice-title"></p>
-                            <p class="passkey-notice-body" id="passkey-notice-body"></p>
+                    <div class="affiliate-hero-copy">
+                        <div class="affiliate-share">
+                            <a class="affiliate-share-link" id="affiliate-link" href="#" aria-label="Referral link" hidden></a>
+                            <button type="button" class="affiliate-copy-btn" id="affiliate-copy-link" aria-label="Copy your referral link" hidden>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                </svg>
+                            </button>
                         </div>
-
-                        <button type="button" class="button button-ghost" id="passkey-add">Add this device</button>
-                        <p class="account-setting-status" id="passkey-status" role="status" aria-live="polite"></p>
-                        <ul class="passkey-list" id="passkey-list"></ul>
-
-                        <!-- Setup instructions.
-                             These are static rather than generated because they are the same on
-                             every device, and because the moment someone needs them is the
-                             moment they are looking at a button that did nothing. -->
-                        <details class="passkey-help" id="passkey-help">
-                            <summary class="passkey-help-summary">How to set up Face ID or Touch ID</summary>
-                            <div class="passkey-help-body">
-                                <p class="passkey-help-intro">Passkeys need your device's biometric lock switched on first. If you have never set it up, here is what it takes.</p>
-                                <ol class="passkey-help-steps">
-                                    <li>On your iPhone, open <strong>Settings</strong> and choose <strong>Face ID &amp; Passcode</strong>.</li>
-                                    <li>Tap <strong>Set Up Face ID</strong> and follow the prompts. You will need the passcode you use to unlock the phone.</li>
-                                    <li>If Face ID is already on, skip this. You can check by unlocking the phone and looking for the Face ID symbol.</li>
-                                    <li>Open this site in <strong>Safari</strong> and go to your account settings.</li>
-                                    <li>Press <strong>Add this device</strong>. Your phone shows the Face ID sheet; look at the screen and it is done.</li>
-                                </ol>
-                                <p class="passkey-help-note">On an Android phone the same button uses your fingerprint or face unlock, and the wording says "screen lock" instead.</p>
-                                <p class="passkey-help-note">If the button does nothing at all, check that you are in Safari and not inside another app's browser. Instagram, Facebook and some email apps open pages in a stripped-down viewer where Face ID is not available, and passkeys cannot be created there.</p>
-                            </div>
-                        </details>
-                    </div>
-                    <!-- Sessions. "Sign out" in the account menu only closes this browser tab,
-                         because the token lives in sessionStorage. On a shared or borrowed
-                         device the previous user reopens the page and is still signed in. This
-                         ends every session on the account, which is the control that actually
-                         matches what someone worries about when they ask for it. -->
-                    <div class="account-setting-card">
-                        <h3 class="account-setting-title">Where you're signed in</h3>
-                        <p class="body-text is-muted">Signing out from the account menu closes this tab only. Ending every session signs you out on all devices, including this one, and you sign in again next time.</p>
-                        <button type="button" class="button button-ghost" id="account-revoke-sessions-btn">Sign out everywhere</button>
-                        <p class="account-setting-status" id="account-revoke-sessions-status" role="status" aria-live="polite"></p>
-                    </div>
-                    <div class="account-setting-card">
-                        <h3 class="account-setting-title">Email</h3>
-                        <p class="body-text is-muted">Money emails go to the address you signed up with. The security ones always will, whatever you set below.</p>
-                        <label class="switch-row" for="money-emails-toggle">
-                            <span class="switch-row-text">
-                                <span class="switch-row-label">Deposit and withdrawal emails</span>
-                                <span class="switch-row-hint" id="money-emails-hint">Receipts and progress updates. Switch off and everything still shows on this page and in your history — you just stop getting it in your inbox.</span>
-                            </span>
-                            <span class="switch">
-                                <input type="checkbox" id="money-emails-toggle" class="switch-input" role="switch" aria-describedby="money-emails-hint" disabled>
-                                <span class="switch-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <p class="account-setting-note" id="money-emails-always-on">
-                            <strong>Always sent:</strong> email confirmation, password reset, and the six-digit code that authorises a withdrawal. These are what let you into the account and move money in it, so there is no switch for them — turning one off locks you out rather than quieting anything.
-                        </p>
-                        <p class="account-setting-status" id="money-emails-status" role="status" aria-live="polite"></p>
-                    </div>
-                    <!-- Your data. Both of these are real and work offline of support: the export
-                         is built in the browser from the same history the page is already
-                         showing, so it is the same numbers with no second source to disagree
-                         with them. The reference is what support asks for first when something
-                         looks wrong. -->
-                    <div class="account-setting-card">
-                        <h3 class="account-setting-title">Your data</h3>
-                        <p class="body-text is-muted">Download every transaction on this account as a spreadsheet, or copy the reference support will ask for.</p>
-                        <div class="profile-actions">
-                            <button type="button" class="button button-ghost" id="account-export-btn">Download CSV</button>
-                            <button type="button" class="button button-ghost" id="account-copy-ref-btn">Copy account reference</button>
+                        <div class="affiliate-code-row">
+                            <span class="affiliate-code-label">Code</span>
+                            <code class="affiliate-code" id="account-referral-code-inline"></code>
+                            <button type="button" class="affiliate-copy-btn" id="account-referral-copy-code" aria-label="Copy your referral code" hidden>
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                </svg>
+                            </button>
                         </div>
-                        <p class="account-setting-status" id="account-data-status" role="status" aria-live="polite"></p>
                     </div>
-                    <div class="account-setting-card">
-                        <h3 class="account-setting-title">Need help?</h3>
-                        <p class="body-text is-muted">Have a question about an offer, a deposit, or a payment? Reach out to our support team.</p>
-                        <button type="button" class="button button-ghost" id="account-contact-btn" data-contact-trigger>Contact support</button>
+                    <p class="affiliate-hint" id="affiliate-hint">
+                        Send the link — their code fills in automatically. Or share the code directly.
+                    </p>
+                </div>
+
+                <!--
+                    Earnings, and when the next one lands.
+
+                    The payout schedule sits on the same card as the total rather than three
+                    squares across the top, because the reader's question is never "what have I
+                    earned" alone -- it is "what have I earned and when does the rest arrive", and
+                    answering them on separate rows makes the reader join them up themselves.
+                -->
+                <div class="affiliate-card">
+                    <h3 class="affiliate-card-title">Earnings</h3>
+                    <div class="affiliate-stat-line">
+                        <span class="affiliate-stat-label">Total earned</span>
+                        <span class="affiliate-stat-value" id="affiliate-earnings-value">$0.00</span>
                     </div>
+                    <div class="affiliate-stat-line">
+                        <span class="affiliate-stat-label">Next payout</span>
+                        <span class="affiliate-stat-value" id="affiliate-next-payout">None scheduled</span>
+                    </div>
+                    <div class="affiliate-stat-line">
+                        <span class="affiliate-stat-label">Referred users</span>
+                        <span class="affiliate-stat-value" id="affiliate-referred-count">0</span>
+                    </div>
+                    <p class="affiliate-hint" id="account-referral-earning-note">
+                        You earn $1.00 for every person who signs up with your link and confirms their
+                        email address. The credit is added when they confirm, not when they
+                        register -- a signup that never opens its email is not a referral.
+                    </p>
+                </div>
+
+                <!--
+                    Who the code has brought.
+
+                    A table, because the answer to this is three columns -- who, how much, and
+                    when -- and a list of terms and definitions makes a screen reader announce each
+                    cell without saying which column it belongs to.
+                -->
+                <div class="affiliate-card">
+                    <h3 class="affiliate-card-title">Referred users</h3>
+                    <p class="affiliate-hint" id="affiliate-referrals-empty" hidden>
+                        Nobody has signed up with your code yet. Share the link above and this
+                        table will fill in.
+                    </p>
+                    <p class="affiliate-hint is-error" id="affiliate-referrals-error" hidden>
+                        Could not load your referrals.
+                    </p>
+                    <table class="affiliate-table" id="affiliate-referrals-table" hidden>
+                        <thead>
+                            <tr>
+                                <th scope="col">Player</th>
+                                <th scope="col" class="affiliate-numeric">Total earned</th>
+                                <th scope="col">Joined</th>
+                            </tr>
+                        </thead>
+                        <tbody id="affiliate-referrals-list"></tbody>
+                    </table>
                 </div>
             </div>
+            <!-- /account-panel-affiliates -->
+
         </section>
     </main>
 
@@ -484,7 +877,7 @@
             <a href="/">Home</a>
             <a href="/offers">Offers</a>
             <a href="/account">Your account</a>
-            <a href="/login">Sign in</a>
+            <a href="/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
@@ -533,7 +926,9 @@
         </button>
     </nav>
 
-    <dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
+    
+>
+<dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
         <form class="dialog-panel" id="account-form">
             <div class="dialog-heading">
                 <div>
@@ -547,6 +942,68 @@
                 <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
                 <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
             </div>
+<!--
+    Registration-only fields.
+
+    All three live in the same form rather than in a second form. A second form means a second
+    submit handler, a second validation path, and a second place the email-verification step to
+    be launched from -- and this codebase already had a bug of exactly that shape, where the
+    confirmation screen was reachable from one path and not the other. One form, with the
+    register-only rows hidden and un-required in the other modes, keeps one path through the
+    code.
+
+    `hidden` on each row rather than on a wrapper, because `required` has to move with the row.
+    A field that is visually gone but still required blocks submission with a message about an
+    input the reader cannot see, which is the single most confusing thing a sign-in form can do.
+
+    The username is the account's permanent identifier and the database refuses to move it
+    (migration 035), so this is the one and only chance to set it.
+-->
+<div class="auth-row" id="account-username-row" hidden>
+    <label class="form-label" for="account-username">Username</label>
+    <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
+           autocomplete="username" spellcheck="false" autocapitalize="off"
+           pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint">
+    <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
+</div>
+
+<!--
+    Referral, hidden unless the box is ticked.
+
+    A checkbox rather than a field that is simply there. The overwhelming majority of people are
+    referred by nobody, and an empty box labelled "referral code" is a question every one of them
+    has to answer and most cannot. Ticking the box is the only way to see the field at all.
+
+    Nothing is credited for a referral. The Affiliates panel says so in words, and this hint does
+    not promise otherwise -- it says the code is attached, which is exactly what the code does.
+-->
+<div class="auth-row auth-referral" id="account-referral-row" hidden>
+    <label class="check-row" for="account-has-referral">
+        <input type="checkbox" id="account-has-referral">
+        <span>I have a referral code</span>
+    </label>
+    <div class="auth-referral-field" id="account-referral-field" hidden>
+        <label class="form-label" for="account-referral">Referral code</label>
+        <input class="form-control" id="account-referral" type="text" maxlength="17"
+               autocomplete="off" spellcheck="false" autocapitalize="off"
+               placeholder="Enter referral code" aria-describedby="account-referral-hint">
+        <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
+    </div>
+</div>
+
+<!--
+    Terms, register only.
+
+    Not `required` on the element, because a hidden `required` field blocks submission with a
+    message about a box the reader cannot see. Checked here instead, in `connectAccount`, where
+    the message can be about the box it belongs to.
+-->
+<div class="auth-row" id="account-terms-row" hidden>
+    <label class="check-row" for="account-terms">
+        <input type="checkbox" id="account-terms">
+        <span>I agree to the <a href="/terms">Terms &amp; Conditions</a> and the <a href="/privacy">Privacy Policy</a></span>
+    </label>
+</div>
 
             <label class="form-label" for="account-email">Email</label>
             <input class="form-control" id="account-email" type="email" maxlength="254" autocomplete="email" required>
@@ -600,194 +1057,266 @@
                 </div>
             </div>
         </div>
-    </dialog>
+</dialog>
 
-    <!-- Deposit -->
-    <dialog class="dialog dialog-deposit" id="deposit-dialog" aria-labelledby="deposit-title">
-        <div class="dialog-panel">
-            <div class="dialog-heading">
-                <div>
-                    <p class="eyebrow">Deposit</p>
-                    <h2 id="deposit-title">Add funds</h2>
+    <!-- Unified Cashier Dialog -->
+    <dialog class="dialog dialog-cashier" id="cashier-dialog" aria-labelledby="cashier-title">
+        <div class="dialog-panel cashier-panel">
+            <!-- Cashier Header -->
+            <div class="cashier-header">
+                <div class="cashier-title-block">
+                    <div class="cashier-icon-wrapper">
+                        <svg class="cashier-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
+                        </svg>
+                    </div>
+                    <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
+                    <div class="cashier-balance">
+                        <span class="cashier-balance-label">Balance:</span>
+                        <strong class="cashier-balance-amount" id="cashier-balance-amount">$0.00</strong>
+                    </div>
                 </div>
-                <button class="icon-button" type="button" data-close="deposit-dialog" aria-label="Close">&times;</button>
+                <button class="icon-button cashier-close" type="button" data-close="cashier-dialog" aria-label="Close">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
             </div>
 
-            <div class="provider-notice" id="provider-notice">
-                <span class="provider-indicator" aria-hidden="true"></span>
-                <div>
-                    <strong id="deposit-provider-title">Checking payment providers</strong>
-                    <p id="deposit-provider-copy">Contacting the configured payment services...</p>
+            <!-- Cashier Tab Bar -->
+            <div class="cashier-tabs" role="tablist" aria-label="Cashier sections">
+                <button type="button" class="cashier-tab is-active" role="tab" aria-selected="true" data-cashier-tab="deposit" aria-controls="cashier-panel-deposit">Deposit</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="withdraw" aria-controls="cashier-panel-withdraw">Withdraw</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="tip" aria-controls="cashier-panel-tip">Tip</button>
+                <button type="button" class="cashier-tab" role="tab" aria-selected="false" data-cashier-tab="redeem" aria-controls="cashier-panel-redeem">Redeem</button>
+            </div>
+
+            <!-- Deposit Panel -->
+            <div class="cashier-tabpanel is-active" id="cashier-panel-deposit" role="tabpanel" aria-labelledby="cashier-tab-deposit">
+                <form id="cashier-deposit-form" novalidate>
+                    <div class="cashier-section">
+                        <div class="cashier-field-row">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-currency">Coin / Payment Method</label>
+                                <dark-select id="cashier-deposit-currency" placeholder="Select coin" required></dark-select>
+                            </div>
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-network">Network / Chain</label>
+                                <dark-select id="cashier-deposit-network" placeholder="Select coin first" required disabled></dark-select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section cashier-address-section" id="cashier-deposit-address-section" hidden>
+                        <div class="cashier-address-block">
+                            <div class="cashier-address-header">
+                                <span class="cashier-address-label">Your personal deposit address</span>
+                                <button type="button" class="cashier-copy-btn" id="cashier-deposit-copy" aria-label="Copy deposit address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                    </svg>
+                                    <span class="cashier-copy-text">Copy</span>
+                                </button>
+                            </div>
+                            <div class="cashier-address-value" id="cashier-deposit-address"></div>
+                            <div class="cashier-address-notes" id="cashier-deposit-notes"></div>
+                        </div>
+                        <div class="cashier-qr-block" id="cashier-deposit-qr" hidden>
+                            <div class="cashier-qr-image" id="cashier-deposit-qr-image"></div>
+                            <p class="cashier-qr-caption">Scan to deposit</p>
+                        </div>
+                    </div>
+
+                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn" id="cashier-deposit-submit" disabled>Generate deposit address</button>
+                    <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
+                </form>
+            </div>
+
+            <!-- Withdraw Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
+                <form id="cashier-withdraw-form" novalidate>
+                    <div class="cashier-section">
+                        <div class="cashier-field-row">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-currency">Coin</label>
+                                <dark-select id="cashier-withdraw-currency" placeholder="Select coin" required></dark-select>
+                            </div>
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-network">Network</label>
+                                <dark-select id="cashier-withdraw-network" placeholder="Select coin first" required disabled></dark-select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-withdraw-address">Withdraw address</label>
+                        <input class="cashier-field-input" id="cashier-withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Your wallet address" required>
+                        <p class="cashier-field-hint" id="cashier-withdraw-address-hint"></p>
+                        <div class="cashier-tag-field" id="cashier-withdraw-tag-field" hidden>
+                            <label class="cashier-field-label" for="cashier-withdraw-tag">Destination tag / Memo</label>
+                            <input class="cashier-field-input" id="cashier-withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
+                            <p class="cashier-field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section cashier-amount-section">
+                        <div class="cashier-amount-header">
+                            <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
+                            <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                        </div>
+                        <div class="cashier-amount-input-wrapper">
+                            <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
+                            <input class="cashier-field-input cashier-amount-input" id="cashier-withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                            <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
+                        </div>
+                        <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
+                            <span class="cashier-conversion-label">≈</span>
+                            <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
+                        <p class="cashier-fee-hint" id="cashier-withdraw-fee-hint">Network fee: $0.01</p>
+                        <p class="cashier-callout is-warning is-compact" id="cashier-withdraw-minimum-unconfirmed" hidden></p>
+                    </div>
+
+                    <div class="cashier-confirm-section" id="cashier-withdraw-confirm" hidden>
+                        <h3 class="cashier-confirm-title">Confirm this withdrawal</h3>
+                        <p class="cashier-confirm-lead">We email a 6-digit code to confirm it is really you moving the money.</p>
+                        <dl class="cashier-confirm-facts" id="cashier-withdraw-confirm-facts"></dl>
+                        <div class="cashier-confirm-code">
+                            <label class="cashier-field-label" for="cashier-withdraw-code">6-digit code</label>
+                            <input class="cashier-field-input cashier-code-input" id="cashier-withdraw-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                        </div>
+                        <div class="cashier-confirm-actions">
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-send">Email me a code</button>
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-resend" hidden>Send another</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-withdraw-code-hint" hidden></p>
+                    </div>
+
+                    <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
+
+                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn cashier-submit-btn-coral" id="cashier-withdraw-submit">Withdraw</button>
+                </form>
+            </div>
+
+            <!-- Tip Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-tip" role="tabpanel" aria-labelledby="cashier-tab-tip" hidden>
+                <form id="cashier-tip-form" novalidate>
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-tip-username">To username</label>
+                        <input class="cashier-field-input" id="cashier-tip-username" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Their username" required>
+                        <p class="cashier-field-hint" id="cashier-tip-username-hint">The permanent username, not their email address.</p>
+                    </div>
+
+                    <div class="cashier-section cashier-amount-section">
+                        <div class="cashier-amount-header">
+                            <label class="cashier-field-label" for="cashier-tip-amount">Amount</label>
+                            <span class="cashier-amount-available" id="cashier-tip-available">Available: $0.00</span>
+                        </div>
+                        <div class="cashier-amount-input-wrapper">
+                            <span class="cashier-amount-symbol">$</span>
+                            <input class="cashier-field-input cashier-amount-input" id="cashier-tip-amount" type="number" min="1" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                            <button type="button" class="cashier-max-btn" id="cashier-tip-max">Max</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-tip-amount-hint">Minimum $1.00. No maximum.</p>
+                    </div>
+
+                    <div class="cashier-quick-amounts" id="cashier-tip-quick-amounts">
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="1">$1</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="5">$5</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="10">$10</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="25">$25</button>
+                    </div>
+
+                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
+                    <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">Send tip</button>
+                </form>
+
+                <div class="cashier-tip-history" id="cashier-tip-history" hidden>
+                    <h3 class="cashier-history-title">Your tips</h3>
+                    <div id="cashier-tip-history-list" class="cashier-history-list">Loading tips...</div>
                 </div>
             </div>
 
-            <p class="callout is-warning" id="callback-warning" hidden></p>
-
-            <form id="deposit-form" class="deposit-form" novalidate>
-                <div class="amount-block">
-                    <div class="amount-block-head">
-                        <label class="form-label" for="deposit-amount">Amount to add</label>
-                    </div>
-                    <!-- One group, one box: the currency symbol, the number, the currency, and
-                         the action that fills the box. Max used to be a 48px button in the row
-                         above, which read as a second control and left the number looking like
-                         it had a header of its own; and the label row it sat in was 48px tall for
-                         a single word. Inside the field it is where a "max" belongs -- the
-                         right-hand end of the thing it acts on -- and the row above collapses to
-                         the label it actually holds. -->
-                    <div class="amount-field deposit-amount-field">
-                        <span aria-hidden="true">$</span>
-                        <input class="form-control" id="deposit-amount" type="number" min="0.01" max="5000" step="0.01" value="10.00" inputmode="decimal" required>
-                        <span class="amount-suffix" aria-hidden="true">USD</span>
-                        <button class="max-button" id="deposit-max" type="button">Max</button>
-                    </div>
-                    <div class="amount-presets" role="group" aria-label="Quick amount choices">
-                        <button type="button" data-deposit-amount="5">$5</button>
-                        <button type="button" data-deposit-amount="10">$10</button>
-                        <button type="button" data-deposit-amount="25">$25</button>
-                        <button type="button" data-deposit-amount="50">$50</button>
-                    </div>
-                    <p class="field-hint" id="deposit-amount-hint">No minimum set by us. Maximum $5,000.00.</p>
-                    <p id="deposit-floor-warning" class="callout is-warning is-compact" hidden></p>
+            <!-- Redeem Panel (placeholder) -->
+            <div class="cashier-tabpanel" id="cashier-panel-redeem" role="tabpanel" aria-labelledby="cashier-tab-redeem" hidden>
+                <div class="cashier-placeholder">
+                    <div class="cashier-placeholder-icon">🎁</div>
+                    <h3 class="cashier-placeholder-title">Redeem</h3>
+                    <p class="cashier-placeholder-text">Redeem codes and gift cards coming soon.</p>
                 </div>
+            </div>
 
-                <!-- The method block was missing here, and only here. `depositState.method`
-                     defaults to `crypto` and nothing on this page could change it, so the
-                     account deposit silently offered one method while the provider notice
-                     above reported both as available. The coin list was populated into a
-                     `#deposit-currency` that did not exist, so `getElementById` returned null
-                     and the select stayed empty -- there was no way to choose a coin at all.
-                     Kept identical to the catalog page's block, because the script that drives
-                     it is shared and a divergence here is exactly what produced the bug. -->
-                <span class="form-label" id="deposit-method-label">Payment type</span>
-                <div class="deposit-method-options" role="group" aria-labelledby="deposit-method-label">
-                    <button class="deposit-method-option" type="button" data-deposit-method="stripe" aria-pressed="false">
-                        <strong>Card</strong><span data-method-detail>Visa, Mastercard, Apple Pay</span>
-                    </button>
-                    <button class="deposit-method-option is-active" type="button" data-deposit-method="crypto" aria-pressed="true">
-                        <strong>Crypto</strong><span data-method-detail>Wallet address</span>
-                    </button>
+            <!-- Coin Panel (placeholder) -->
+            <div class="cashier-tabpanel" id="cashier-panel-coin" role="tabpanel" aria-labelledby="cashier-tab-coin" hidden>
+                <div class="cashier-placeholder">
+                    <div class="cashier-placeholder-icon">🪙</div>
+                    <h3 class="cashier-placeholder-title">Coin Management</h3>
+                    <p class="cashier-placeholder-text">Manage your coin preferences and settings.</p>
                 </div>
-
-                <div id="crypto-deposit-fields" class="field-group" hidden>
-                    <label class="form-label" for="deposit-currency">Pay with</label>
-                    <select class="form-control" id="deposit-currency"></select>
-                    <!-- Resolved for the chosen coin. The option labels carry "from $X" so the
-                         choice is informed before it is made, but the number the user needs to
-                         work against is otherwise only visible inside the closed menu. -->
-                    <p class="coin-summary" id="deposit-coin-summary" hidden></p>
-                    <p class="form-note">You will be shown a deposit address and an exact amount. Send only that asset on that network.</p>
-                </div>
-
-                <p id="deposit-message" class="form-message" role="status"></p>
-                <button id="deposit-submit" class="button button-accent button-wide" type="submit">Continue to secure checkout</button>
-                <p class="fine-print" id="deposit-provider-fine-print" hidden></p>
-            </form>
-
-            <div id="deposit-instructions" class="deposit-receipt" hidden></div>
-
-            <h3 class="history-title">Recent deposits</h3>
-            <div id="deposit-history" class="receipt-list" aria-live="polite">Loading deposit history...</div>
+            </div>
         </div>
     </dialog>
 
-    <!-- Withdraw -->
-    <dialog class="dialog dialog-withdraw" id="withdraw-dialog" aria-labelledby="withdraw-title">
-        <div class="dialog-panel">
-        <form id="withdraw-form" novalidate>
+    <!-- Wallet Settings Dialog -->
+    <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
+        <form class="dialog-panel" id="wallet-settings">
             <div class="dialog-heading">
                 <div>
-                    <p class="eyebrow">Payout</p>
-                    <h2 id="withdraw-title">Request a withdrawal</h2>
+                    <p class="eyebrow">Wallet</p>
+                    <h2 id="wallet-settings-title">Wallet settings</h2>
                 </div>
-                <button class="icon-button" type="button" data-close="withdraw-dialog" aria-label="Close">&times;</button>
+                <button type="button" class="icon-button" id="wallet-settings-close" aria-label="Close wallet settings">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
             </div>
 
-            <div class="balance-card">
-                <div>
-                    <span class="balance-card-label">Available to withdraw</span>
-                    <strong id="withdraw-available">--</strong>
-                </div>
-                <button class="max-button" id="withdraw-max" type="button">Withdraw all</button>
+            <div class="wallet-setting-list">
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Hide empty balances</span>
+                        <span class="wallet-setting-note">Only show coins you hold something of.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-hide-zero">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Show USD value</span>
+                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Sounds</span>
+                        <span class="wallet-setting-note">Play a tone when money arrives or leaves.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-sounds">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Require withdrawal code</span>
+                        <span class="wallet-setting-note">Require a 6-digit email code for every withdrawal.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-require-withdrawal-code">
+                </label>
             </div>
 
-            <div class="callout is-warning" id="withdraw-process-notice">
-                <span>Your balance is held as soon as you submit. Crypto payouts are sent automatically when automatic payouts are on; PayPal and Venmo are always paid by an operator.</span>
+            <div class="dialog-actions">
+                <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>
             </div>
-
-            <div class="amount-block">
-                <label class="form-label" for="withdraw-amount">Amount</label>
-                <div class="amount-field">
-                    <span aria-hidden="true">$</span>
-                    <input class="form-control" id="withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
-                    <span class="amount-suffix" aria-hidden="true">USD</span>
-                </div>
-                <p class="field-hint" id="withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
-                <p class="callout is-warning is-compact" id="withdraw-minimum-unconfirmed" hidden></p>
-
-                <div class="withdraw-confirm" id="withdraw-confirm" hidden>
-                    <h3 class="withdraw-confirm-title">Confirm this withdrawal</h3>
-                    <p class="withdraw-confirm-lead" id="withdraw-confirm-lead">
-                        We email a 6-digit code to confirm it is really you moving the money.
-                    </p>
-                    <dl class="withdraw-confirm-facts" id="withdraw-confirm-facts"></dl>
-                    <div class="withdraw-confirm-code">
-                        <label class="form-label" for="withdraw-code">6-digit code</label>
-                        <input
-                            class="form-control code-input"
-                            id="withdraw-code"
-                            type="text"
-                            inputmode="numeric"
-                            autocomplete="one-time-code"
-                            pattern="[0-9]{6}"
-                            maxlength="6"
-                            placeholder="000000"
-                        />
-                    </div>
-                    <div class="withdraw-confirm-actions">
-                        <button class="button button-light" type="button" id="withdraw-code-send">Email me a code</button>
-                        <button class="button" type="button" id="withdraw-code-resend" hidden>Send another</button>
-                    </div>
-                    <p class="field-hint" id="withdraw-code-hint" hidden></p>
-                </div>
-            </div>
-
-            <fieldset class="fieldset-reset">
-                <legend class="form-label legend-label">Payment method</legend>
-                <div class="choice-grid" id="withdraw-method-options" role="group"></div>
-            </fieldset>
-
-            <div id="crypto-withdraw-fields" class="field-group" hidden>
-                <p class="form-label legend-label" id="withdraw-asset-label">Crypto asset</p>
-                <div class="choice-grid" id="withdraw-asset-options" role="group" aria-labelledby="withdraw-asset-label"></div>
-
-                <label class="form-label" for="withdraw-network">Network</label>
-                <select class="form-control" id="withdraw-network" required></select>
-                <p class="field-hint" id="withdraw-network-hint"></p>
-            </div>
-
-            <div class="field-group">
-                <label class="form-label" for="withdraw-address" id="withdraw-address-label">Payment destination</label>
-                <input class="form-control" id="withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Email or wallet address" required>
-                <p class="field-hint" id="withdraw-address-hint"></p>
-                <div id="withdraw-tag-field" hidden>
-                    <label class="form-label" for="withdraw-tag">Destination tag</label>
-                    <input class="form-control" id="withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
-                    <p class="field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
-                </div>
-            </div>
-
-            <dl class="withdraw-summary" id="withdraw-summary" hidden></dl>
-
-            <p id="withdraw-message" class="form-message" role="status"></p>
-            <button class="button button-coral button-wide button-lg" id="withdraw-submit" type="submit">Submit request</button>
-
-            <h3 class="history-title">Recent requests</h3>
-            <div id="withdrawal-history" class="receipt-list" aria-live="polite">Loading withdrawal history...</div>
+            <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>
         </form>
-
-        <div id="withdraw-confirmation" class="confirmation" hidden></div>
-        </div>
     </dialog>
 
     <!-- Contact support -->

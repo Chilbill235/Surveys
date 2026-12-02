@@ -44,11 +44,15 @@
     /**
      * Opening topics, as chips under the first message.
      *
-     * These are the four things that actually arrive, and a chip does two jobs: it saves
-     * someone typing "my deposit says complete but my balance has not changed", and it puts
-     * the wording support actually searches for into the subject line. A chip only fills the
-     * composer -- it never sends. A one-tap send would be the fastest possible way to file a
-     * ticket the person did not mean to file.
+     * A chip does three jobs: it saves someone typing "my deposit says complete but my balance
+     * has not changed", it puts the wording support actually searches for into the subject line,
+     * and it tells a visitor who has not written anything yet that these are the things that
+     * arrive here. That last one is why there are more than four of them -- a chip list is also
+     * the menu, and a menu with three items in it reads as a support desk that handles three
+     * things.
+     *
+     * A chip only fills the composer -- it never sends. A one-tap send would be the fastest
+     * possible way to file a ticket the person did not mean to file.
      */
     const TOPICS = [
         {
@@ -57,14 +61,49 @@
             prompt: 'My deposit shows as complete but my balance has not changed. '
         },
         {
+            label: 'My deposit was cancelled',
+            subject: 'Cancelled deposit',
+            prompt: 'I cancelled a deposit and I want to check it closed correctly. '
+        },
+        {
+            label: 'My deposit expired',
+            subject: 'Deposit expired',
+            prompt: 'I waited for my deposit to confirm and it did not arrive in time. '
+        },
+        {
             label: 'My withdrawal is pending',
             subject: 'Withdrawal status',
             prompt: 'I would like an update on my withdrawal request. '
         },
         {
+            label: 'Cancel a withdrawal',
+            subject: 'Cancel a withdrawal',
+            prompt: 'I would like to cancel a withdrawal I have not sent yet. '
+        },
+        {
+            label: 'Change my withdrawal method',
+            subject: 'Withdrawal method',
+            prompt: 'I need to change where a withdrawal is being sent. '
+        },
+        {
             label: 'A question about an offer',
             subject: 'Question about an offer',
             prompt: 'I have a question about one of the offers: '
+        },
+        {
+            label: 'An offer was not tracked',
+            subject: 'Offer not tracked',
+            prompt: 'I completed an offer and it has not appeared in my history yet. '
+        },
+        {
+            label: 'A balance looks wrong',
+            subject: 'Balance looks wrong',
+            prompt: 'The amount in my balance does not match what I expect. '
+        },
+        {
+            label: 'Sign in or account',
+            subject: 'Sign in or account',
+            prompt: 'I cannot sign in, or I need something changed on my account. '
         },
         {
             label: 'Something else',
@@ -73,6 +112,19 @@
         }
     ];
 
+    /**
+     * How long the opening "someone is typing" beat runs before the greeting appears.
+     *
+     * Long enough to read as a reply being composed rather than as a loading spinner, short enough
+     * that opening the desk does not feel like waiting. Deliberately not randomised: a variable
+     * delay reads as slowness when it lands long, and the point of this is to make the desk feel
+     * alive on open, not to simulate thinking.
+     */
+    const OPENING_TYPING_MS = 650;
+
+    const OPENING_GREETING = 'Hello. Tell us what happened and we will look into it. '
+        + 'Answers go to your email, usually within one business day.';
+
     let dialog = null;
     let thread = null;
     let composer = null;
@@ -80,6 +132,7 @@
     let statusLine = null;
     let submitting = false;
     let wired = false;
+    let openingTimer = null;
 
     /**
      * Builds the dialog once. Returns the existing element on later calls, so a page that
@@ -234,17 +287,58 @@
     }
 
     /** Rebuilds the opening transcript, so reopening the desk is a fresh conversation. */
-    function resetThread() {
+    /**
+     * The opening beat: a typing indicator, then the greeting and the chips.
+     *
+     * Added because the desk used to appear fully formed, which reads as a form that was already
+     * open before you got there rather than as somebody answering you. The delay is the whole
+     * effect and it is also the risk: an indicator that never resolves is worse than no indicator,
+     * so the timer is cleared and the reveal forced on close, and the greeting is guaranteed to
+     * arrive whether or not the timer fires.
+     */
+    function addTypingIndicator() {
+        if (!thread) return;
+        const row = document.createElement('div');
+        row.className = 'helpdesk-typing';
+        row.id = 'helpdesk-typing';
+        // `role="status"` so the wait is announced. The dots themselves are hidden from assistive
+        // technology because "dot dot dot" is not a useful rendering of what is happening.
+        row.setAttribute('role', 'status');
+        row.innerHTML = `
+            <span class="visually-hidden">${escapeHtml(AGENT_NAME)} is typing&hellip;</span>
+            <span class="helpdesk-typing-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+            </span>
+        `;
+        thread.appendChild(row);
+    }
+
+    /** Puts the greeting and the chips up, and takes the indicator down. */
+    function revealOpening() {
         if (!thread) return;
         thread.replaceChildren();
-        addMessage('agent', 'Hello. Tell us what happened and we will look into it. '
-            + 'Answers go to your email, usually within one business day.');
+        addMessage('agent', OPENING_GREETING);
         addTopicChips();
+        composer?.focus();
+    }
+
+    function resetThread() {
+        if (!thread) return;
+        clearTimeout(openingTimer);
+        openingTimer = null;
+
+        thread.replaceChildren();
+        addTypingIndicator();
+
+        openingTimer = setTimeout(() => {
+            openingTimer = null;
+            revealOpening();
+        }, OPENING_TYPING_MS);
         setStatus('', '');
 
-        // The first send removes the identity block, because there is nothing left to correct
-        // once a reply is on its way. Reopening the desk has to put it back, or the second
-        // message in a session has no address to go to.
+        // The identity block is built once and then left in place for the rest of the session --
+        // the reply-to address and the topic stay editable across every message in the thread.
+        // Rebuilding it on open is what used to throw those away.
         let identity = dialog?.querySelector('#helpdesk-identity');
         if (!identity) {
             identity = buildIdentityBlock();
@@ -255,10 +349,23 @@
         try { email = sessionStorage.getItem('rewardZoneEmail') || ''; } catch {
             // Storage unavailable; the visitor types it.
         }
-        if (emailInput) emailInput.value = email;
+        // Seeded only when the field is empty. Reopening the desk used to overwrite whatever was
+        // in it with the stored address, which silently undid a correction the reader had just
+        // made -- and did it in a way that looked like the field had refused to keep the edit.
+        if (emailInput && !emailInput.value.trim()) emailInput.value = email;
 
+        // The topic is prefilled rather than replaced, for the same reason. A chip sets this
+        // when one is picked, and that is more specific than a generic default, so a topic the
+        // reader chose is never overwritten by "Support request" on the way back in.
         const subject = dialog.querySelector('#helpdesk-subject');
-        if (subject) subject.value = 'Support request';
+        if (subject && !subject.value.trim()) subject.value = 'Support request';
+
+        // Open exactly when it has something to fill in. Empty means the address still has to be
+        // typed, and hiding a form field behind a disclosure that says so is a field nobody finds;
+        // filled means it can collapse and give its height back to the composer, which is what
+        // keeps Send on screen at a 640px-tall viewport.
+        identity.open = !(emailInput?.value || '').trim();
+        syncIdentitySummary();
 
         if (composer) {
             composer.value = '';
@@ -269,26 +376,75 @@
 
     /**
      * The identity block, kept as its own function because `resetThread` has to be able to
-     * rebuild the one `send` removed, and two copies of this markup is already one too many.
+     * rebuild the one `send` used to remove, and two copies of this markup is already one too many.
+     *
+     * A `<details>`, which is what makes this block affordable at all. Two visible fields rather
+     * than the one it had -- the subject used to be a `type="hidden"` input, so the topic the chips
+     * set was invisible and unchangeable, and someone whose problem did not match a chip could not
+     * correct it in words. That fix cost about 90px of height, and at a 640px-tall viewport that
+     * was the 90px that pushed the Send button off the bottom of the dialog. A composer you have to
+     * scroll for is the one thing this dialog is not allowed to have.
+     *
+     * So the block collapses. It is open when there is no address -- when it has to be filled in,
+     * nobody has to ask for it -- and closed once there is, leaving one line that says where the
+     * reply is going and a control to change it. `<details>` rather than a button and a class,
+     * because the open state is then real DOM state rather than a flag that can disagree with what
+     * is on screen, and because the keyboard and the screen-reader announcement come with it.
      */
     function buildIdentityBlock() {
-        const block = document.createElement('div');
+        const block = document.createElement('details');
         block.className = 'helpdesk-identity';
         block.id = 'helpdesk-identity';
         block.innerHTML = `
-            <label class="helpdesk-identity-label" for="helpdesk-email">Reply-to email</label>
-            <input class="form-input helpdesk-email" type="email" id="helpdesk-email"
-                   name="email" maxlength="254" autocomplete="email"
-                   placeholder="you@example.com" aria-describedby="helpdesk-email-hint">
-            <!-- Deliberately short. This block is a fixed-height flex row, so every word here
-                 is a word taken from the transcript on a phone -- the measurement that put the
-                 Send button off the bottom of a 360x640 dialog started with a hint three times
-                 this length. "Where our answer goes" is the part that matters; the rest is
-                 reassurance the reader does not need twice. -->
-            <p class="field-hint" id="helpdesk-email-hint">Where our answer goes.</p>
-            <input type="hidden" id="helpdesk-subject" name="subject" value="Support request">
+            <summary class="helpdesk-identity-summary">
+                <span class="helpdesk-identity-summary-text" id="helpdesk-identity-summary-text">Reply-to address</span>
+                <span class="helpdesk-identity-summary-action" aria-hidden="true">Change</span>
+            </summary>
+
+            <div class="helpdesk-identity-fields">
+                <label class="helpdesk-identity-label" for="helpdesk-email">Reply-to email</label>
+                <input class="form-input helpdesk-email" type="email" id="helpdesk-email"
+                       name="email" maxlength="254" autocomplete="email"
+                       placeholder="you@example.com" aria-describedby="helpdesk-email-hint">
+                <!-- Deliberately short. This block is what had to lose height to make room for the
+                     topic field, so every word here is a word taken from the transcript. "Where our
+                     answer goes" is the part that matters; the rest is reassurance the reader does
+                     not need twice. -->
+                <p class="field-hint" id="helpdesk-email-hint">Where our answer goes.</p>
+
+                <label class="helpdesk-identity-label is-second" for="helpdesk-subject">What is it about?</label>
+                <input class="form-input helpdesk-subject" type="text" id="helpdesk-subject"
+                       name="subject" maxlength="200" autocomplete="off"
+                       placeholder="A deposit, a withdrawal, an offer..."
+                       aria-describedby="helpdesk-subject-hint">
+                <p class="field-hint" id="helpdesk-subject-hint">One line is plenty. Pick a topic above to fill this in.</p>
+            </div>
         `;
         return block;
+    }
+
+    /**
+     * Keeps the summary line in step with what the fields actually hold.
+     *
+     * A collapsed block that still said "Reply-to address" would be worse than no summary at all:
+     * the whole reason to collapse it is that the reader can stop thinking about it, and that only
+     * works if the one line left on screen tells them the reply is going somewhere real.
+     */
+    function syncIdentitySummary() {
+        const block = dialog?.querySelector('#helpdesk-identity');
+        const text = block?.querySelector('#helpdesk-identity-summary-text');
+        if (!text) return;
+
+        const address = (block.querySelector('#helpdesk-email')?.value || '').trim();
+        const subject = (block.querySelector('#helpdesk-subject')?.value || '').trim();
+
+        if (!address) {
+            text.textContent = 'Add a reply-to email';
+            return;
+        }
+        text.textContent = subject
+            ? `Replying to ${address} — ${subject}`
+            : `Replying to ${address}`;
     }
 
     function open() {
@@ -308,33 +464,45 @@
                 autoResize();
                 updateCount();
             });
+            // Keeps the collapsed summary truthful while the fields are being edited. Delegated
+            // rather than bound per input because both fields live inside a block that is built
+            // once and kept, so they could be bound directly -- but the summary has to react to
+            // the topic input being filled by a chip as well as typed into, and one `input`
+            // listener on the container covers both without knowing which changed.
+            dialog.querySelector('#helpdesk-identity')?.addEventListener('input', syncIdentitySummary);
             dialog.addEventListener('click', (event) => {
                 if (event.target === dialog) close();
             });
         }
 
-        // Reuses a signed-in visitor's own address rather than a remembered one, for the same
-        // reason the email form does: a stale address in the box means support replies to
-        // somebody who is not sitting here.
-        let email = '';
-        try { email = sessionStorage.getItem('rewardZoneEmail') || ''; } catch {
-            // Storage unavailable; the field below falls back to asking for it.
-        }
-        if (email) {
-            const identity = dialog.querySelector('#helpdesk-identity');
-            if (identity) identity.textContent = `Replying to ${email}`;
-        }
+// The reply-to address used to be set here by writing
+// `identity.textContent = 'Replying to ...'`.
+//
+// That destroyed the identity block. `#helpdesk-identity` is the element that *contains* the
+// email and subject inputs, and assigning `textContent` to it replaces every child with one text
+// node -- so for a signed-in visitor, whose address is in `sessionStorage` and therefore took
+// this branch, opening the desk deleted both fields. That is the whole of "I cannot change the
+// email address": there was no address to change, and the next send failed on a missing input.
+//
+// `resetThread` seeds the address into the input instead, which is where it belongs, and it
+// seeds it only when the field is empty so a correction survives.
+if (!dialog.open) dialog.showModal();
+resetThread();
+// The composer, not the close button and not the first chip. Someone opening a help desk
+// has a problem in mind, and the fastest route to describing it is typing.
+composer?.focus();
+}
 
-        if (!dialog.open) dialog.showModal();
-        resetThread();
-        // The composer, not the close button and not the first chip. Someone opening a help desk
-        // has a problem in mind, and the fastest route to describing it is typing.
-        composer?.focus();
-    }
-
-    function close() {
-        if (dialog?.open) dialog.close();
-    }
+function close() {
+            if (!dialog?.open) return;
+            // Cleared here rather than only in `resetThread`, so a desk closed during the opening
+            // beat cannot leave a pending timer that fires against a closed dialog. The greeting is
+            // not lost either way -- reopening runs `resetThread` again -- but a timer firing into
+            // a dialog nobody is looking at is the kind of thing that turns into a bug report.
+            clearTimeout(openingTimer);
+            openingTimer = null;
+            dialog.close();
+        }
 
     async function send(event) {
         event.preventDefault();
@@ -394,14 +562,25 @@
                 return;
             }
 
-            addMessage('agent', `Sent. We will reply to ${address}, usually within one business day. `
+addMessage('agent', `Sent. We will reply to ${address}, usually within one business day. `
                 + 'You can close this and we will find you in your inbox.');
             setStatus('Sent. Check your inbox for the reply.', 'success');
-            // The identity line is no longer needed once there is a reply on its way, and
-            // leaving an editable address under a finished conversation invites a second,
-            // different conversation by accident.
-            const identity = dialog.querySelector('#helpdesk-identity');
-            if (identity) identity.remove();
+            // The identity block stays, and it stays editable. It used to be removed here, on the
+            // reasoning that there is nothing left to correct once a reply is on its way -- which
+            // is true of the *first* message and wrong for every one after it. A chat is a thread:
+            // the reply that goes to a second message is sent to whatever is in that field at that
+            // moment, so taking the field away makes the second message either unsendable or
+            // silently aimed at an address the reader has since changed in another tab and cannot
+            // see from here.
+            //
+            // Collapsed rather than expanded: it has done its job for this message, and the height
+            // is what the composer needs. The summary keeps saying where the reply is going, and
+            // one click opens it again.
+            const identityBlock = dialog.querySelector('#helpdesk-identity');
+            if (identityBlock) {
+                syncIdentitySummary();
+                identityBlock.open = false;
+            }
         } catch (error) {
             composer.value = message;
             autoResize();
@@ -419,15 +598,75 @@
         })[char]);
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-        if (!document.querySelector('[data-helpdesk-trigger]')) return;
+    /**
+     * The always-there launcher, bottom right, on every page.
+     *
+     * Built here for the same reason the dialog is: it is one piece of behaviour that has to be
+     * identical everywhere, and a copy pasted into each page is a copy that will be missing from
+     * the page someone adds next.
+     *
+     * Bottom right rather than in the header, and that is the point of it: a help control in a
+     * header competes with the balance, the bell and the account menu, and the one moment someone
+     * reaches for it is when they are already looking at the page -- mid-deposit,
+     * mid-withdrawal, reading a receipt. Fixed, so it is there at every scroll position.
+     *
+     * The launcher opens a card, not the conversation. The card is where the promise lives -- what
+     * support is for, and one button that starts it -- and the conversation is a modal, which is
+     * not something to throw up over a page because somebody hovered a corner. Two taps on a
+     * phone and two on a desktop is the price of not covering the page someone is asking about.
+     *
+     * Hover and focus open the card, because that is where a pointer and a keyboard both already
+     * expect it. Tap toggles it, because a touch device has no hover and a control that only
+     * reveals itself on hover does not exist on half the site.
+     */
+    /**
+     * The launcher: one button that opens the desk.
+     *
+     * It used to be a button that opened a *card*, and the card held the sentence "Have a question
+     * about an offer, a deposit, or a payment? Reach out to our support team" above a "Contact
+     * support" button that opened the desk. So getting to a conversation took two clicks and three
+     * pieces of text, and the text was pure restatement -- the card described the thing the second
+     * click already did, so every reader paid for a sentence to avoid a click.
+     *
+     * The card is gone and the button now opens the desk directly. Nothing was lost with it: the
+     * desk says the same thing in its first message, says how long a reply takes, and offers the
+     * topics. The launcher only has to say what it does.
+     *
+     * Which also removes the hover, pin and outside-click machinery that only existed to manage
+     * that card -- about forty lines of state for a panel nobody should have to dismiss.
+     */
+    function ensureLauncher() {
+        if (document.getElementById('helpdesk-launcher')) return;
 
-        for (const trigger of document.querySelectorAll('[data-helpdesk-trigger]')) {
-            trigger.addEventListener('click', (event) => {
-                event.preventDefault();
-                open();
-            });
-        }
+        const launcher = document.createElement('div');
+        launcher.className = 'helpdesk-launcher';
+        launcher.id = 'helpdesk-launcher';
+        // `aria-label` because the visible label is hidden at 560px and below, where the button
+        // becomes a round icon. Without it the control would be named by the words that are
+        // no longer rendered, and a screen reader on a phone -- the reader most likely to be
+        // using the small button -- would be reading a name that is not on the screen. The
+        // accessible name does not change across breakpoints, so neither does what it says.
+        launcher.innerHTML = '<button type="button" class="helpdesk-launcher-button"'
+            + ' aria-label="Need help? Open the support chat"'
+            + ' data-helpdesk-trigger>'
+            + '<span class="helpdesk-launcher-icon" aria-hidden="true"></span>'
+            + '<span class="helpdesk-launcher-label" aria-hidden="true">Need help?</span>'
+            + '</button>';
+        document.body.appendChild(launcher);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        ensureLauncher();
+
+        // Delegated rather than bound per trigger, because the launcher above is created here and
+        // a listener bound before it existed would be a listener attached to nothing. The dialog's
+        // own chips and close button are handled by the delegated listeners below.
+        document.addEventListener('click', (event) => {
+            const trigger = event.target.closest('[data-helpdesk-trigger]');
+            if (!trigger) return;
+            event.preventDefault();
+            open();
+        });
 
         // Delegated on the document because the dialog is built after this runs, and the chips
         // inside it are created fresh on every open. A listener bound once to a node that is
@@ -444,6 +683,10 @@
             // common problems become one undifferentiated queue.
             const subject = dialog.querySelector('#helpdesk-subject');
             if (subject) subject.value = topic.subject;
+            // A chip replaces the topic outright, so the summary -- which names the topic -- has to
+            // be told. The block is collapsed by now if it has an address, and a stale summary
+            // would say "Support request" while the message goes out as "Deposit not credited".
+            syncIdentitySummary();
             composer.focus();
             // Put the caret at the end of the prompt, so the next thing typed continues it
             // rather than landing in the middle of the sentence.

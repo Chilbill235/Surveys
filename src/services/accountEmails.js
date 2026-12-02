@@ -116,4 +116,99 @@ async function sendAccountVerifiedEmail({ to }) {
     });
 }
 
-module.exports = { sendWelcomeEmail, sendAccountVerifiedEmail };
+module.exports = {
+    sendWelcomeEmail,
+    sendAccountVerifiedEmail,
+    sendReferralEarnedEmail,
+    sendTipCodeEmail
+};
+
+/**
+ * The confirmation code for a tip.
+ *
+ * Its own message rather than the withdrawal one, which reads "confirm your withdrawal" and "move
+ * this money out of your account". Nothing leaves the account in a tip, and a reader who is told
+ * they are withdrawing $20 when they are tipping someone $20 reads everything after that with the
+ * wrong idea in their head -- including the line that tells them what this code authorises.
+ */
+async function sendTipCodeEmail({ to, code, amount, username }) {
+    if (!isEmailConfigured()) {
+        console.error('Tip confirmation email was not sent (email is not configured).');
+        return { sent: false, reason: 'email-not-configured' };
+    }
+    const total = Number(amount);
+    const shown = Number.isFinite(total) ? total.toFixed(2) : '0.00';
+    return sendEmail({
+        to,
+        subject: `Confirm your $${shown} tip to ${username}`,
+        text: renderEmailText({
+            intro: `You asked to tip $${shown} to ${username}. Enter this code to confirm it.`,
+            blocks: [
+                { type: 'code', value: code },
+                { type: 'callout', tone: 'neutral', text: `This code expires in ${require('./withdrawalCode').CODE_LIFETIME_MINUTES} minutes and can only be used for this tip.` }
+            ],
+            footnote: 'If you did not ask to tip anyone, ignore this message and change your account password.'
+        }),
+        html: renderEmail({
+            preheader: `Confirm your $${shown} tip to ${username}.`,
+            heading: 'Confirm your tip',
+            intro: `You asked to tip $${shown} to ${username}. Enter this code to confirm it.`,
+            blocks: [
+                { type: 'code', value: code },
+                { type: 'callout', tone: 'neutral', text: `This code expires in ${require('./withdrawalCode').CODE_LIFETIME_MINUTES} minutes and can only be used for this tip.` }
+            ],
+            footnote: 'If you did not ask to tip anyone, ignore this message and change your account password.'
+        })
+    });
+}
+
+/**
+ * Tells a referrer that someone they brought in has confirmed their email and earned them
+ * the referral credit.
+ *
+ * Sent from the same fire-and-forget path as the verification thank-you, and for the same
+ * reason: the credit is already committed by the time this runs. A failure here is a missing
+ * email, not a failed confirmation.
+ *
+ * The amount is quoted from the same constant the credit used, so the email and the panel
+ * cannot drift. The total is the referrer's new earnings figure, so a reader who forwards the
+ * message to support has the number they need without opening the site.
+ */
+async function sendReferralEarnedEmail({ to, amount, total }) {
+    if (!isEmailConfigured()) {
+        console.error('Referral-earned email was not sent (email is not configured).');
+        return { sent: false, reason: 'email-not-configured' };
+    }
+
+    const root = siteUrl();
+    const affiliates = root ? `${root}/account?tab=affiliates` : null;
+
+    return sendEmail({
+        to,
+        subject: `You earned $${format(amount)} from a referral`,
+        text: renderEmailText({
+            intro: `Someone signed up with your referral link and confirmed their email, so you've been credited $${format(amount)}. Your total referral earnings are now $${format(total)}.`,
+            blocks: [
+                { type: 'callout', tone: 'success', text: `+$${format(amount)} to your referral earnings.` }
+            ],
+            action: affiliates ? { label: 'See your referral link', url: affiliates } : null,
+            footnote: 'Nothing has been added to your balance. Referral earnings are tracked separately and are paid out on the payout schedule.'
+        }),
+        html: renderEmail({
+            preheader: `You earned $${format(amount)} from a referral.`,
+            heading: 'Referral earned',
+            intro: `Someone signed up using your referral link and confirmed their email. You've been credited $${format(amount)}, and your total referral earnings are now $${format(total)}.`,
+            blocks: [
+                { type: 'callout', tone: 'success', text: `+$${format(amount)} to your referral earnings.` }
+            ],
+            action: affiliates ? { label: 'See your referral link', url: affiliates, note: 'Track who you have referred and share the link again.' } : null,
+            footnote: 'Referral earnings are tracked separately from your balance and are paid out on the payout schedule.'
+        })
+    });
+}
+
+function format(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0.00';
+    return n.toFixed(2);
+}

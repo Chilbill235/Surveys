@@ -74,7 +74,6 @@ const API_ROUTES = [
     { path: '/api/user/balance', methods: ['GET'] },
     { path: '/api/user/deposits', methods: ['GET', 'POST'] },
     { path: '/api/user/deposits/42', methods: ['GET'] },
-    { path: '/api/user/email-preferences', methods: ['GET', 'PATCH'] },
     { path: '/api/user/history', methods: ['GET'] },
     { path: '/api/user/payment-options', methods: ['GET'] },
     { path: '/api/user/updates', methods: ['GET'] },

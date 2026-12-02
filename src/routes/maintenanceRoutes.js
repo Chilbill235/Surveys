@@ -6,6 +6,7 @@ const { register: registerMethod, methodsFor } = require('./methodRegistry');
 const { reconcilePendingDeposits } = require('../services/depositReconciliation');
 const { listUnresolvedWithdrawals, sendWithdrawal, reverseWithdrawal } = require('../services/withdrawalResolution');
 const ipnLog = require('../services/ipnLog');
+const { serviceConfigurationProblems } = require('../services/startupDiagnostics');
 const nowPayments = require('../services/nowPayments');
 const autoPayouts = require('../services/autoPayouts');
 const { resolvePublicBaseUrl, isPubliclyReachable } = require('../services/publicBaseUrl');
@@ -16,8 +17,18 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('../services/publi
 
 const RECONCILE_PATH = '/api/maintenance/reconcile-deposits';
 const RECONCILE_PAYOUTS_PATH = '/api/maintenance/reconcile-payouts';
+/**
+ * The single entry point an external scheduler is pointed at.
+ *
+ * cron-job.org and Vercel Cron both want one URL and one secret, so this runs deposits and payouts
+ * together rather than leaving an operator to configure two. Both halves are independently
+ * guarded: a payout pass that throws must not stop the deposit pass from crediting money, and vice
+ * versa, because each is a recovery path for a callback that was simply never delivered.
+ */
+const CRON_RECONCILE_PATH = '/api/cron/reconcile';
 const IPN_DIAGNOSTICS_PATH = '/api/maintenance/ipn-diagnostics';
 const WITHDRAWALS_PATH = '/api/maintenance/withdrawals';
+const CREDIT_GRANT_PATH = '/api/maintenance/credit-grants';
 const AUTO_PAYOUTS_PREFLIGHT_PATH = '/api/maintenance/payouts/preflight';
 const AUTO_PAYOUTS_RUN_PATH = '/api/maintenance/payouts/run';
 /**
@@ -40,13 +51,18 @@ const MAX_PROVIDER_REFERENCE_LENGTH = 200;
  */
 const MAINTENANCE_METHODS = {
     reconcile: /^\/api\/maintenance\/reconcile-deposits\/?$/,
+    cronReconcile: /^\/api\/cron\/reconcile\/?$/,
     reconcilePayouts: /^\/api\/maintenance\/reconcile-payouts\/?$/,
     ipnDiagnostics: /^\/api\/maintenance\/ipn-diagnostics\/?$/,
     listWithdrawals: /^\/api\/maintenance\/withdrawals\/?$/,
     markPaid: /^\/api\/maintenance\/withdrawals\/\d{1,19}\/paid\/?$/,
     refund: /^\/api\/maintenance\/withdrawals\/\d{1,19}\/refund\/?$/,
     payoutPreflight: /^\/api\/maintenance\/payouts\/preflight\/?$/,
-    payoutRun: /^\/api\/maintenance\/payouts\/run\/?$/
+    payoutRun: /^\/api\/maintenance\/payouts\/run\/?$/,
+    // POST only, for the same reason `payoutRun` is: this writes to somebody's balance, and a
+    // GET would let a link preview or a crawler move money. A grant is not a reversible GET
+    // away -- it is a ledger row the user will see forever under "Credit Grants".
+    creditGrant: /^\/api\/maintenance\/credit-grants\/?$/
 };
 
 /**
@@ -231,6 +247,55 @@ async function handleReconcile(req, res) {
 
 registerGetAndPost(RECONCILE_PATH, handleReconcile);
 
+/**
+ * The combined recovery pass, for a scheduler configured against a single URL.
+ *
+ * Each half is run independently and reported separately. They are not joined into one summary
+ * because they cannot fail together: the deposit half credits money and the payout half settles
+ * transfers, and a throw in one leaves the other worth running. Reporting one `ok: false` for the
+ * pair would tell an operator that both were skipped, which is the opposite of what happened.
+ */
+async function handleCronReconcile(req, res) {
+    if (!enforceAccess(req, res)) return;
+
+    const result = { deposits: null, payouts: null };
+
+    try {
+        result.deposits = { ok: true, summary: await reconcilePendingDeposits({ limit: 50 }) };
+    } catch (error) {
+        console.error('Scheduled deposit reconciliation failed:', error.message);
+        result.deposits = { ok: false, error: 'Deposit reconciliation failed.' };
+    }
+
+    try {
+        const autoPayouts = require('../services/autoPayouts');
+        const outcomes = await autoPayouts.reconcilePayouts({ limit: 50 });
+        const settled = outcomes.filter((o) => o.outcome === 'sent' || o.outcome === 'refunded');
+        result.payouts = {
+            ok: true,
+            summary: {
+                checked: outcomes.length,
+                settled: settled.length,
+                // The number that matters most: rows whose fate the provider has not confirmed.
+                // They stay claimed on purpose and are listed for the operator to reconcile.
+                uncertain: outcomes.filter((o) => o.outcome === 'uncertain').length,
+                skipped: outcomes.filter((o) => o.outcome === 'skipped').length
+            }
+        };
+    } catch (error) {
+        console.error('Scheduled payout reconciliation failed:', error.message);
+        result.payouts = { ok: false, error: 'Payout reconciliation failed.' };
+    }
+
+    // A 200 when either half worked: the scheduler's job is to keep coming back, and a 500 would
+    // mark the whole pass failed even though the deposit half may have credited every deposit it
+    // found. The body says which half failed, and both are already logged with their cause.
+    const anySucceeded = result.deposits?.ok || result.payouts?.ok;
+    return res.status(anySucceeded ? 200 : 500).json({ ok: Boolean(anySucceeded), ...result });
+}
+
+registerGetAndPost(CRON_RECONCILE_PATH, handleCronReconcile);
+
 // ---------------------------------------------------------------------------
 // Payout reconciliation
 // ---------------------------------------------------------------------------
@@ -311,6 +376,10 @@ function handleIpnDiagnostics(req, res) {
             ipnSecretConfigured: Boolean(nowPayments.getIpnSecret()),
             apiKeyConfigured: nowPayments.isConfigured(),
             apiBaseUrl: nowPayments.getBaseUrl(),
+            // The same list the cold-start warning reports, so an operator can ask "is this
+            // deployment's mail actually working" and get an answer without waiting for a restart
+            // and reading logs. Every entry is a sentence naming a variable and what it stops.
+            serviceConfigurationProblems: serviceConfigurationProblems(),
         },
     });
 }
@@ -463,13 +532,177 @@ async function handleRefund(req, res) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Credit grants
+// ---------------------------------------------------------------------------
+
+/** The largest grant, in dollars. A ceiling on the mistake, not a policy. */
+const MAX_CREDIT_GRANT = 100000;
+
+/** Long enough to say what the grant was for, short enough to read in a list. */
+const MAX_CREDIT_GRANT_REASON = 200;
+
+/**
+ * Credits an account by hand and records why.
+ *
+ * This is the one way money appears that did not come from a deposit or an offer. It exists
+ * because those two genuinely do not cover every case: a partner pays late, an offer is
+ * approved outside the postback, a support agent agrees to make someone whole. Without it the
+ * only options are editing `users.balance` directly -- which moves the number and leaves no
+ * row, so the account's own transaction history silently disagrees with its balance -- or
+ * inventing a fake deposit.
+ *
+ * So this writes the same ledger row every other money movement writes, and files it as
+ * `adjustment`. That type already exists and is reserved for exactly this: an operator changing a
+ * balance on purpose. The history page shows those rows to the user as "Credit Grants" rather
+ * than as the word `adjustment`, because "adjustment" is what the database calls it and "we
+ * credited your account" is what it means.
+ *
+ * The balance write and the ledger row are one transaction. A balance that moved with no
+ * matching row is the unrecoverable version of this bug: the number is right, the history is
+ * wrong, and nothing can tell you why. The unique key on `(transaction_type, source_id)` then
+ * makes a retry of the same grant a conflict rather than a second payment, so an operator who
+ * re-runs a curl after a timeout cannot pay twice from one command.
+ *
+ * `source_id` is the operator's own reference, required, for the same reason a provider
+ * reference is required on a paid withdrawal: it is what makes the row reconcilable against
+ * whatever ticket or email asked for it six months later.
+ *
+ * A negative amount is accepted and is how a grant is taken back, because the alternative -- an
+ * operator reaching for a SQL client to write a negative adjustment -- is worse. It is recorded
+ * with its sign and renders as a reduction, so the history shows what happened rather than
+ * showing nothing.
+ */
+async function handleCreditGrant(req, res) {
+    if (!enforceAccess(req, res)) return;
+
+    const userId = Number.parseInt(String(req.body?.user_id ?? '').trim(), 10);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(400).json({ ok: false, error: 'user_id must be a positive integer.' });
+    }
+
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount === 0) {
+        return res.status(400).json({ ok: false, error: 'amount must be a non-zero number.' });
+    }
+    if (Math.abs(amount) > MAX_CREDIT_GRANT) {
+        return res.status(400).json({ ok: false, error: `amount cannot exceed ${MAX_CREDIT_GRANT}.` });
+    }
+    // `users.balance` is NUMERIC(12,2) with a CHECK of `balance >= 0`, so a grant carrying more
+    // than two decimals would be rounded by the column -- and the response would then report a
+    // figure that is not the one in the database. Rounding here means the caller is told what
+    // was written rather than what they asked for.
+    // Rounded to the balance column's own resolution, and named for what it is rather than for a
+    // unit it is not: this is dollars at two decimals, not an integer count of cents.
+    const granted = Math.round(amount * 100) / 100;
+    if (granted === 0) {
+        return res.status(400).json({ ok: false, error: 'amount is too small to apply at this currency resolution.' });
+    }
+
+    const reference = String(req.body?.reference ?? '').trim();
+    if (!reference) {
+        return res.status(400).json({ ok: false, error: 'A reference is required so the grant can be reconciled.' });
+    }
+    if (reference.length > 100) {
+        return res.status(400).json({ ok: false, error: 'reference cannot exceed 100 characters.' });
+    }
+
+    // Required, for the same reason as the refund reason: the user sees this string on their own
+    // transaction list, and "Balance adjustment" on its own tells them nothing they can act on.
+    const reason = String(req.body?.reason ?? '').trim();
+    if (!reason) {
+        return res.status(400).json({ ok: false, error: 'A reason is required so the user can see why.' });
+    }
+    if (reason.length > MAX_CREDIT_GRANT_REASON) {
+        return res.status(400).json({ ok: false, error: `reason cannot exceed ${MAX_CREDIT_GRANT_REASON} characters.` });
+    }
+
+    try {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const user = await client.query(
+                'SELECT id, balance FROM users WHERE id = $1 FOR UPDATE',
+                [userId]
+            );
+            if (user.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ ok: false, error: 'No such user.' });
+            }
+
+            // Checked here rather than left to the column. `users.balance` carries a
+            // `CHECK (balance >= 0)`, so taking back more than the account holds would surface as
+            // a 500 naming a constraint, which tells an operator nothing about what to change --
+            // and it would do so after the statement failed, leaving them unsure whether the
+            // grant had landed.
+            if (granted < 0 && Number(user.rows[0].balance) + granted < 0) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({
+                    ok: false,
+                    error: `That would take the balance below zero. The account holds ${user.rows[0].balance}.`,
+                });
+            }
+
+            const updated = await client.query(
+                'UPDATE users SET balance = balance + $1 WHERE id = $2 RETURNING balance',
+                [granted, userId]
+            );
+
+            // `source_id` is what the unique key `(transaction_type, source_id)` is built on, so
+            // it has to be stable for a given reference -- that is what makes a retried command
+            // collide instead of paying twice. It is also a VARCHAR and not a number, so the
+            // operator's own reference is used rather than a hash of it; the user id is prefixed
+            // because two operators can legitimately pick the same ticket number, and without
+            // the prefix the second of them would be told the first one's grant already exists.
+            const sourceId = `${userId}:${reference}`;
+
+            const written = await client.query(
+                `INSERT INTO balance_transactions (user_id, amount, transaction_type, source_id, description)
+                 VALUES ($1, $2, 'adjustment', $3, $4)
+                 ON CONFLICT (transaction_type, source_id) DO NOTHING
+                 RETURNING id`,
+                [userId, granted, sourceId, reason]
+            );
+
+            if (written.rows.length === 0) {
+                // The balance was already moved by an earlier run of this exact reference. Rolling
+                // back is what keeps a retried command from paying twice; answering 409 says why.
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    ok: false,
+                    error: 'That reference has already been granted. Nothing was changed.',
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.json({
+                ok: true,
+                userId,
+                amount: granted,
+                balance: updated.rows[0].balance,
+                transactionId: written.rows[0].id,
+            });
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    } catch (error) {
+        console.error(`Could not grant credit to user ${userId}:`, error.message);
+        return res.status(500).json({ ok: false, error: 'Could not apply the credit grant.' });
+    }
+}
+
 router.get(WITHDRAWALS_PATH, handleListWithdrawals);
 router.post(`${WITHDRAWALS_PATH}/:id/paid`, handleMarkPaid);
 router.post(`${WITHDRAWALS_PATH}/:id/refund`, handleRefund);
+router.post(CREDIT_GRANT_PATH, handleCreditGrant);
 
 // Declared after the routes so the file reads top-to-bottom as description, then
 // registration. `register` only records what the routes above already accept.
 registerMethod(MAINTENANCE_METHODS.reconcile, ['GET', 'POST']);
+registerMethod(MAINTENANCE_METHODS.cronReconcile, ['GET', 'POST']);
 registerMethod(MAINTENANCE_METHODS.ipnDiagnostics, ['GET', 'POST']);
 registerMethod(MAINTENANCE_METHODS.listWithdrawals, ['GET']);
 registerMethod(MAINTENANCE_METHODS.markPaid, ['POST']);
@@ -479,6 +712,7 @@ registerMethod(MAINTENANCE_METHODS.payoutPreflight, ['GET', 'POST']);
 // on GET would mean a link preview, a crawler, or a browser prefetch could move money. The
 // dry run is on POST too, and is the default, so the safe operation is still one curl away.
 registerMethod(MAINTENANCE_METHODS.payoutRun, ['POST']);
+registerMethod(MAINTENANCE_METHODS.creditGrant, ['POST']);
 
 registerGetAndPost(AUTO_PAYOUTS_PREFLIGHT_PATH, handlePayoutPreflight);
 router.post(AUTO_PAYOUTS_RUN_PATH, handlePayoutRun);

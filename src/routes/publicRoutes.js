@@ -6,6 +6,7 @@ const postbackController = require('../controllers/postbackController');
 const fraudDetection = require('../middlewares/fraudDetection');
 const requireAuth = require('../middlewares/requireAuth');
 const pool = require('../config/db');
+const identity = require('../services/identity');
 const { isDemoModeEnabled, describeDemoMode } = require('../services/demoMode');
 const { register: registerMethod } = require('./methodRegistry');
 
@@ -123,6 +124,60 @@ async function handleListOffers(req, res) {
 }
 
 router.get('/api/offers', handleListOffers);
+
+// ---------------------------------------------------------------------------
+// Referral links
+// ---------------------------------------------------------------------------
+
+/**
+ * A shareable address for an account's referral code: `/r/CODE`.
+ *
+ * A code is only useful if it can be sent. Until this route existed the code lived on the
+ * account page and nowhere else, so sharing it meant typing six to twelve characters into a
+ * chat by hand -- and a code typed by hand is a code with a typo in it half the time. This
+ * route turns the code into a URL, which is what copy-and-paste is for.
+ *
+ * The destination is the sign-in page with the code pre-filled. Registration is where a code
+ * is spent, so the link does not need a landing page of its own: it takes the visitor to the
+ * form, with the referral field already carrying the code and the "I was referred" box
+ * ticked. A visitor who is already signed in is sent to their own account page, because the
+ * code has already done its work for them and there is nothing to register with.
+ *
+ * A code that resolves to nothing is not an error. A link shared to a friend and a typo in
+ * it should land the friend on a normal sign-in page, not on a page that says "this code is
+ * invalid" -- the friend was never promised a referral, and refusing to let them sign up
+ * because of a stranger's typo is the wrong trade. So an unknown code is ignored and the
+ * visitor is sent to sign in with an empty referral field.
+ *
+ * The code is normalised the same way `resolveReferral` normalises it -- leading `@` dropped,
+ * shape checked -- so a link written as `/r/@Funnymanmike` and one written as
+ * `/r/Funnymanmike` resolve to the same account. The normalisation lives in `identity` and is
+ * shared so the two cannot drift.
+ */
+router.get('/r/:code', async (req, res) => {
+    const referrerId = await identity.resolveReferral(pool, req.params.code);
+    // The destination is the *create account* form, not the sign-in one: a code is spent at
+    // registration, and landing a referred visitor on "Sign in" with the code sitting in a
+    // field that is not on screen makes the link look broken. `/identity/u/register` serves the same
+    // document and tells it to open on the register tab.
+    const location = referrerId
+        ? `/identity/u/register?ref=${encodeURIComponent(req.params.code)}`
+        : '/identity/u/register';
+    // A redirect must not be cached: a shared link is a public address, and a proxy that cached
+    // it would serve the same code to every visitor without re-resolving it. `no-store` is the
+    // same answer every redirect in this app gives.
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, location);
+});
+
+// A trailing slash on a referral link is the same link, and a reader typing one by hand
+// often ends it with one. `express.static` does not save it, so without this the canonical
+// form and the typed form would be two different URLs for one code.
+router.get('/r/:code/', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, `/r/${req.params.code}`);
+});
+registerMethod(/^\/r\/[^/]+\/?$/, ['GET']);
 
 // ---------------------------------------------------------------------------
 // Tracking

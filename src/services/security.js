@@ -28,6 +28,16 @@ async function consumeRateLimit({ bucket, maxAttempts, windowSeconds }) {
         [bucket, windowSeconds]
     );
 
+    // `INSERT ... ON CONFLICT ... RETURNING` always yields a row, so an empty result is not a
+    // state this statement can produce. Reading past it would throw a TypeError that surfaces as a
+    // 500 and reads like a server fault, when the only thing it could mean is that the table is
+    // not the shape this query assumes. Denied, to match how every other failure here is handled:
+    // a limiter that cannot count must not allow.
+    if (result.rows.length === 0) {
+        console.error('Rate limit query returned no rows for bucket:', bucket);
+        return { allowed: false, attemptCount: 0, retryAfterSeconds: windowSeconds };
+    }
+
     const attemptCount = Number(result.rows[0].attempt_count);
     const windowStartedAt = new Date(result.rows[0].window_started_at).getTime();
     const retryAfterSeconds = Math.max(

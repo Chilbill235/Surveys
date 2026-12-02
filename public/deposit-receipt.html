@@ -46,7 +46,11 @@
             <dl class="receipt-facts" id="receipt-facts" hidden></dl>
 
             <div class="receipt-actions" id="receipt-actions" hidden>
-                <a class="button button-accent button-wide" href="/offers">Back to offers</a>
+                <!-- Rewritten on load by `resolveReturnTarget`, href and label together, so the
+                     button always says where it goes. See the comment there: this page is reached
+                     from receipt emails, from the notification panel and from a copied link, and
+                     "Back to offers" was only ever the right answer for one of those. -->
+                <a class="button button-accent button-wide" id="receipt-back" href="/offers">Back to offers</a>
                 <a class="button button-light button-wide" id="receipt-copy-link" href="#">Copy this link</a>
             </div>
 

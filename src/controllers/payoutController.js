@@ -554,6 +554,12 @@ async function withdrawalOptions(req, res) {
 
     try {
         return res.json({
+            // Crypto only, so there is no method to pick. A picker with one option permanently
+            // selected is not a choice -- it is a dead control with a promise on it, and the
+            // reader is made to read a label that cannot change. `cryptoOnly` says so explicitly
+            // so the client can skip the group rather than render a single card that looks
+            // like it should be tappable.
+            cryptoOnly: fiatMethods.length === 0,
             methods: [
                 ...fiatMethods,
                 {
@@ -912,14 +918,19 @@ async function requestWithdrawal(req, res) {
             }
         }
 
+        // Calculate expiry for the withdrawal request (24 hours from now)
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
         return res.status(200).json({
             message: automaticPayout?.verified
                 ? 'Withdrawal sent. It will be confirmed on-chain shortly.'
                 : 'Withdrawal request queued for review. Funds have not been sent yet.',
             withdrawalId,
-            ...(automaticPayout
-                ? { payout: { batchId: automaticPayout.batchId, sent: automaticPayout.verified } }
-                : {}),
+            expiresAt,
+            payout: {
+                batchId: automaticPayout?.batchId || null,
+                sent: automaticPayout?.verified || false
+            },
         });
     } catch (error) {
         if (client) await client.query('ROLLBACK').catch(() => {});

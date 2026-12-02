@@ -65,7 +65,8 @@ tracking hop are served by the function, not by static files.
 | `/` | the function, which serves the marketing home page |
 | `/offers` | the function, which serves the offer catalog |
 | `/account` | the function, which serves the account page |
-| `/login` | the function, which serves `login.html` — the sign-in page in its own right, not the account page behind a dialog |
+| `/u/login` | the function, which serves `login.html` — the sign-in page in its own right, not the account page behind a dialog |
+| `/login`, `/login.html` | 301 to `/u/login` — the sign-in page moved, and every footer link, gate redirect and emailed return path already points at the old address |
 | `/reset-password`, `/receipt/deposit/:id`, `/demo`, `/terms`, `/privacy` | the function, which picks the right page |
 | `/index.html` | 301 to `/offers` — it is a real file in `public/`, so without this the catalog is served at two URLs |
 | `/history`, `/history.html` | 301 to `/account`, so an old bookmark or a static-file URL still lands somewhere real |
@@ -85,10 +86,10 @@ clean bill of health.
 ### The sign-in gate
 
 `/offers`, `/account` and `/receipt/deposit/:id` require a session. A visitor without one is
-sent to `/login?next=<where they were>` and returned there after signing in. Two decisions
+sent to `/u/login?next=<where they were>` and returned there after signing in. Two decisions
 behind that, both of which were the other way round at first:
 
-**`/login` is its own page, not the account page with a dialog on it.** It was, and the
+**`/u/login` is its own page, not the account page with a dialog on it.** It was, and the
 dashboard was visible around the edges of the dialog, legible in the gaps, and still there
 if the dialog was dismissed — Escape, the close button, a click on the backdrop. A visitor
 who must sign in could see the thing they were signing in to reach, and could stay on it
@@ -102,7 +103,7 @@ out, where the account page is legitimately on screen.
 is a token in `sessionStorage`, so the server has nothing to check until the first API call;
 a server-side redirect would be a redirect-to-login on every page load, for signed-in users
 too. The API is still the authority — a 401 anywhere calls `handleUnauthorized`, which
-signs the visitor out and sends them to `/login` with the same return path. The client-side
+signs the visitor out and sends them to `/u/login` with the same return path. The client-side
 gate exists so the decision happens before the page paints rather than after.
 
 Marking a page private is one attribute: `data-requires-session="true"` on its `<body>`.
@@ -631,33 +632,10 @@ Every money-moving event sends a message, and the six of them are:
 | Withdrawal sent | the payout confirms on-chain | `payoutEmails` |
 | Withdrawal returned | the provider refuses, and the money is refunded | `payoutEmails` |
 
-Plus the three that are **not** switchable: email confirmation, password reset, and the
-six-digit code that authorises a withdrawal. Each one is a step the user has to complete, so
-suppressing it does not quiet the app — it locks the account out of itself. Nothing in the
-code path that sends those three reads the preference.
-
-### The money-email switch
-
-`GET` and `PATCH /api/user/email-preferences` carry one boolean, `moneyEmailsEnabled`,
-stored in `users.money_emails_enabled` (migration `022`). The response also names which
-messages are gated and which are not, so the account page describes the real policy rather
-than a copy of it that can drift.
-
-Three things about the send path are deliberate:
-
-- **Reads fail open.** If the preference cannot be read, the message is sent. The send path
-  runs on webhooks and cron nobody is watching, so a suppressed message leaves no trace,
-  while an unwanted one is visible and fixable.
-- **A missing value means "on".** A column that was not selected, a row that predates the
-  migration, and `NULL` all read as enabled. "We do not know" must never mean "do not send".
-- **The body must state a boolean.** `PATCH` refuses `"false"`, `0`, `null`, and `{}` rather
-  than treating any of them as an opt-out. A preference the user did not clearly express is
-  not a preference, and the failure is invisible because the response would report the
-  stored value as though the request had been understood.
-
-`isMoneyEmailEnabled` is the only place that reads the column, and it normalises the shapes a
-different driver or a hand-edited column can produce (`'f'`, `'false'`, `'0'`) — a naive
-`if (value)` reads the string `"false"` as `true` and silently ignores the opt-out.
+Plus three more that are steps rather than news: email confirmation, password reset, and the
+six-digit code that authorises a withdrawal. Each one is something the user has to complete,
+so none of them is treated as optional — suppressing any of them does not quiet the app, it
+locks the account out of itself.
 
 ### Display name and profile picture
 
@@ -932,11 +910,11 @@ uncaught error and no broken script, that the console is clean for our own origi
 the two things only a browser can see:
 
 - **The sign-in gate.** That `/offers`, `/account` and `/receipt/deposit/1` each send a
-  signed-out visitor to `/login` carrying the page they came from; that the sign-in page is a
+  signed-out visitor to `/u/login` carrying the page they came from; that the sign-in page is a
   document rather than a dialog, with no close control, no header and no balance or catalog
   element behind it; that Escape and a click on the backdrop change nothing; that Back does
   not walk onto a private page; and that a visitor with a session is not sent to sign in.
-  These are the assertions that would have caught `/login` being the account page with a
+  These are the assertions that would have caught the sign-in page being the account page with a
   modal on top — a check that passed for the wrong reason until the page was made real.
 - **The signed-in dashboard.** That the Deposit and Withdraw controls exist and are enabled
   with a session, that the session button says what its next click will do, and that the

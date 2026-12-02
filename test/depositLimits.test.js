@@ -69,85 +69,65 @@ test('the provider minimum is not read anywhere in the deposit form', () => {
     );
 });
 
-test('the amount box is never rewritten to a figure the user did not type', () => {
-    // The one function that still moves the box is `clampDepositAmountToRange`, and it is
-    // bounded by this app's own floor and ceiling, not by the provider's quote. Asserted by
-    // name because the silent-rewrite helper is gone entirely -- if it returns, it will be
-    // under one of these names or a new one, and the guard below still catches the new one.
-    assert.doesNotMatch(
-        extractFunction('minimumForSelectedCurrency'),
-        /minimums/,
-        'the box floor reads the provider minimums again'
-    );
-    assert.doesNotMatch(
-        extractFunction('maximumForSelectedCurrency'),
-        /minimums/,
-        'the box ceiling reads the provider minimums again'
-    );
-});
-
-test('every preset a user can see is a button they can press', () => {
-    // Executed, not pattern-matched: the defect was a disabled control, which a text assertion
-    // about the same function would pass right through. `minimumForSelectedCurrency` is stubbed
-    // at the cent guard the form actually applies for crypto, so the presets must all survive.
-    const buttons = [5, 10, 25, 50].map((value) => ({
-        dataset: { depositAmount: String(value) },
-        disabled: false,
-        classList: { toggle() {} },
-        setAttribute() {},
-        title: ''
-    }));
-    const context = {
-        document: {
-            getElementById: (id) => (id === 'deposit-amount' ? { value: '10' } : null),
-            querySelectorAll: () => buttons
-        },
-        depositState: { method: 'crypto' },
-        minimumForSelectedCurrency: () => 0.01,
-        maximumForSelectedCurrency: () => 5000,
-        formatBalance: (value) => `$${Number(value).toFixed(2)}`
-    };
-    vm.runInContext(
-        `${extractFunction('syncDepositPresets')}\nsyncDepositPresets();`,
-        vm.createContext(context)
-    );
-
-    for (const button of buttons) {
-        assert.equal(
-            button.disabled,
-            false,
-            `the $${button.dataset.depositAmount} preset cannot be pressed`
-        );
+test('there is no amount box to rewrite, on any page', () => {
+    // The bug this file was written against could only happen to a control that holds a figure:
+    // a helper moved the box to the provider's quoted floor and the user typed something else. The
+    // amount field is gone, so the class of defect has nowhere to occur.
+    //
+    // Asserted on the markup and on the script together, because either alone is half the claim:
+    // an input left in the markup is dead weight, and a script still reading it would throw on a
+    // missing element. Both are things a later edit could reintroduce one at a time.
+    for (const file of ['index.html', 'history.html', 'account.html']) {
+        const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+        assert.doesNotMatch(html, /id="deposit-amount"/, `#deposit-amount is still in ${file}`);
+        assert.doesNotMatch(html, /id="deposit-max"/, `#deposit-max is still in ${file}`);
+        assert.doesNotMatch(html, /data-deposit-amount/, `presets are still in ${file}`);
+        assert.doesNotMatch(html, /amount-presets/, `the preset row is still in ${file}`);
     }
+
+    // Nothing left behind that reads the removed controls. A `getElementById` of a deleted id
+    // returns null and is harmless; a bare call to a deleted function is a ReferenceError, and it
+    // would fire on the first deposit rather than on load, where it is hardest to trace back.
+    assert.doesNotMatch(source, /minimumForSelectedCurrency/, 'the box floor helper is back');
+    assert.doesNotMatch(source, /maximumForSelectedCurrency/, 'the box ceiling helper is back');
+    assert.doesNotMatch(source, /syncDepositPresets/, 'the preset sync is back');
+    assert.doesNotMatch(source, /setMaximumDepositAmount/, 'the Max handler is back');
+    assert.doesNotMatch(source, /clampDepositAmountToRange/, 'the range clamp is back');
 });
 
-test('a preset outside this form\'s own bounds is still disabled', () => {
-    // The one gate that remains, so the test above is not passing because the check was
-    // deleted wholesale. A coin capped below $50 must grey out the $50 button.
-    const buttons = [5, 50].map((value) => ({
-        dataset: { depositAmount: String(value) },
-        disabled: false,
-        classList: { toggle() {} },
-        setAttribute() {},
-        title: ''
-    }));
-    const context = {
-        document: {
-            getElementById: (id) => (id === 'deposit-amount' ? { value: '5' } : null),
-            querySelectorAll: () => buttons
-        },
-        depositState: { method: 'crypto' },
-        minimumForSelectedCurrency: () => 0.01,
-        maximumForSelectedCurrency: () => 20,
-        formatBalance: (value) => `$${Number(value).toFixed(2)}`
-    };
-    vm.runInContext(
-        `${extractFunction('syncDepositPresets')}\nsyncDepositPresets();`,
-        vm.createContext(context)
+test('the deposit request sends no amount', () => {
+    // The load-bearing assertion in this file. A number typed into a form that no longer has one
+    // would be stored as the figure the deposit is credited for, and a user who sent a different
+    // amount would have their deposit refused by the webhook with no way to recover it. So what
+    // the form actually puts on the wire is checked, not just what the markup contains.
+    const create = extractFunction('createDeposit');
+    assert.match(
+        create,
+        /method:\s*'crypto'/,
+        'the deposit is no longer sent as a crypto deposit'
     );
+    assert.doesNotMatch(
+        create,
+        /\bamount\s*:/,
+        'the deposit request still sends an amount, which would bind the credit to it'
+    );
+    assert.doesNotMatch(
+        create,
+        /deposit-amount/,
+        'the deposit request still reads the removed amount input'
+    );
+});
 
-    assert.equal(buttons[0].disabled, false, '$5 is inside the ceiling and was disabled');
-    assert.equal(buttons[1].disabled, true, '$50 is above the $20 ceiling and was left enabled');
+test('the receipt never tells the user to send an exact amount', () => {
+    // The dangerous direction: a permanent address serves every figure sent to it, so printing
+    // any figure beside it tells the user to send something the deposit is not credited for.
+    const instructions = extractFunction('renderDepositInstructions');
+    assert.doesNotMatch(instructions, /Send exactly/, 'the receipt still instructs an exact amount');
+    assert.match(
+        instructions,
+        /Send any amount of/,
+        'the receipt does not say that any amount is accepted'
+    );
 });
 
 test('the "below the floor" banner is gone from the markup and the stylesheet', () => {
@@ -165,46 +145,55 @@ test('the "below the floor" banner is gone from the markup and the stylesheet', 
     assert.doesNotMatch(source, /updateDepositSwapOffer/, 'the no-op hiding function is still called');
 });
 
-test('the hint says this app sets no crypto minimum, rather than quoting one', () => {
-    // The number under the amount box is the one figure a user reads before deciding what to
-    // type. Quoting the provider's volatile floor there made a small deposit look acceptable
-    // and then fail -- the opposite of what the picker labels ("from $X") already imply.
-    const hint = { textContent: '', classList: { remove() {} } };
-    const context = {
-        document: { getElementById: (id) => (id === 'deposit-amount-hint' ? hint : null) },
-        depositState: { method: 'crypto', options: { maximumUsd: 5000 } },
-        minimumForSelectedCurrency: () => 0.01,
-        maximumForSelectedCurrency: () => 5000,
-        formatBalance: (value) => `$${Number(value).toFixed(2)}`,
-        validateDepositAmount: () => {}
-    };
-    vm.runInContext(
-        `${extractFunction('updateDepositAmountHint')}\nupdateDepositAmountHint();`,
-        vm.createContext(context)
-    );
+test('no minimum or maximum is displayed anywhere on the deposit form', () => {
+    // The form used to carry three separate statements about the provider's range: "No minimum
+    // set by us. Maximum $5,000.00." under the amount box, "(from $18.58, up to $5,000.00)"
+    // against every coin in the picker, and "Our minimum is any amount for BCH." below it.
+    //
+    // All three are gone, and this asserts their absence from the shipped script and markup
+    // rather than rewording them. The figure behind them is the provider's quoted floor, which
+    // moves between reads, is not the number that decides acceptance, and is not the number the
+    // amount box enforces -- so stating it was never true. The provider is asked at payment
+    // creation and its refusal comes back as a sentence with the figure in it.
+    for (const file of ['index.html', 'history.html', 'account.html']) {
+        const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+        assert.doesNotMatch(html, /deposit-amount-hint/, `#deposit-amount-hint is still in ${file}`);
+        assert.doesNotMatch(html, /deposit-coin-summary/, `#deposit-coin-summary is still in ${file}`);
+        assert.doesNotMatch(html, /callback-warning/, `#callback-warning is still in ${file}`);
+        assert.doesNotMatch(html, /data-deposit-method/, `a card/method picker is still in ${file}`);
+    }
 
-    assert.match(hint.textContent, /no minimum set by us/i);
-    assert.match(hint.textContent, /maximum \$5000\.00/i, `the maximum is missing from: ${hint.textContent}`);
+    assert.doesNotMatch(source, /No minimum set by us/, 'the amount hint copy is still in app.js');
+    assert.doesNotMatch(source, /Our minimum is/, 'the coin summary copy is still in app.js');
+    assert.doesNotMatch(source, /updateDepositAmountHint/, 'the amount hint is still populated');
+    assert.doesNotMatch(source, /updateCoinSummary/, 'the coin summary is still populated');
+    assert.doesNotMatch(source, /callback-warning/, 'the unreachable-callback warning is still shown');
+    assert.doesNotMatch(source, /stripeAvailable/, 'the form still reads card availability');
 });
 
-test('a card deposit still states its real $1.00 floor', () => {
-    // The removal was scoped to crypto. $1 is a genuine card processing floor rather than a
-    // quoted guess, so dropping it would have been scope creep in the other direction.
-    const hint = { textContent: '', classList: { remove() {} } };
-    const context = {
-        document: { getElementById: (id) => (id === 'deposit-amount-hint' ? hint : null) },
-        depositState: { method: 'stripe', options: { maximumUsd: 5000, appMinimumUsd: 1 } },
-        minimumForSelectedCurrency: () => 1,
-        maximumForSelectedCurrency: () => 5000,
-        formatBalance: (value) => `$${Number(value).toFixed(2)}`,
-        validateDepositAmount: () => {}
-    };
-    vm.runInContext(
-        `${extractFunction('updateDepositAmountHint')}\nupdateDepositAmountHint();`,
-        vm.createContext(context)
+test('the coin picker lists the coin and nothing else', () => {
+    // "Bitcoin Cash (BCH) (from $18.58, up to $5,000.00)" put a figure in front of the customer
+    // that read as a hard limit, was not the one the amount box enforced, and -- at ~$18.58 for
+    // every coin on this account -- sat above the $5/$10/$25/$50 presets. Asserted as the absence
+    // of the range builder so it cannot come back as a differently-worded one.
+    const loadOptions = extractFunction('loadDepositOptions');
+    assert.doesNotMatch(loadOptions, /`from /, 'the picker prefixes a "from $X" minimum again');
+    assert.doesNotMatch(loadOptions, /up to /, 'the picker suffixes a "up to $X" maximum again');
+    assert.match(
+        loadOptions,
+        /option\.textContent = cryptoCurrencyNames\[currency\]/,
+        'the picker no longer shows the coin name'
     );
+});
 
-    assert.match(hint.textContent, /Minimum \$1\.00/);
+test('the submit button asks for an address, not a checkout', () => {
+    // The label is the only statement of what pressing it does, and the card path it used to
+    // branch to sent the customer to a hosted checkout page that no longer exists in this app.
+    for (const file of ['index.html', 'history.html', 'account.html']) {
+        const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+        assert.doesNotMatch(html, /Continue to secure checkout/, `${file} still offers a card checkout`);
+        assert.match(html, /Generate crypto payment address/, `${file} is missing the address button label`);
+    }
 });
 
 test('the default coin selection opens on the cheapest one', () => {

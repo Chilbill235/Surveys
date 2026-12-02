@@ -128,7 +128,7 @@ test('a stage that is not the first of its kind does not reuse the bare kind cat
     );
     assert.deepEqual(
         [...withdrawalStages].sort(),
-        ['withdrawal_confirming', 'withdrawal_failed', 'withdrawal_paid', 'withdrawal_processing', 'withdrawal_requested', 'withdrawal_sending'],
+        ['withdrawal_cancelled', 'withdrawal_confirming', 'withdrawal_failed', 'withdrawal_paid', 'withdrawal_processing', 'withdrawal_requested', 'withdrawal_sending'],
         `the withdrawal stages collapsed to ${[...withdrawalStages].join(', ')} -- the index will drop the second`
     );
 });
@@ -187,11 +187,55 @@ test('the bell rehydrates from the server on load', () => {
         'the bell is never hydrated'
     );
     const hydrate = bodyOf(appJs, 'hydrateNotifications');
-    // Replaced, not merged. A merge would keep every sessionStorage entry alongside the server's
-    // forever, so the bell would grow on every visit and show each event twice once both had it.
-    assert.match(hydrate, /notificationStore = list;/, 'the server list is merged rather than replacing the local one');
+    // The assignment lives in `replaceNotifications` because the live poll brings the same list
+    // by a different route, and both end at one function so the two cannot disagree.
+    assert.ok(
+        hydrate.includes('replaceNotifications(list);'),
+        'the load path does not go through the shared replace'
+    );
+    assert.match(
+        bodyOf(appJs, 'replaceNotifications'),
+        /notificationStore = list\.map\(/,
+        'the server list is merged rather than replacing the local one'
+    );
+    // Stamped on the way in, or the stored copy is filtered out by shape on the next load and the
+    // bell empties itself every time the API was what filled it.
+    assert.match(
+        bodyOf(appJs, 'replaceNotifications'),
+        /v: NOTIFICATION_SHAPE_VERSION/,
+        "a server row is stored without this client's shape version, so the next load discards it"
+    );
     // And a failure leaves the local store alone: a cleared bell is worse than a stale one.
     assert.ok(hydrate.includes('if (!response.ok) return;'), 'a failed hydration clears the bell');
+});
+
+test('the live poll brings the server notifications, not only the load', () => {
+    // A notification raised by a path this tab cannot see -- the reconciliation cron settling a
+    // payout, a stage recorded on another device -- moves nothing else the poll watches, so
+    // without it on the payload the bell stays empty until a reload. Which is the whole reason
+    // the notifications table exists.
+    const apply = bodyOf(appJs, 'applyLiveUpdate');
+    assert.match(
+        apply,
+        /Array\.isArray\(payload\.notifications\)/,
+        'the live poll ignores the notifications the server sends it'
+    );
+    assert.ok(
+        /replaceNotifications\(incoming\);/.test(apply),
+        'the live poll does not put the server list into the bell'
+    );
+    // And the server has to actually send it, and has to notice when it changes: a payload that
+    // never carries a list, behind a version that never moves, is a 304 forever.
+    assert.match(
+        userRoutes,
+        /notifications: notifications\.notifications,/,
+        'the live payload carries no notifications'
+    );
+    assert.match(
+        userRoutes,
+        /MAX\(id\)::TEXT, '0'\) FROM notifications WHERE user_id = u\.id/,
+        "the poll's version does not move when a notification is written"
+    );
 });
 
 test('read and dismissed state is sent to the server, not kept in the tab', () => {
@@ -246,9 +290,24 @@ test('every function the notification code calls is actually defined', () => {
     // Only the notification code is checked rather than the whole 6,600-line file: the file calls
     // a great deal of DOM and platform API that is not defined in it, and a full analysis is
     // mostly a list of false positives.
+    // Everything `app.js` declares, plus everything `sounds.js` declares.
+    //
+    // The sound call is a real cross-file call -- `pushNotification` reaches into `sounds.js` --
+    // and the point of this set is that no call is unaccounted for. Adding the second file's
+    // declarations is therefore what keeps the check honest rather than weakening it: the
+    // alternative, listing `playNotificationSound` as a global, would let any function with that
+    // name exist anywhere and satisfy the check, and would keep doing so after the sound code
+    // was deleted.
+    //
+    // `sounds.js` is read with the same patterns rather than a hand-written list, so a rename on
+    // either side is caught here instead of becoming a runtime `typeof` guard that quietly stops
+    // playing.
+    const soundsJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'sounds.js'), 'utf8');
     const defined = new Set([
         ...[...appJs.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]),
-        ...[...appJs.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].map((m) => m[1])
+        ...[...appJs.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].map((m) => m[1]),
+        ...[...soundsJs.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]),
+        ...[...soundsJs.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].map((m) => m[1])
     ]);
 
     // The functions the new code is responsible for, and everything they call at their own level.
@@ -280,6 +339,7 @@ const GLOBALS = new Set([
     // Keywords, which the call-shaped regex cannot tell from a function.
     'if', 'for', 'while', 'switch', 'catch', 'return', 'typeof', 'await', 'function',
     'async', 'is', 'in', 'of', 'new', 'do', 'else', 'void', 'delete', 'instanceof',
+    'it',
     'fetch', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
     'encodeURIComponent', 'decodeURIComponent', 'Number', 'parseInt', 'parseFloat',
     'isFinite', 'isNaN', 'String', 'Boolean', 'Object', 'Array', 'Promise', 'Error',

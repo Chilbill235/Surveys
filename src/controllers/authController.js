@@ -1,10 +1,10 @@
 const { promisify } = require('node:util');
-const { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, scrypt, timingSafeEqual } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { consumeRateLimit } = require('../services/security');
 const { sendPasswordResetEmail } = require('../services/resetEmail');
-const { sendWelcomeEmail, sendAccountVerifiedEmail } = require('../services/accountEmails');
+const { sendWelcomeEmail, sendAccountVerifiedEmail, sendReferralEarnedEmail } = require('../services/accountEmails');
 const mailer = require('../services/mailer');
 const {
     generateCode,
@@ -18,6 +18,17 @@ const {
 const { resolvePublicBaseUrl } = require('../services/publicBaseUrl');
 const { sendMagicLinkEmail } = require('../services/magicLinkEmail');
 const passkeys = require('../services/passkeys');
+const eventNotifications = require('../services/eventNotifications');
+const {
+    USERNAME_ADVICE,
+    normaliseUsername,
+    isValidUsername,
+    usernameIsTaken,
+    REFERRAL_CREDIT_USD,
+    resolveReferral,
+    referralCodeFor,
+    creditReferrer
+} = require('../services/identity');
 
 const scryptAsync = promisify(scrypt);
 
@@ -33,8 +44,8 @@ const MAGIC_LINK_WINDOW_MINUTES = 15;
  * address is looked up, so crossing it tells an attacker nothing about whether the account
  * exists.
  */
-const MAGIC_LINK_LIMIT_PER_ADDRESS = 3;
-const MAGIC_LINK_LIMIT_PER_IP = 10;
+const MAGIC_LINK_LIMIT_PER_ADDRESS = 5;
+const MAGIC_LINK_LIMIT_PER_IP = 20;
 const MAGIC_LINK_LIMIT_WINDOW_SECONDS = 15 * 60;
 
 /**
@@ -197,6 +208,14 @@ function isValidLoginPassword(password) {
 function publicUser(user) {
     return {
         id: user.id,
+        // `username` is the account's permanent identifier and is set once at registration
+        // (migration 035). It is the account's own name, returned only in the authenticated
+        // responses here -- never on a public profile -- and the client renders it read-only,
+        // because the database will refuse an update even if something tried.
+        username: user.username,
+        // Same reasoning: this is the signed-in account's own share code. There is no endpoint
+        // that returns another user's.
+        referralCode: user.referral_code ?? null,
         email: user.email,
         balance: user.balance,
         demoBalance: user.demo_balance,
@@ -365,7 +384,7 @@ async function consumeResetToken({ token, passwordHash }) {
             `UPDATE users
              SET password_hash = $1, token_version = token_version + 1
              WHERE id = $2
-             RETURNING id, email, balance, demo_balance, token_version`,
+             RETURNING id, username, referral_code, email, balance, demo_balance, token_version`,
             [passwordHash, userId]
         );
         await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [userId]);
@@ -400,11 +419,24 @@ const authController = {
     register: async (req, res) => {
         const email = normaliseEmail(req.body.email);
         const password = req.body.password;
+        const username = normaliseUsername(req.body.username);
+        const referralCode = req.body.referralCode ?? req.body.referral_code ?? '';
 
         if (!isValidEmail(email) || !isValidPasswordShape(password)) {
             return res.status(400).json({
                 error: `Enter a valid email and a password between ${PASSWORD_MIN_LENGTH} and ${PASSWORD_MAX_LENGTH} characters.`,
             });
+        }
+
+        // A username is required, not optional. It is the permanent identifier the account is
+        // known by and the database will refuse to move it (migration 035), so letting somebody
+        // through without one would mean minting an account that can never be named -- and the
+        // generated fallback this replaced is exactly the name nobody chose and nobody uses.
+        if (!username) {
+            return res.status(400).json({ error: 'Choose a username.', field: 'username' });
+        }
+        if (!isValidUsername(username)) {
+            return res.status(400).json({ error: USERNAME_ADVICE, field: 'username' });
         }
         if (!process.env.JWT_SECRET) {
             return res.status(503).json({ error: 'Account login is not configured.' });
@@ -440,14 +472,36 @@ const authController = {
             await client.query('BEGIN');
 
             const passwordHash = await hashPassword(password);
-            const username = `member_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+            // Checked before the insert so the reader gets a sentence naming the field, rather
+            // than the unique index's constraint name. The index still has the final say, and it
+            // is case-insensitive to match this check.
+            if (await usernameIsTaken(client, username)) {
+                await client.query('ROLLBACK');
+                // Released here, not left to the `catch`: a `return` inside a `try` never reaches
+                // it, and the connection stays checked out of the pool forever. Submitting a
+                // username that is already taken repeatedly would then exhaust the pool and take
+                // the whole site down -- a denial of service reachable by typing one word.
+                client.release();
+                client = null;
+                return res.status(409).json({
+                    error: 'That username is taken.',
+                    field: 'username'
+                });
+            }
+
+            // Resolved before the insert because the referrer is referenced by the row being
+            // written. `newUserId` is null here, so the self-reference rule cannot fire yet -- a
+            // brand new account has no id to collide with -- and the database CHECK covers the
+            // rest.
+            const referrerId = await resolveReferral(client, referralCode);
+
             const result = await client.query(
-                `INSERT INTO users (username, email, password_hash, email_verified_at)
-             VALUES ($1, $2, $3, $4)
-             RETURNING id, email, balance, demo_balance, token_version`,
+                `INSERT INTO users (username, email, password_hash, email_verified_at, referral_code, referred_by)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, username, referral_code, email, balance, demo_balance, token_version`,
             // Confirmed at creation only on the development path above; production always
             // leaves this NULL until a code proves the address.
-            [username, email, passwordHash, emailReady ? null : new Date()]
+            [username, email, passwordHash, emailReady ? null : new Date(), referralCodeFor(username), referrerId]
         );
             const user = result.rows[0];
 
@@ -500,11 +554,12 @@ const authController = {
                 client.release();
             }
             if (error.code === '23505') {
-                // The email column is the only uniqueness the client can
-                // influence: `username` is server-generated and collisions are
-                // astronomically unlikely. Reporting the email conflict only
-                // when the violation actually names it keeps a stray username
-                // collision from being blamed on the user's email.
+                // The email column is the only uniqueness conflict the client can
+                // reach here: the username was already checked immediately above, inside this
+                // transaction, so a violation naming *that* index means the check and the index
+                // disagreed -- which is a bug here, not something the person typing caused.
+                // Reporting only the conflict that actually names the email keeps a stray
+                // username collision from being blamed on the user's address.
                 if (String(error.detail || '').toLowerCase().includes('email')) {
                     return res.status(409).json({ error: 'An account with that email already exists.' });
                 }
@@ -545,7 +600,7 @@ const authController = {
             await client.query('BEGIN');
 
             const found = await client.query(
-                `SELECT u.id, u.email, u.balance, u.demo_balance, u.is_banned,
+                `SELECT u.id, u.username, u.referral_code, u.email, u.balance, u.demo_balance, u.is_banned,
                         c.id AS code_id, c.code_hash, c.attempts
                  FROM users u
                  LEFT JOIN email_verification_codes c
@@ -575,15 +630,37 @@ const authController = {
                 return res.status(400).json({ error: VERIFICATION_FAILED_MESSAGE });
             }
 
-            await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.code_id]);
+await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.code_id]);
+            // The address is now proven, which is the one moment a referral becomes worth
+            // something: a signup that never opened its email is not a referral anyone should be
+            // paid for.
+            //
+            // `creditReferrer` claims the confirmation and pays the referrer in one statement, so
+            // a re-delivered code cannot pay twice. It answers null when there was nobody to pay --
+            // and it leaves `email_verified_at` alone in that case, which is why the UPDATE below
+            // still runs rather than being the else branch. One write of the verification, one
+            // place that decides it.
+            const referralCredit = await creditReferrer(client, row.id);
             const updated = await client.query(
                 `UPDATE users SET email_verified_at = NOW() WHERE id = $1
-                 RETURNING id, email, balance, demo_balance, token_version`,
+                  RETURNING id, username, referral_code, email, balance, demo_balance, token_version, referral_earnings`,
                 [row.id]
             );
             await client.query('COMMIT');
             client.release();
             client = null;
+
+            // The notice is fired *after* COMMIT, not inside the transaction, for the same reason
+            // every other fire-and-forget here is: the money has already moved. A failed insert
+            // must not roll back a credit that is already committed, and the notification is the
+            // reader's only record that it happened.
+            if (referralCredit) {
+                eventNotifications.referralEarned({
+                    referrerId: referralCredit.referrerId,
+                    amount: referralCredit.amount,
+                    total: referralCredit.total
+                });
+            }
 
             const user = updated.rows[0];
             const token = issueToken(user);
@@ -599,6 +676,19 @@ const authController = {
             sendAccountVerifiedEmail({ to: user.email }).catch((error) => {
                 console.error('Verification thank-you email failed:', error.message);
             });
+
+            // The referrer's notice, fired from the same fire-and-forget path. The credit is
+            // already committed by the time this runs, so a provider fault here is a missing
+            // email, not a failed confirmation -- the same rule as the thank-you above.
+            if (referralCredit) {
+                sendReferralEarnedEmail({
+                    to: referralCredit.referrerEmail,
+                    amount: referralCredit.amount,
+                    total: referralCredit.total
+                }).catch((error) => {
+                    console.error('Referral-earned email failed:', error.message);
+                });
+            }
 
             return res.json({ token, user: publicUser(user) });
         } catch (error) {
@@ -707,26 +797,38 @@ const authController = {
 
 
     login: async (req, res) => {
-        const email = normaliseEmail(req.body.email);
+        // Either an email or a username is accepted, and the two are told apart by shape rather
+        // than by which field the reader thinks they typed into. A username is 3-20 characters
+        // of letters, digits, underscore and hyphen; anything else is treated as an address.
+        // Both are looked up case-insensitively, matching the unique indexes that back them.
+        const identifier = String(req.body.identifier || req.body.email || '').trim();
         const password = req.body.password;
 
         // A malformed shape is rejected before touching the database. The
         // message is deliberately identical for both branches so an attacker
         // cannot distinguish "invalid email" from "wrong password" by status
         // code and message alone.
-        if (!isValidEmail(email) || !isValidLoginPassword(password)) {
-            return res.status(400).json({ error: 'Enter a valid email and password.' });
+        const looksLikeUsername = /^[A-Za-z0-9_\-]{3,32}$/.test(identifier);
+        if (
+            !identifier
+            || (!looksLikeUsername && !isValidEmail(identifier))
+            || !isValidLoginPassword(password)
+        ) {
+            return res.status(400).json({ error: 'Enter a valid email, username, and password.' });
         }
         if (!process.env.JWT_SECRET) {
             return res.status(503).json({ error: 'Account login is not configured.' });
         }
 
         try {
+            // One query, one index. The email unique index and the username unique index
+            // (migration 035) both lower-case their key, so `LOWER(...)` matches whichever the
+            // caller gave without a second round trip to try the other.
             const result = await pool.query(
-                `SELECT id, email, balance, password_hash, is_banned, demo_balance, email_verified_at, token_version
+                `SELECT id, username, referral_code, email, balance, password_hash, is_banned, demo_balance, email_verified_at, token_version
                  FROM users
-                 WHERE LOWER(email) = $1`,
-                [email]
+                 WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)`,
+                [identifier]
             );
             const user = result.rows[0];
 
@@ -1267,7 +1369,7 @@ const authController = {
                  SET email_verified_at = COALESCE(email_verified_at, NOW()),
                      token_version = token_version + 1
                  WHERE id = $1 AND is_banned IS NOT TRUE
-                 RETURNING id, email, balance, demo_balance, token_version`,
+                 RETURNING id, username, referral_code, email, balance, demo_balance, token_version`,
                 [row.user_id]
             );
             const user = updated.rows[0];

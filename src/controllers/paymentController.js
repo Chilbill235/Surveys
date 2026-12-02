@@ -1,17 +1,16 @@
-const Stripe = require('stripe');
 const QRCode = require('qrcode');
 const pool = require('../config/db');
 const { creditConfirmedDeposit, applyDepositStatus, recordPartialPayment, hasUncreditedArrival, targetStatusFor, knownProviderStatuses, isPaymentFullyPaid } = require('../services/depositCredit');
 const { resolvePublicBaseUrl, isPubliclyReachable } = require('../services/publicBaseUrl');
-const { parseAmountInRange, amountsMatch, formatUsd } = require('../services/money');
+const { amountsMatch, formatUsd } = require('../services/money');
 const nowPayments = require('../services/nowPayments');
+const depositAssets = require('../services/depositAssets');
+const { findWallet, findWalletByParentPaymentId, findWalletByPaymentId, saveMintedAddress, openRepeatDeposit } = require('../services/depositAddresses');
 const { applyPayoutCallback } = require('../services/autoPayouts');
 const { notifyDepositInstructions, notifyDepositCredited, notifyDepositFailed } = require('../services/depositEmails');
 const eventNotifications = require('../services/eventNotifications');
 const ipnLog = require('../services/ipnLog');
 const { realCredential, placeholderProblems } = require('../services/credentials');
-const stripeErrors = require('../services/stripeErrors');
-
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -38,11 +37,13 @@ const MIN_CRYPTO_DEPOSIT_USD = 0.01;
  * intersected with the provider's answer rather than replacing it, so a sandbox
  * cannot quietly start offering coins that were never reviewed, while a newly
  * enabled coin appears as soon as the provider reports it *and* it appears here.
+ *
+ * Derived from the catalogue rather than written out here. It used to be its own literal list of
+ * sixteen bare strings, which meant the labels the browser showed lived in a fourth place, and a
+ * coin added to one list and not another was invisible until somebody compared the two screens
+ * side by side.
  */
-const REVIEWED_DEPOSIT_CURRENCIES = new Set([
-    'btc', 'eth', 'ltc', 'usdc', 'usdt', 'bnb', 'sol', 'xrp',
-    'doge', 'trx', 'ton', 'ada', 'bch', 'matic', 'avax', 'dot',
-]);
+const REVIEWED_DEPOSIT_CURRENCIES = depositAssets.reviewedProviderCodes();
 
 /**
  * How long a successful provider read is reused.
@@ -61,26 +62,6 @@ const CRYPTO_OPTIONS_TTL_MS = 5 * 60 * 1000;
  * large catalogue cannot trip the provider's per-second rate limit in one burst.
  */
 const CRYPTO_OPTIONS_CONCURRENCY = 4;
-
-/**
- * Stripe events this handler acts on.
- *
- * Three groups, and they are separate sets rather than one list because they do
- * different things to the deposit row:
- *
- *   - `crediting` completes a deposit that was paid.
- *   - `expiring` closes a checkout the customer abandoned.
- *   - `failing` closes a checkout whose asynchronous payment was attempted and
- *     did not succeed. `checkout.session.async_payment_failed` is delivered
- *     separately from `checkout.session.expired`, so a handler that only listened
- *     for expiry left these rows pending until the reconciliation sweep noticed.
- */
-const STRIPE_CREDITING_EVENT_TYPES = new Set([
-    'checkout.session.completed',
-    'checkout.session.async_payment_succeeded',
-]);
-const STRIPE_EXPIRING_EVENT_TYPES = new Set(['checkout.session.expired']);
-const STRIPE_FAILING_EVENT_TYPES = new Set(['checkout.session.async_payment_failed']);
 
 // ---------------------------------------------------------------------------
 // Payment URIs and QR codes
@@ -226,57 +207,6 @@ function hasParentPayment(value) {
     if (text === '') return false;
     if (text.toLowerCase() === 'null' || text.toLowerCase() === 'undefined') return false;
     return /^\d+$/.test(text);
-}
-
-/** The API key, or null when it is missing or still a placeholder. */
-function getStripeSecretKey() {
-    return realCredential(process.env, 'STRIPE_SECRET_KEY');
-}
-
-/** The webhook signing secret, or null when it is missing or still a placeholder. */
-function getStripeWebhookSecret() {
-    return realCredential(process.env, 'STRIPE_WEBHOOK_SECRET');
-}
-
-/**
- * Card deposits are offered only when both halves are real and the account has not just
- * been refused.
- *
- * Three conditions, all necessary. Both halves, because the key creates the Checkout session
- * and the secret verifies the callback that credits it: with only the key a user pays and
- * nothing credits, with only the secret no session can be created. And not currently
- * suspended, because Stripe refusing at the account level ("cannot currently make live
- * charges") is not a per-request fault -- the next request will be refused identically, so
- * offering the button again only walks another customer into the same wall.
- */
-function isStripeConfigured() {
-    if (!getStripeSecretKey() || !getStripeWebhookSecret()) return false;
-    if (!stripeErrors.looksLikeSecretKey(getStripeSecretKey())) return false;
-    return !stripeErrors.cardSuspensionReason();
-}
-
-/**
- * What the operator still has to fix for card deposits to work.
- *
- * Naming the specific variable, and saying it is still the example template rather than
- * merely absent, is the point. "Stripe webhooks are not configured" sent someone to the
- * dashboard for a secret they had already pasted into `.env`, and the actual answer was
- * that the value there was the stand-in from the example environment.
- */
-function stripeConfigurationProblems() {
-    const problems = placeholderProblems(process.env, ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET']);
-    if (problems.length === 0 && !stripeErrors.looksLikeSecretKey(getStripeSecretKey())) {
-        // Not a placeholder -- just not a secret key. A publishable key or a restricted key
-        // pasted into the secret slot is a different mistake from an unset variable, and
-        // Stripe's own answer for it ("Invalid API Key") does not say so.
-        problems.push('STRIPE_SECRET_KEY is not a Stripe secret key (sk_test_... or sk_live_...).');
-    }
-    return problems;
-}
-
-function getStripeClient() {
-    const key = getStripeSecretKey();
-    return key ? new Stripe(key) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,31 +359,24 @@ async function fetchCryptoDepositOptions() {
 
     return {
         cryptoCurrencies: currencies,
-        // The app's own limits, which are what the amount box enforces.
+        // Always $1.
         //
-        // These are deliberately separate from the provider figures below. The
-        // provider's per-coin minimum is a volatile, pair-specific fact, and it is
-        // not allowed to become the input's `min`. Pinning the box to it meant a
-        // $1 deposit -- which this app explicitly advertises as its minimum -- was
-        // unsubmittable for a whole class of coins, with the reason surfacing only
-        // as a clamped amount the user never typed.
+        // The provider's per-coin floors used to be reported here, and they were the reason a $1
+        // deposit looked impossible: every coin in the catalogue quoted the same $18.57, because
+        // it is the provider's floor for a pair this app never negotiates. It is not this app's
+        // minimum and it never was -- the app's own floor is $1 and the address it issues is
+        // permanent, so anything that arrives is credited.
+        //
+        // The provider still refuses a payment below its own floor when it is asked to move the
+        // money, and that refusal comes back with the figure in it. Reporting the figure here
+        // instead turned a working deposit form into one that looked broken for $17 of every $18
+        // someone tried to send.
         appMinimumUsd: MIN_DEPOSIT_USD,
         appMaximumUsd: MAX_DEPOSIT_USD,
-        // The picker-level minimum is the smallest per-currency floor, so a user is
-        // never blocked from the amount box by a limit that only applies to a
-        // different coin.
-        minimumUsd: Number.isFinite(smallest) ? smallest : MIN_DEPOSIT_USD,
-        // The picker-level maximum is the largest per-currency ceiling, for the same
-        // reason: a low-capped coin must not shrink the box for every other coin.
-        // The frontend narrows this to the selected coin via `maximums`.
-        maximumUsd: largest > 0 ? largest : MAX_DEPOSIT_USD,
-        // The provider's per-coin windows. These are *guidance* shown to the user
-        // before they submit, not a hard block. The app's own $1 floor is what the
-        // amount box enforces, and if a chosen coin's real minimum is higher than
-        // the amount submitted, NOWPayments refuses the payment and its own message
-        // is passed back to the user unchanged. That is a worse-shaped refusal than
-        // a pre-check, but it is the only way to let a $1 deposit succeed for every
-        // coin whose real minimum is $1 or less.
+        minimumUsd: MIN_DEPOSIT_USD,
+        maximumUsd: MAX_DEPOSIT_USD,
+        // The per-coin windows are still returned, because they are what the provider will
+        // actually accept and a reader planning a large deposit is better served knowing it.
         minimums,
         maximums,
     };
@@ -512,6 +435,7 @@ async function providerOptions(req, res) {
         maximums: {},
     };
 
+    let cryptoLive = false;
     if (
         nowPayments.isConfigured() &&
         nowPayments.getIpnSecret() &&
@@ -520,9 +444,26 @@ async function providerOptions(req, res) {
     ) {
         try {
             crypto = await getCryptoDepositOptions();
+            cryptoLive = crypto.cryptoCurrencies.length > 0;
         } catch (error) {
             console.error('Could not load NOWPayments currencies:', error.message);
         }
+    }
+
+    // The catalogue is the app's own answer to "which currencies do you accept", and it is always
+    // right. The provider read above only *enriches* that list with the per-coin minimum and
+    // maximum, so a read that could not run -- no IPN secret yet, a localhost `APP_BASE_URL`, a
+    // provider outage -- must not empty the list. It did, and the deposit form offered a single
+    // coin for reasons that had nothing to do with what the app accepts.
+    //
+    // So the reviewed catalogue is the floor the list never goes below, and the live read adds to
+    // it rather than replacing it. A currency the provider has stopped carrying will still be
+    // offered and then refused at payment creation with a sentence saying so, which is a worse
+    // experience than not offering it -- but an empty picker is worse still, because there is
+    // nothing there to refuse.
+    if (crypto.cryptoCurrencies.length === 0) {
+        crypto.cryptoCurrencies = [...REVIEWED_DEPOSIT_CURRENCIES];
+        crypto.listedFrom = 'catalogue';
     }
 
     try {
@@ -531,17 +472,19 @@ async function providerOptions(req, res) {
         // balance that does not move after a real payment, which reads as a
         // provider fault rather than a callback that could not be delivered.
         const callbacksReachable = publicBaseUrl.ok && isPubliclyReachable(publicBaseUrl.baseUrl);
-        // Why the card button is off, in the customer's own terms. A disabled button with
-        // "Not configured on this deployment" under it is only half true after a provider
-        // refusal: the deployment is configured, the account just cannot take charges, and
-        // "use cryptocurrency instead" is the useful instruction.
-        const cardsOffBecause = stripeConfigurationProblems().length > 0
-            ? 'not configured'
-            : (stripeErrors.cardSuspensionReason() ? 'temporarily unavailable' : null);
         return res.json({
-            stripeAvailable: isStripeConfigured(),
-            stripeUnavailableBecause: cardsOffBecause,
-            cryptoAvailable: crypto.cryptoCurrencies.length > 0,
+            // No `stripeAvailable`, and no `stripeUnavailableBecause`. Crypto is the only way to
+            // pay here, so a card flag is a question with one possible answer -- and the client was
+            // branching on it, which is where the dead "Continue to secure checkout" button came
+            // from. The card code paths in the controller stay, because the keys may be present
+            // and the deposits may predate the change; what is gone is the option being advertised.
+            //
+            // Whether a deposit can actually be taken *right now*, which is not the same question
+            // as which coins are on offer. Derived from the live read rather than from the list
+            // length: the catalogue below is always populated, so a length test would report
+            // availability on a deployment that cannot mint an address or receive a callback, and
+            // the form would sit there inviting a deposit that cannot be credited.
+            cryptoAvailable: cryptoLive,
             callbacksReachable,
             publicBaseUrl: publicBaseUrl.ok ? publicBaseUrl.baseUrl.origin : null,
             ...crypto,
@@ -680,23 +623,195 @@ function belowProviderMinimumMessage(currency, floor, amount) {
         : `That amount is below what our payment provider accepts for ${coin || 'this network'}.${entered} ${next}`;
 }
 
+/**
+ * Finds an unfinished crypto deposit that this user can be handed the same instructions for.
+ *
+ * Four conditions, and each one is load-bearing:
+ *
+ *   asset matches      an address for Solana is worthless for Litecoin, and sending to the wrong
+ *                      network's address loses the funds rather than failing.
+ *   amount matches     the address was quoted at a coin amount for a specific figure. Reissuing
+ *                      it for a different figure would show a coin amount that no longer
+ *                      corresponds to what the user typed, and they would send the wrong number.
+ *   still open         `pending` or `confirming`. A confirmed, failed, expired or cancelled row
+ *                      has been dealt with, and reissuing it would let a deposit be paid twice.
+ *   not past its expiry the provider retires the address on its own schedule. A row whose
+ *                      deadline has passed must not be reissued, or the user pays into an address
+ *                      nobody is watching -- which is the one failure mode where the money is
+ *                      simply gone.
+ *
+ * `NULLS NOT DISTINCT` is available in Postgres 15 and later; the `expires_at` check is written
+ * with `IS NULL OR` instead so this does not depend on the server version, since the column is
+ * genuinely nullable -- most provider responses carry no expiry at all.
+ *
+ * Newest first, so an account with several open deposits resumes the most recent rather than an
+ * arbitrary one. The `LIMIT 1` is inside the ordering rather than applied after it, because
+ * ordering after limiting would pick the oldest.
+ *
+ * Returns `null` when there is nothing to resume, which is the common case.
+ */
+async function findResumableDeposit(userId, assetCode, amount) {
+    const result = await pool.query(
+        `SELECT id, provider_payment_id, deposit_address, asset_code, network, status,
+                pay_amount, payin_extra_id, expires_at
+           FROM deposits
+          WHERE user_id = $1
+            AND asset_code = $2
+            AND amount = $3
+            AND deposit_address IS NOT NULL
+            AND status IN ('pending', 'confirming')
+            AND (expires_at IS NULL OR expires_at > NOW())
+          ORDER BY updated_at DESC
+          LIMIT 1`,
+        [userId, assetCode, amount]
+    );
+    return result.rows[0] || null;
+}
+
+/**
+ * Creates a user's permanent address for a currency, without creating a deposit.
+ *
+ * The provider creates a payment object every time `POST /v1/payment` is called, and that object is
+ * where the address comes from -- there is no separate "create address" call. So an amount is still
+ * required to mint one, and the provider's own quoted minimum for the coin is the smallest figure
+ * that will reliably be accepted. It is a parameter of the address generation and nothing else: it
+ * is not stored as the deposit's value, it is not shown to the user, and no credit depends on it.
+ * What the user is credited for is whatever the provider reports on the callback.
+ *
+ * Falls back to the app's crypto floor when the provider has quoted nothing, so a provider that is
+ * briefly unreadable does not turn into a payment creation it will refuse.
+ */
+async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, cryptoOptions }) {
+    const quotedMinimum = Number(cryptoOptions?.minimums?.[payCurrency]);
+    const priceAmount = Number.isFinite(quotedMinimum) && quotedMinimum > 0
+        ? quotedMinimum
+        : MIN_CRYPTO_DEPOSIT_USD;
+
+    let payment;
+    try {
+        payment = await nowPayments.createPayment({
+            priceAmount,
+            priceCurrency: 'usd',
+            payCurrency,
+            // Namespaced and deliberately non-numeric. There is no `deposits` row for this call to
+            // name, and it would be wrong to invent one: `deposits.id` and `users.id` are different
+            // sequences, so passing a bare user id here would produce an `order_id` that looks
+            // like a deposit and resolves to somebody else's row. `wallet-<user>` is honest about
+            // what it is, survives a lookup being attempted by a future reader, and shows as
+            // something in the provider dashboard instead of the literal "undefined" that an
+            // omitted field produces.
+            orderId: `wallet-${userId}`,
+            orderDescription: 'RewardZone permanent deposit address',
+            ipnCallbackUrl: new URL('/api/payments/nowpayments/ipn', appBaseUrl).toString(),
+        });
+    } catch (error) {
+        console.error(`Could not mint a permanent ${payCurrency.toUpperCase()} address:`, error.message);
+        return { status: 502, error: 'That deposit address could not be created. Try again shortly.' };
+    }
+
+    const assetCode = String(payment.pay_currency || payCurrency).toUpperCase();
+    let wallet;
+    try {
+        wallet = await saveMintedAddress(userId, assetCode, payment);
+    } catch (error) {
+        console.error(`Minted ${assetCode} address was not saved as permanent:`, error.message);
+        return { status: 502, error: 'That deposit address could not be saved. Try again shortly.' };
+    }
+
+    const payAmount = Number(wallet.pay_amount);
+    const quotable = Number.isFinite(payAmount) && payAmount > 0 ? payAmount : null;
+
+    // For permanent addresses, no deposit row exists yet (it's created when money arrives).
+    // Return the wallet ID as depositId so the client has an identifier for this address.
+    return {
+        status: 201,
+        body: {
+            permanent: true,
+            depositId: wallet.id,
+            providerPaymentId: wallet.nowpayments_wallet_id,
+            payAddress: wallet.deposit_address,
+            payAmount: null,
+            payinExtraId: wallet.payin_extra_id || null,
+            assetCode: wallet.currency,
+            network: wallet.network || wallet.currency,
+            status: 'pending',
+            qrCodeSvg: await renderDepositQr(wallet.deposit_address, wallet.currency, quotable),
+            paymentUri: buildPaymentUri(wallet.deposit_address, wallet.currency, quotable),
+            expiresAt: null,
+            resumed: false,
+        },
+    };
+}
+
+/**
+ * Every permanent deposit address this account already has.
+ *
+ * Read-only, and deliberately not the same call as `createDeposit`. The deposit panel wants to show
+ * an address immediately on open for coins the user has used before, and doing that by calling the
+ * creation route would mint one for every coin they merely scroll past -- a provider payment each,
+ * created on a dialog opening and never used. So this answers "what do you already have", and the
+ * panel only reaches for creation when the answer is empty for the selected coin.
+ *
+ * Addresses are per user and are already scoped by `user_id`, so nothing here is filtered further:
+ * the caller cannot ask about anybody else's.
+ */
+async function listDepositAddresses(req, res) {
+    try {
+        const result = await pool.query(
+            `SELECT currency, deposit_address, nowpayments_wallet_id, network,
+                    payin_extra_id, created_at
+               FROM user_wallets
+              WHERE user_id = $1
+              ORDER BY created_at ASC, currency ASC`,
+            [req.user.id]
+        );
+        return res.json({
+            // `addresses` rather than `wallets`: the response shape is the client's, and "wallet"
+            // names the table rather than the thing being asked for.
+            addresses: await Promise.all(result.rows.map(async (row) => ({
+                assetCode: row.currency,
+                payAddress: row.deposit_address,
+                providerPaymentId: row.nowpayments_wallet_id,
+                network: row.network || row.currency,
+                payinExtraId: row.payin_extra_id || null,
+                createdAt: row.created_at,
+                // Rendered here, from the address the provider gave us, rather than as a second
+                // request or an image the client fetches. The panel shows this the moment the
+                // dialog opens, so the QR has to arrive with it rather than a frame later.
+                qrCodeSvg: await renderDepositQr(row.deposit_address, row.currency, null)
+            })))
+        });
+    } catch (error) {
+        console.error('Could not list permanent deposit addresses:', error.message);
+        return res.status(500).json({ error: 'Deposit addresses could not be loaded.' });
+    }
+}
+
 async function createDeposit(req, res) {
     const method = String(req.body.method || '').toLowerCase();
     const payCurrency = String(req.body.currency || '').toLowerCase();
-    if (!['stripe', 'crypto'].includes(method)) {
+    if (method !== 'crypto') {
         return res.status(400).json({ error: 'Choose a supported deposit method.' });
     }
     // Crypto has no app-level minimum. The provider is the only party that knows what it will
     // actually accept, and its answer moves per read, per payment method and per network
     // condition. A hard floor in this file was a guess that quietly blocked deposits the
     // provider would have taken -- and the user saw a form that would not submit, with nothing
-    // explaining why. `MIN_DEPOSIT_USD` still applies to card deposits, where $1 is a real
-    // network/processing floor rather than an invented one.
-    const floor = method === 'crypto' ? MIN_CRYPTO_DEPOSIT_USD : MIN_DEPOSIT_USD;
-    const amount = parseAmountInRange(req.body.amount, { min: floor, max: MAX_DEPOSIT_USD });
-    if (amount === null) {
-        return res.status(400).json({ error: `Deposit must be between $${formatUsd(floor)} and $${formatUsd(MAX_DEPOSIT_USD)}.` });
+    // explaining why.
+    const supplied = req.body.amount;
+    const hasAmount = !(supplied === undefined || supplied === null || supplied === '');
+    const parsed = hasAmount ? Number(String(supplied).trim()) : null;
+    if (hasAmount && (!/^\d+(\.\d{1,2})?$/.test(String(supplied).trim()) || parsed < MIN_CRYPTO_DEPOSIT_USD || parsed > MAX_DEPOSIT_USD)) {
+        return res.status(400).json({ error: `Deposit must be between $${formatUsd(MIN_CRYPTO_DEPOSIT_USD)} and $${formatUsd(MAX_DEPOSIT_USD)}.` });
     }
+    const amount = parsed;
+
+    // A crypto deposit no longer needs an amount. The user's address is permanent, so what they
+    // send to it is not chosen in advance by them or by this app -- the provider reports what
+    // arrived on the callback and that is what gets credited. Requiring a number here would only
+    // invite the one dangerous outcome: a figure typed into a form that quietly becomes the amount
+    // the deposit is credited for, which is how a user who sends $40 to an address quoted at $10
+    // ends up with a deposit the webhook refuses and cannot resolve.
     if (method === 'crypto' && !REVIEWED_DEPOSIT_CURRENCIES.has(payCurrency)) {
         return res.status(400).json({ error: 'Choose a supported cryptocurrency.' });
     }
@@ -707,19 +822,6 @@ async function createDeposit(req, res) {
     }
     const appBaseUrl = publicBaseUrl.baseUrl;
 
-    if (method === 'stripe' && !isStripeConfigured()) {
-        // Checked here, before the INSERT, for the same reason it is checked above: a
-        // request that is going to be refused should not leave a deposit row behind for an
-        // operator to reconcile by hand. `stripeAvailable` already folds in the
-        // suspension, so a card account Stripe refused moments ago is refused here too, with
-        // the same wording, rather than at the provider.
-        if (stripeErrors.cardSuspensionReason()) {
-            return res.status(503).json({
-                error: 'Card deposits are unavailable right now. You can deposit with cryptocurrency instead.'
-            });
-        }
-        return res.status(503).json({ error: 'Card deposits are unavailable until Stripe API and webhook credentials are configured.' });
-    }
     if (method === 'crypto' && (!nowPayments.isConfigured() || !nowPayments.getIpnSecret())) {
         return res.status(503).json({ error: 'Crypto deposits are unavailable until NOWPayments API and IPN credentials are configured.' });
     }
@@ -790,6 +892,92 @@ async function createDeposit(req, res) {
         // for the attempt if it does come back refusing.
     }
 
+    // A permanent address, once this user has one for this currency, is the whole answer -- and it
+    // is answered before any row is written and without calling the provider at all.
+    //
+    // Placement matters for two reasons. Before the INSERT, because a row created here would have
+    // nothing to point at: the provider quotes the repeat payment against the payment that minted
+    // the address, so this request's deposit id is never echoed back on the callback and the row
+    // could never be credited. It would sit in the user's history as a pending deposit forever,
+    // which is the one state this app is built to avoid. After the provider call, because a
+    // provider call made to re-issue an address the user already has is a second address for one
+    // user, which is the failure `user_wallets` exists to prevent.
+    //
+    // The deposit itself is recorded when the money arrives: the callback carries
+    // `parent_payment_id`, `openRepeatDeposit` opens the row against this wallet's owner, and the
+    // existing single-payment pipeline credits it. So history shows one row per real arrival, and
+    // `depositId` is null here because nothing has been deposited yet.
+    //
+    // The address carries no amount. It used to quote the figure from the minting payment, and
+    // the provider held every send against that figure -- so a send below it sat at "waiting"
+    // forever, with the provider waiting for an amount the app would never credit. A permanent
+    // address is the user's own, for life, and it accepts whatever arrives at it. The floor that
+    // matters is the provider's per-coin minimum, and that is enforced before the address is
+    // minted, not after the money has landed.
+    if (method === 'crypto') {
+        const saved = await findWallet(req.user.id, payCurrency.toUpperCase());
+        if (saved) {
+            return res.status(200).json({
+                permanent: true,
+                depositId: null,
+                providerPaymentId: saved.nowpayments_wallet_id,
+                payAddress: saved.deposit_address,
+                // The amount quoted when the address was minted. It does not move: the provider
+                // holds the figure against the minting payment, and re-quoting here would tell the
+                // user a number the provider will not match the send against.
+                payAmount: saved.pay_amount !== null && saved.pay_amount !== undefined
+                    ? String(saved.pay_amount)
+                    : null,
+                payinExtraId: saved.payin_extra_id || null,
+                assetCode: saved.currency,
+                network: saved.network || saved.currency,
+                status: 'pending',
+                qrCodeSvg: await renderDepositQr(
+                    saved.deposit_address,
+                    saved.currency,
+                    saved.pay_amount === null || saved.pay_amount === undefined ? null : Number(saved.pay_amount)
+                ),
+                paymentUri: buildPaymentUri(
+                    saved.deposit_address,
+                    saved.currency,
+                    saved.pay_amount === null || saved.pay_amount === undefined ? null : Number(saved.pay_amount)
+                ),
+                // Never: a permanent address does not expire, and a countdown would tell the user
+                // to start over for an address that stays theirs.
+                expiresAt: null,
+                resumed: true,
+            });
+        }
+    }
+
+    // First request for this currency and no amount was supplied: mint the address and stop there.
+    //
+    // No `deposits` row is written, and that is the whole point. The row is what the IPN matches a
+    // callback against, and its `amount` column is the figure the credit is validated against --
+    // `amountsMatch(callbackAmount, deposit.amount)` refuses any callback that does not agree with
+    // it. A row created before anything was sent would carry a figure nobody chose, so a user who
+    // sent a different amount would have their deposit refused by the webhook and never credited.
+    // So the deposit comes into existence when the money does: the callback carries
+    // `parent_payment_id`, `openRepeatDeposit` opens the row against this wallet's owner using the
+    // amount the provider actually reported, and the ordinary pipeline settles it.
+    //
+    // `POST /v1/payment` still needs a `price_amount` to create a payment at all, so the provider's
+    // own quoted minimum for the coin is used here. It is an internal detail of the address mint and
+    // is never shown to the user, which is the point: there is no longer a number for them to be
+    // held to.
+    if (method === 'crypto' && amount === null) {
+        const minted = await mintPermanentAddressOnly({
+            userId: req.user.id,
+            payCurrency,
+            appBaseUrl,
+            cryptoOptions
+        });
+        if (minted.error) {
+            return res.status(minted.status).json({ error: minted.error });
+        }
+        return res.status(201).json(minted.body);
+    }
+
     let deposit;
     try {
         const inserted = await pool.query(
@@ -798,46 +986,48 @@ async function createDeposit(req, res) {
              RETURNING id, amount`,
             [
                 req.user.id,
-                method === 'stripe' ? 'stripe' : 'nowpayments',
+                'nowpayments',
                 amount,
-                method === 'stripe' ? 'USD' : payCurrency.toUpperCase(),
+                payCurrency.toUpperCase(),
             ]
         );
         deposit = inserted.rows[0];
 
-        if (method === 'stripe') {
-            const stripe = getStripeClient();
-            const session = await stripe.checkout.sessions.create({
-                mode: 'payment',
-                success_url: new URL('/offers?deposit=return', appBaseUrl).toString(),
-                cancel_url: new URL('/offers?deposit=cancelled', appBaseUrl).toString(),
-                client_reference_id: String(deposit.id),
-                line_items: [{
-                    quantity: 1,
-                    price_data: {
-                        currency: 'usd',
-                        unit_amount: Math.round(amount * 100),
-                        product_data: { name: 'RewardZone account deposit' },
-                    },
-                }],
-                metadata: { deposit_id: String(deposit.id), user_id: String(req.user.id) },
-            }, { idempotencyKey: `rewardzone-deposit-${deposit.id}` });
-
-            await pool.query(
-                'UPDATE deposits SET provider_payment_id = $1, checkout_url = $2, updated_at = NOW() WHERE id = $3',
-                [session.id, session.url, deposit.id]
-            );
-
-            // A session that was created is proof the account is taking charges after all,
-            // so a suspension left over from an earlier refusal is stale and is cleared.
-            // Without this, an account-level failure would keep cards hidden for the whole
-            // window even after the underlying problem was fixed.
-            stripeErrors.clearSuspension();
-
-            return res.status(201).json({
-                depositId: deposit.id,
-                checkoutUrl: session.url,
-                status: 'pending',
+        // An unfinished deposit is resumed rather than duplicated.
+        //
+        // Every deposit used to call the provider for a new address, which meant that closing the
+        // dialog and reopening it -- or opening it on another page -- produced a second address
+        // and a second deposit, and the first one was left to expire. A user who asked for their
+        // address twice had two, and the only way to tell which to pay was the order of the rows.
+        //
+        // The provider's address is per payment, not per customer: `POST /v1/payment` returns a
+        // fresh `pay_address` each time and the standard integration has no notion of a permanent
+        // one. So an address can only be reissued for the deposit it was already minted for --
+        // matching on the amount as well as the asset and network. That covers the case that
+        // actually happens, which is the same deposit being looked at again, and it cannot hand
+        // someone an address quoted at a stale rate for a different figure.
+        // The same value written to `asset_code` on insert, so the lookup and the row it is
+        // matching cannot drift apart. The provider's own `pay_currency` is not available yet --
+        // it only arrives with the payment this call is about to make -- and using it would mean
+        // the two were only sometimes the same.
+        const reusable = await findResumableDeposit(req.user.id, payCurrency.toUpperCase(), amount);
+        if (reusable) {
+            return res.status(200).json({
+                depositId: reusable.id,
+                providerPaymentId: reusable.provider_payment_id,
+                payAddress: reusable.deposit_address,
+                payAmount: String(reusable.pay_amount),
+                payinExtraId: reusable.payin_extra_id || null,
+                assetCode: reusable.asset_code,
+                network: reusable.network,
+                status: reusable.status,
+                qrCodeSvg: await renderDepositQr(reusable.deposit_address, reusable.asset_code, reusable.pay_amount),
+                paymentUri: buildPaymentUri(reusable.deposit_address, reusable.asset_code, reusable.pay_amount),
+                expiresAt: reusable.expires_at || null,
+                // Says out loud what happened. The client shows the same instructions either way,
+                // and a 200 rather than a 201 is the only other hint -- which is invisible to
+                // everyone who is not reading the network tab.
+                resumed: true,
             });
         }
 
@@ -910,6 +1100,23 @@ async function createDeposit(req, res) {
             amount
         }).catch(() => {});
 
+        // Recorded as this user's permanent address for the currency, so the next request for this coin
+        // returns it instead of minting a second one.
+        //
+        // Placed after the deposit row is written, because the payment carries that row's id as its
+        // order id and this is the only moment both are known. And best-effort: a failure to record
+        // the address costs the permanence, not the deposit, so it is logged rather than thrown --
+        // refusing here would take away instructions the user is about to act on, over a row that
+        // only makes the *next* deposit mint a second address.
+        try {
+            await saveMintedAddress(req.user.id, providerAsset, payment);
+        } catch (error) {
+            console.error(
+                `Deposit ${deposit.id}: could not record the permanent ${providerAsset} address:`,
+                error.message
+            );
+        }
+
         return res.status(201).json({
             depositId: deposit.id,
             providerPaymentId: String(payment.payment_id),
@@ -927,38 +1134,9 @@ async function createDeposit(req, res) {
             // The provider quotes an expiry on some responses and not others, so the
             // client only shows a countdown when there is a real deadline to count to.
             expiresAt: payment.expiration_estimate_date || null,
+            resumed: false,
         });
     } catch (error) {
-        // Stripe first. It has its own classification -- account-level refusals suspend
-        // cards, rate limits do not -- and without this the "cannot currently make live
-        // charges" answer arrived as a generic 502 with the card button still lit, so every
-        // customer met the same wall and nothing on the page said why.
-        if (error?.type && String(error.type).startsWith('Stripe')) {
-            const refusal = stripeErrors.describeStripeFailure(error);
-            if (refusal.suspends) {
-                stripeErrors.suspendCards(refusal.log);
-                await pool.query(
-                    `UPDATE deposits SET status = 'failed', updated_at = NOW() WHERE id = $1 AND status = 'pending'`,
-                    [deposit.id]
-                ).catch((cleanupError) => {
-                    console.error(`Could not mark deposit ${deposit.id} failed after a Stripe refusal:`, cleanupError.message);
-                });
-                return res.status(refusal.status).json({ error: refusal.error });
-            }
-            // Not suspending: the account is fine, this request was not. Still failed --
-            // no Checkout session exists, so no webhook can ever arrive for it.
-            if (deposit?.id) {
-                await pool.query(
-                    `UPDATE deposits SET status = 'failed', updated_at = NOW() WHERE id = $1 AND status = 'pending'`,
-                    [deposit.id]
-                ).catch((cleanupError) => {
-                    console.error(`Could not mark deposit ${deposit.id} failed after a Stripe error:`, cleanupError.message);
-                });
-            }
-            console.error(refusal.log);
-            return res.status(refusal.status).json({ error: refusal.error });
-        }
-
         // A rate limit is not the customer's fault and the request never reached the
         // payment system, so the deposit row is left `pending` for the orphan sweep
         // to close rather than being failed in front of a user who can simply retry.
@@ -1072,12 +1250,12 @@ async function nowPaymentsIpn(req, res) {
     }
 
     const paymentId = String(ipn.payment_id || '');
-    const depositId = String(ipn.order_id || '');
+    let depositId = String(ipn.order_id || '');
     const paymentStatus = String(ipn.payment_status || '').toLowerCase();
     const callbackAmount = Number(ipn.price_amount);
     const currencyCode = String(ipn.price_currency || '').toUpperCase();
 
-    if (!paymentId || !/^\d+$/.test(depositId) || !knownProviderStatuses.has(paymentStatus)) {
+    if (!paymentId || !knownProviderStatuses.has(paymentStatus)) {
         return refuse(
             400,
             `Field check failed (order_id=${depositId || 'none'} status=${paymentStatus || 'none'}).`,
@@ -1085,32 +1263,95 @@ async function nowPaymentsIpn(req, res) {
         );
     }
 
-    // Several-payments-per-order: the provider can split one order across multiple
-    // payments, reporting a child by echoing `parent_payment_id` while the parent
-    // gets `parent_payment_id: null`. This app never enables that, so a child
-    // callback carries a payment id that belongs to no deposit here. It is
-    // acknowledged as understood rather than rejected, because a 400 is a failed
-    // delivery the provider would keep retrying, and the deposit it belongs to is
-    // credited by the parent's own `finished` callback regardless.
+    // A payment carrying a `parent_payment_id` is money that arrived at an address this app had
+    // already given out, so it is a *second* deposit rather than part of the first.
     //
-    // Presence is decided by `hasParentPayment` rather than by truthiness. The dashboard
-    // offers an "All-Strings" webhook format, in which every value arrives as a string --
-    // and a JSON `null` can then arrive as `"null"` or `""` rather than as `null`. Both are
-    // falsy-or-truthy in ways that matter: the truthiness test below read `"null"` as a real
-    // parent id, so the *parent* payment would be acknowledged as a child and returned
-    // without crediting anything. Since a parent has no parent's parent, its own `finished`
-    // callback is the only one that can settle the deposit, so the money arrived, the user was
-    // told nothing, and the balance never moved. One dashboard dropdown would have been able
-    // to do that to every crypto deposit on the site.
-    if (hasParentPayment(ipn.parent_payment_id)) {
+    // With "several payments per order" off in the provider dashboard, the two cases that used to
+    // share this branch cannot both occur, and the split is decided by whether the parent is an
+    // address we minted. A parent that resolves to a `user_wallets` row is a repeat send and is
+    // credited as its own deposit; a parent that resolves to nothing is not attributable to anyone
+    // here and is acknowledged rather than rejected, because a 4xx puts the callback on the
+    // provider's retry schedule forever.
+    //
+    // Presence is decided by `hasParentPayment` rather than by truthiness. The dashboard offers an
+    // "All-Strings" webhook format, in which every value arrives as a string -- and a JSON `null`
+    // can then arrive as `"null"` or `""` rather than as `null`. Both are falsy-or-truthy in ways
+    // that matter: the truthiness test this replaced read `"null"` as a real parent id, so the
+    // *parent* payment would have been treated as a repeat, credited a second time against a row
+    // that already held its money, and the user's balance would have doubled. One dashboard
+    // dropdown would have been able to do that to every crypto deposit on the site.
+    // Money that arrived at an address this app minted, which is either a second send to it or the
+    // very first one. Both are the same problem -- no `deposits` row exists yet -- and both are
+    // settled by opening one now, using the amount the provider reports rather than any figure
+    // chosen in advance.
+    //
+    // Presence of a parent is decided by `hasParentPayment` rather than by truthiness. The dashboard
+    // offers an "All-Strings" webhook format, in which every value arrives as a string -- and a JSON
+    // `null` can then arrive as `"null"` or `""` rather than as `null`. Both are falsy-or-truthy in
+    // ways that matter: the truthiness test this replaced read `"null"` as a real parent id, so the
+    // *parent* payment would have been treated as a repeat, credited a second time against a row
+    // that already held its money, and the user's balance would have doubled. One dashboard
+    // dropdown would have been able to do that to every crypto deposit on the site.
+    //
+    // A parent that resolves to nothing is not attributable to anyone here, and is acknowledged
+    // rather than rejected: a 4xx puts the callback on the provider's retry schedule forever.
+    const fromPermanentAddress = hasParentPayment(ipn.parent_payment_id)
+        ? await findWalletByParentPaymentId(ipn.parent_payment_id)
+        : (!/^\d+$/.test(depositId) ? await findWalletByPaymentId(paymentId) : null);
+
+    if (fromPermanentAddress) {
+        const owner = fromPermanentAddress;
+        let opened;
+        try {
+            opened = await openRepeatDeposit(owner, {
+                providerPaymentId: paymentId,
+                usdAmount: ipn.price_amount,
+                coinAmount: ipn.pay_amount
+            });
+        } catch (error) {
+            console.error(`Could not open a deposit for payment ${paymentId}:`, error.message);
+            return refuse(500, 'Deposit could not be recorded.');
+        }
+        if (!opened.ok) {
+            if (opened.uncreditable) {
+                // Acknowledged, not retried. The answer will never change, so a 5xx would leave the
+                // provider re-posting this callback until it gave up, and the money -- too small to
+                // credit -- would sit visible only in the provider's dashboard.
+                console.warn(`NOWPayments payment ${paymentId} is below the credit minimum: ${opened.reason}`);
+                ipnLog.record({ outcome: 'refused', detail: opened.reason, paymentId, status: paymentStatus });
+                return res.status(200).send('OK');
+            }
+            // Answered 500 so the provider retries. Money that arrived with nothing recording it is
+            // the worst state this handler can be in, and a 200 would tell the provider to stop asking.
+            console.error(`NOWPayments payment ${paymentId} could not be recorded: ${opened.reason}`);
+            ipnLog.record({ outcome: 'refused', detail: opened.reason, paymentId, status: paymentStatus });
+            return refuse(500, 'Deposit could not be recorded.');
+        }
+
+        // From here it is an ordinary deposit: the pipeline below settles it on the same terms as
+        // any other, including the `provider_payment_id` match, which the insert satisfied by
+        // construction, and the amount check, which passes because the row's amount *is* the amount
+        // the provider just reported.
+        depositId = String(opened.depositId);
         ipnLog.record({
             outcome: 'accepted',
-            detail: 'Child payment acknowledged; the parent callback settles the deposit.',
+            detail: opened.created
+                ? `Deposit opened as deposit ${depositId} from the permanent address.`
+                : `Deposit already open as deposit ${depositId}.`,
             paymentId,
             orderId: depositId,
             status: paymentStatus,
         });
-        return res.status(200).send('OK');
+    } else if (!/^\d+$/.test(depositId)) {
+        // A first payment is identified by this app's own deposit id. Checked here rather than
+        // above because a payment to a permanent address carries the *minting* payment as its
+        // `order_id`, or none at all, and rejecting it before the branch above would make every
+        // such payment unprocessable and retry forever.
+        return refuse(
+            400,
+            `Field check failed (order_id=${depositId || 'none'} status=${paymentStatus || 'none'}).`,
+            { paymentId, orderId: depositId, status: paymentStatus }
+        );
     }
 
     let client;
@@ -1338,162 +1579,6 @@ async function nowPaymentsIpn(req, res) {
     }
 }
 
-async function stripeWebhook(req, res) {
-    const stripe = getStripeClient();
-    // The two halves are reported separately. "Not configured" sent an operator to the
-    // dashboard for a secret they had already pasted into `.env` and could not tell whether
-    // it was the key or the signing secret that was wrong, or whether a placeholder was
-    // still sitting in one of them. Stripe retries a 503, so a temporarily unconfigured
-    // deployment recovers the events itself once the fix is deployed.
-    const problems = stripeConfigurationProblems();
-    if (problems.length > 0) {
-        console.error(`Stripe webhook received but the app is not configured: ${problems.join(' ')}`);
-        return res.status(503).send(`Stripe webhooks are not configured. ${problems.join(' ')}`);
-    }
-    if (!stripe) {
-        return res.status(503).send('Stripe webhooks are not configured.');
-    }
-
-    const webhookSecret = getStripeWebhookSecret();
-
-    let event;
-    try {
-        event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), webhookSecret);
-    } catch (error) {
-        // A signature that will not verify is either a wrong secret or something forging a
-        // callback. Neither is safe to act on, and the body of the error names the
-        // difference: Stripe's own message says which.
-        console.error(`Stripe webhook signature verification failed: ${error.message}`);
-        return res.status(400).send(`Invalid Stripe signature: ${error.message}`);
-    }
-
-    const isCrediting = STRIPE_CREDITING_EVENT_TYPES.has(event.type);
-    const isExpiry = STRIPE_EXPIRING_EVENT_TYPES.has(event.type);
-    const isFailure = STRIPE_FAILING_EVENT_TYPES.has(event.type);
-    if (!isCrediting && !isExpiry && !isFailure) {
-        return res.status(200).send('Ignored.');
-    }
-
-    // Two distinct "the checkout will not complete" events, and they arrive at
-    // different moments. `expired` fires 24 hours after an abandoned session;
-    // `async_payment_failed` fires once a slow payment method has tried and been
-    // rejected. Without the second, a failed bank transfer left the deposit row
-    // pending until the reconciliation sweep's `stuckDeposits` check noticed it --
-    // which is a warning about a stale row, not a report about a failed payment.
-    const session = event.data.object;
-    const depositId = String(session.metadata?.deposit_id || '');
-    if (!/^\d+$/.test(depositId)) return res.status(400).send('Deposit metadata is invalid.');
-
-    // A crediting event only counts if Stripe says the money is in. A status event
-    // (`expired`, `async_payment_failed`) is actionable regardless of what
-    // `payment_status` reads at the moment of delivery.
-    if (isCrediting && session.payment_status !== 'paid') {
-        return res.status(200).send('Payment not complete.');
-    }
-
-    let client;
-    let credited = null;
-    let statusChanged = false;
-    try {
-        client = await pool.connect();
-        await client.query('BEGIN');
-
-        const depositResult = await client.query(
-            `SELECT id, user_id, amount, provider_payment_id, credited_at
-             FROM deposits WHERE id = $1 AND provider = 'stripe' FOR UPDATE`,
-            [depositId]
-        );
-        const deposit = depositResult.rows[0];
-        if (!deposit) {
-            await client.query('ROLLBACK');
-            return res.status(400).send('No deposit for this event.');
-        }
-        if (session.currency !== 'usd' ||
-            Number(session.amount_total) !== Math.round(Number(deposit.amount) * 100)) {
-            await client.query('ROLLBACK');
-            return res.status(400).send('Payment amount or currency does not match the deposit.');
-        }
-        if (deposit.provider_payment_id !== null &&
-            deposit.provider_payment_id !== undefined &&
-            deposit.provider_payment_id !== session.id) {
-            await client.query('ROLLBACK');
-            return res.status(400).send('Payment id does not match the deposit.');
-        }
-
-        // Same adopt-the-race reasoning as the NOWPayments handler: if the
-        // create-session write lost the race with the first webhook, a matching
-        // signed event is allowed to stamp the id rather than being refused.
-        if (deposit.provider_payment_id === null || deposit.provider_payment_id === undefined) {
-            await client.query(
-                `UPDATE deposits SET provider_payment_id = $1, updated_at = NOW()
-                 WHERE id = $2 AND provider_payment_id IS NULL`,
-                [session.id, deposit.id]
-            );
-        }
-
-        const eventInsert = await client.query(
-            `INSERT INTO payment_provider_events (provider, event_id)
-             VALUES ('stripe', $1) ON CONFLICT DO NOTHING RETURNING id`,
-            [event.id]
-        );
-        if (eventInsert.rows.length === 0 || deposit.credited_at) {
-            await client.query('COMMIT');
-            return res.status(200).send('Already processed.');
-        }
-
-        let failedReason = null;
-        if (isExpiry) {
-            statusChanged = await applyDepositStatus(client, deposit.id, 'failed');
-            failedReason = 'The card payment was not completed and the checkout session expired.';
-        } else if (isFailure) {
-            // The reason is captured so the deposit history can explain why the
-            // card never completed. Stripe does not always populate this field,
-            // so a sensible fallback is used.
-            statusChanged = await applyDepositStatus(client, deposit.id, 'failed');
-            failedReason = 'The bank did not complete this card payment.';
-        } else {
-            credited = await creditConfirmedDeposit(client, {
-                id: deposit.id,
-                ledger_source_id: `stripe:${session.id}`,
-            }, 'Confirmed Stripe card deposit');
-        }
-
-        await client.query('COMMIT');
-
-        // Same reasoning as the crypto path, and the same reason it happens here: the webhook
-        // is the only place a card deposit is noticed, so a credit that arrives without a
-        // receipt is a balance the owner cannot account for.
-        if (credited?.credited) {
-            notifyDepositCredited({ depositId: deposit.id }).catch((error) => {
-                console.error(`Deposit ${deposit.id}: receipt email failed:`, error.message);
-            });
-            eventNotifications.depositCredited({
-                userId: deposit.user_id,
-                depositId: deposit.id,
-                amount: credited.amount ?? deposit.amount,
-                creditedAt: credited.credited_at ?? null
-            });
-        } else if (statusChanged && failedReason) {
-            notifyDepositFailed({ depositId: deposit.id, reason: failedReason }).catch((error) => {
-                console.error(`Deposit ${deposit.id}: failure notice failed:`, error.message);
-            });
-            eventNotifications.depositFailed({
-                userId: deposit.user_id,
-                depositId: deposit.id,
-                amount: deposit.amount,
-                reason: failedReason
-            });
-        }
-        return res.status(200).send('OK');
-    } catch (error) {
-        if (client) await client.query('ROLLBACK').catch(() => {});
-        console.error('Stripe webhook processing failed:', error.message);
-        return res.status(500).send('Could not process Stripe event.');
-    } finally {
-        if (client) client.release();
-    }
-}
-
 /**
  * Whether a deposit can still be paid, and the instructions to do it.
  *
@@ -1544,8 +1629,8 @@ async function payableInstructionsFor(deposit) {
 const paymentController = {
     providerOptions,
     createDeposit,
+    listDepositAddresses,
     nowPaymentsIpn,
-    stripeWebhook,
     payableInstructionsFor,
 };
 
@@ -1554,10 +1639,12 @@ module.exports = paymentController;
 // Attached to the module as well as the controller so tests and the receipt
 // route can import them without pulling in the whole object.
 module.exports.resetCryptoDepositOptionsCache = resetCryptoDepositOptionsCache;
+// The balance endpoint asks the same cached question the deposit picker does -- which assets can
+// this deployment actually accept -- so the wallet cannot advertise a coin the deposit form will
+// refuse. Cached for the same TTL and for the same reason: one provider read per five minutes
+// however many panels are asking.
+module.exports.getCryptoDepositOptions = getCryptoDepositOptions;
 module.exports.buildPaymentUri = buildPaymentUri;
-module.exports.isStripeConfigured = isStripeConfigured;
-module.exports.stripeConfigurationProblems = stripeConfigurationProblems;
-module.exports.resetStripeCardSuspension = stripeErrors.resetSuspension;
 // Exported for the tests that pin the "no minimum of our own" contract. The two message helpers
 // are exported because they are the part that has to keep working now that nothing gates on the
 // figure up front: the provider is the only thing enforcing a floor, so its refusal is the only

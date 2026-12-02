@@ -67,13 +67,21 @@ test('a real parent id is still recognised', () => {
 test('the credit path does not use truthiness for parent_payment_id', () => {
     // Structural, so a later edit cannot quietly reintroduce the original bug behind a
     // passing unit test -- the function above would still be correct and still unused.
+    //
+    // Matched as a bare call rather than as `if (hasParentPayment(...))` because the check is not
+    // an `if` any more: it selects between two lookups, one for a repeat send and one for the very
+    // first payment to a permanent address. What matters is that the parent value reaches
+    // `hasParentPayment` at all, and that nothing reads it by truthiness.
     const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'controllers', 'paymentController.js'), 'utf8');
     assert.doesNotMatch(
         source,
         /if \(ipn\.parent_payment_id\)/,
         'the parent check is truthiness again'
     );
-    assert.match(source, /if \(hasParentPayment\(ipn\.parent_payment_id\)\)/, 'the hardened check is not the one in use');
+    assert.match(source, /hasParentPayment\(ipn\.parent_payment_id\)/, 'the hardened check is not the one in use');
+    // And the parent value must not be used as a guard anywhere else either, which is the same bug
+    // in a different shape -- `if (ipn.parent_payment_id && ...)`.
+    assert.doesNotMatch(source, /if \([^)\n]*\bipn\.parent_payment_id\b/, 'parent_payment_id guards a branch by truthiness');
 });
 
 test('the rest of the callback handling tolerates stringly-typed values', () => {

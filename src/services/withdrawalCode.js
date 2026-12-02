@@ -2,6 +2,7 @@ const { createHash, randomInt, timingSafeEqual } = require('node:crypto');
 const pool = require('../config/db');
 const { renderEmail, renderEmailText } = require('./emailLayout');
 const { sendEmail, isEmailConfigured } = require('./mailer');
+const { loadWithdrawalCodePreference } = require('./emailPreferences');
 
 /**
  * Confirms a withdrawal with a code sent to the account's own address.
@@ -188,6 +189,72 @@ async function clearWithdrawalCode(userId) {
     await pool.query(`DELETE FROM withdrawal_verification_codes WHERE user_id = $1`, [userId]);
 }
 
+/**
+ * Checks if a user requires a withdrawal code.
+ * Returns true if the code is required (default), false if user has disabled it.
+ */
+async function isWithdrawalCodeRequiredForUser(userId) {
+    return await loadWithdrawalCodePreference(userId);
+}
+
+/**
+ * Consumes a withdrawal code if it matches.
+ * If the user has disabled withdrawal codes, returns success without checking.
+ */
+async function consumeWithdrawalCode({ userId, amount, destination, code }) {
+    // Check if user has disabled withdrawal codes
+    const codeRequired = await isWithdrawalCodeRequiredForUser(userId);
+    if (!codeRequired) {
+        return { ok: true, reason: 'disabled' };
+    }
+    
+    const client = await pool.connect();
+    try {
+        const result = await client.query(
+            `SELECT id, code_hash, amount, destination, expires_at, attempts
+             FROM withdrawal_verification_codes
+             WHERE user_id = $1 AND consumed_at IS NULL
+             ORDER BY created_at DESC LIMIT 1`,
+            [userId]
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, reason: 'missing' };
+
+        if (row.expires_at < new Date()) {
+            await client.query('DELETE FROM withdrawal_verification_codes WHERE id = $1', [row.id]);
+            return { ok: false, reason: 'expired' };
+        }
+        if (Number(row.amount) !== Number(amount)) {
+            return { ok: false, reason: 'different' };
+        }
+        if (row.destination !== destination) {
+            return { ok: false, reason: 'different' };
+        }
+        if (!codeMatches(code, row.code_hash, userId)) {
+            const newAttempts = row.attempts + 1;
+            if (newAttempts >= MAX_ATTEMPTS) {
+                await client.query('DELETE FROM withdrawal_verification_codes WHERE id = $1', [row.id]);
+                return { ok: false, reason: 'exhausted' };
+            }
+            await client.query(
+                'UPDATE withdrawal_verification_codes SET attempts = $1 WHERE id = $2',
+                [newAttempts, row.id]
+            );
+            return { ok: false, reason: 'wrong' };
+        }
+        await client.query(
+            'UPDATE withdrawal_verification_codes SET consumed_at = NOW() WHERE id = $1',
+            [row.id]
+        );
+        return { ok: true };
+    } catch (error) {
+        console.error(`Could not consume withdrawal code for user ${userId}:`, error);
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 const FAILURE_MESSAGES = {
     missing: 'Confirm this withdrawal with the code we emailed you.',
     expired: 'That code has expired. Send yourself a new one.',
@@ -245,6 +312,7 @@ module.exports = {
     issueWithdrawalCode,
     consumeWithdrawalCode,
     clearWithdrawalCode,
+    isWithdrawalCodeRequiredForUser,
     failureMessage,
     sendWithdrawalCodeEmail,
     CODE_PATTERN,

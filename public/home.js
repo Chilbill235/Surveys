@@ -47,6 +47,8 @@ const FETCH_TIMEOUT_MS = 10_000;
 const LOAD_ERROR_MESSAGE = 'Offers could not be loaded right now.';
 
 document.addEventListener('DOMContentLoaded', () => {
+    initRevealOnScroll();
+    initFragmentTargets();
     loadHomeOffers();
 
     const retry = document.getElementById('home-offers-retry');
@@ -59,6 +61,114 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+
+/**
+ * Fades each section in as it comes into view.
+ *
+ * The point is not decoration. This page is a scroll -- hero, figures, steps, offers, questions --
+ * and a static page of five stacked blocks reads as a long list whatever it contains. Revealing
+ * them one at a time gives the scroll a rhythm and, more usefully, tells a reader scrolling fast
+ * that there is another section arriving rather than that the page has ended.
+ *
+ * Built on `IntersectionObserver` rather than a scroll listener, because the listener version
+ * fires on every frame of a scroll and recomputes every element's position to answer a question
+ * the browser will answer on its own.
+ *
+ * Skipped entirely under `prefers-reduced-motion`. This is not a nicety: the animation is
+ * `opacity` and `translateY`, and a reduced-motion setting means exactly that the reader has asked
+ * for nothing on screen to move. Applying it anyway would be the one part of this feature a reader
+ * cannot opt out of, which makes it the one part that must be opt-in for everyone else too.
+ *
+ * `unobserve` after the first reveal. A section that animated once and then kept its observer
+ * would re-run the entrance every time it scrolled back into view, which turns a page you can
+ * re-read into a page that keeps restarting at you.
+ */
+function initRevealOnScroll() {
+    const sections = document.querySelectorAll('.home-shell > section');
+    if (!sections.length) return;
+
+    // Asked once, up front, and the whole feature is skipped on a yes. This is the same question
+    // the CSS could answer, but it is asked here because `prefers-reduced-motion` can change
+    // while the page is open and the classes are already on the elements by then.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    // No `IntersectionObserver` means a browser old enough that neither the animation nor the
+    // check above is worth having. The sections are visible by default -- the class that hides
+    // them is added below, and only when the observer exists -- so this branch is a no-op and
+    // the page reads as static, which is correct.
+    if (typeof IntersectionObserver !== 'function') return;
+
+    for (const section of sections) {
+        // The hero is above the fold on every width, so revealing it is a flash of nothing and
+        // then the page -- the reader arrives after it has already animated, or catches it
+        // half-done. Everything below it is genuinely arrived at.
+        if (section.classList.contains('home-hero')) continue;
+        section.classList.add('will-reveal');
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            entry.target.classList.add('is-revealed');
+            observer.unobserve(entry.target);
+        }
+    }, {
+        // A section is most of a viewport tall, so the only moment it is genuinely "entering" is
+        // before its top edge crosses the bottom of the screen. `rootMargin` shifts the boundary
+        // up by 8% of the viewport so the animation starts just before it is visible, rather than
+        // after -- a card that fades in once it is already on screen reads as a glitch.
+        rootMargin: '0px 0px -8% 0px',
+        threshold: 0.05,
+    });
+
+    for (const section of sections) {
+        if (section.classList.contains('will-reveal')) observer.observe(section);
+    }
+}
+
+/**
+ * Makes a `#` link land on something the reader can actually see or act on.
+ *
+ * Both cases come from real links on real pages -- the footer here, and the footers of every other
+ * page, which all point at `/#home-faq`:
+ *
+ *   1. A `<details>` that is closed. The donation form is behind one. A fragment target on a
+ *      closed `<details>` scrolls to it with the panel shut, so the link appears to do nothing.
+ *      Opening it is what makes the link mean anything.
+ *
+ *   2. A section that has not been revealed yet. `initRevealOnScroll` hides sections until the
+ *      observer fires, and a native jump can land before that callback runs, leaving the reader at
+ *      a blank block and a fair conclusion that the page is broken.
+ *
+ * The reveal case is fixed here rather than by disabling the animation, because the animation is
+ * worth keeping for the rest of the page. Both classes are applied in the same task as the paint,
+ * so the one section that was jumped to simply never animates and the rest of the page does.
+ *
+ * `hashchange` is handled as well as the initial load, since "see how it works" and "frequently
+ * asked" are same-page links once the reader is already on this page. Native fragment navigation
+ * scrolls on its own, but it does not open a `<details>`, which is the case that actually needs
+ * JavaScript here.
+ */
+function initFragmentTargets() {
+    const openFragmentTarget = () => {
+        const target = document.getElementById(window.location.hash.slice(1));
+        if (!target) return;
+
+        // `<details>` exposes `open` as a boolean; a `<section>` does not have the property at all,
+        // so this tests for the element being a disclosure rather than for a truthy value.
+        if (typeof target.open === 'boolean') target.open = true;
+
+        const section = target.closest('section');
+        if (section) section.classList.add('is-revealed');
+
+        // Left at the default `auto` behaviour on purpose, so this respects `prefers-reduced-motion`
+        // exactly as the browser handles a fragment the reader clicked themselves.
+        target.scrollIntoView();
+    };
+
+    openFragmentTarget();
+    window.addEventListener('hashchange', openFragmentTarget);
+}
 
 function formatMoney(value) {
     const amount = Number(value);

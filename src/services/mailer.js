@@ -19,24 +19,32 @@ const RESEND_ENDPOINT = 'https://api.resend.com/emails';
  * supported for a deployment that has done that verification.
  */
 
-/** The provider name, from configuration, or inferred from whichever key is present. */
-function emailProvider() {
-    const requested = String(process.env.EMAIL_PROVIDER || '').trim().toLowerCase();
+/**
+ * The provider name, from configuration, or inferred from whichever key is present.
+ *
+ * `env` is a parameter rather than a direct `process.env` read so that the startup diagnostics can
+ * describe an arbitrary environment. Without it, `serviceConfigurationProblems(env)` reported on
+ * the environment it was handed for the NOWPayments and cron secrets while quietly reporting on
+ * the real one for email -- which is how a deployment carrying `.env.example` placeholders was able
+ * to answer "email looks configured" from the local `.env` next to it.
+ */
+function emailProvider(env = process.env) {
+    const requested = String(env.EMAIL_PROVIDER || '').trim().toLowerCase();
     if (requested === 'brevo' || requested === 'resend') return requested;
     // Inferred only as a convenience, and Brevo wins the tie because it is the one that works
     // without a domain. An explicit `EMAIL_PROVIDER` always overrides this.
-    if (process.env.BREVO_API_KEY) return 'brevo';
-    if (process.env.RESEND_API_KEY) return 'resend';
+    if (env.BREVO_API_KEY) return 'brevo';
+    if (env.RESEND_API_KEY) return 'resend';
     return null;
 }
 
 /** The registered sender address. Brevo rejects a `from` it has not verified. */
-function senderAddress() {
-    return String(process.env.EMAIL_FROM || '').trim();
+function senderAddress(env = process.env) {
+    return String(env.EMAIL_FROM || '').trim();
 }
 
-function senderName() {
-    return String(process.env.EMAIL_FROM_NAME || 'RewardZone').trim();
+function senderName(env = process.env) {
+    return String(env.EMAIL_FROM_NAME || 'RewardZone').trim();
 }
 
 /**
@@ -46,26 +54,26 @@ function senderName() {
  * confirmed is worse than a refused registration, because the user is told to check an inbox
  * that will never receive anything.
  */
-function isEmailConfigured() {
-    if (!senderAddress()) return false;
-    const provider = emailProvider();
-    if (provider === 'brevo') return Boolean(process.env.BREVO_API_KEY);
-    if (provider === 'resend') return Boolean(process.env.RESEND_API_KEY);
+function isEmailConfigured(env = process.env) {
+    if (!senderAddress(env)) return false;
+    const provider = emailProvider(env);
+    if (provider === 'brevo') return Boolean(env.BREVO_API_KEY);
+    if (provider === 'resend') return Boolean(env.RESEND_API_KEY);
     return false;
 }
 
 /** A short, non-secret description of the setup, for start-up logs and diagnostics. */
-function emailConfiguration() {
-    const provider = emailProvider();
+function emailConfiguration(env = process.env) {
+    const provider = emailProvider(env);
     return {
         provider,
-        configured: isEmailConfigured(),
-        sender: senderAddress() || null,
-        senderName: senderName(),
+        configured: isEmailConfigured(env),
+        sender: senderAddress(env) || null,
+        senderName: senderName(env),
         // Never the key itself. Enough to tell "set" from "set but wrong".
         apiKeyPresent: provider === 'brevo'
-            ? Boolean(process.env.BREVO_API_KEY)
-            : Boolean(process.env.RESEND_API_KEY)
+            ? Boolean(env.BREVO_API_KEY)
+            : Boolean(env.RESEND_API_KEY)
     };
 }
 

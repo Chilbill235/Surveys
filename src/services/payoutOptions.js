@@ -97,10 +97,20 @@ const cryptoDestinations = [
     }
 ];
 
-const fiatMethods = [
-    { value: 'paypal', label: 'PayPal', hint: 'A PayPal email address. Payouts are manually reviewed.' },
-    { value: 'venmo', label: 'Venmo', hint: 'A Venmo handle (@username). Transfers are manually reviewed.' }
-];
+/**
+ * Fiat payout methods.
+ *
+ * Empty, and deliberately not deleted. This app pays out in crypto only: a PayPal or Venmo
+ * payout is paid by an operator reading a queue, which is a different product with a different
+ * set of failure modes, and offering it here meant offering a method whose delivery depends on
+ * somebody being at a desk.
+ *
+ * The array is kept rather than removed so the withdrawal code's shape does not change -- it
+ * spreads this list into the options it returns and branches on a match. An empty list makes that
+ * spread produce nothing, which is the answer we want, and it leaves one place to add a method
+ * back if that decision is ever reversed.
+ */
+const fiatMethods = [];
 
 /**
  * App-level withdrawal bounds, in USD.

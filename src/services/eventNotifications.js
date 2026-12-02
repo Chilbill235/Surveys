@@ -194,6 +194,48 @@ function withdrawalConfirming({ userId, withdrawalId, amount }) {
 }
 
 /**
+ * A deposit the user closed before paying.
+ *
+ * Its own category rather than a reuse of `deposit_failed`, because the two mean opposite things
+ * to the person who caused them: a failure is something that went wrong, this is something they
+ * chose. They share the receipt as a destination -- that page can show both -- and share nothing
+ * else.
+ *
+ * This one was missing entirely, which is the shape of bug a notification system fails in: the
+ * status changed, the row is visible on the account page, the email never went out either, and
+ * the only trace was a status the reader has to already know to look for.
+ */
+function depositCancelled({ userId, depositId, amount }) {
+    return recordInBackground({
+        userId,
+        category: 'deposit_cancelled',
+        recordId: depositId,
+        tone: 'warning',
+        title: 'Deposit cancelled',
+        message: `Your deposit of $${format(amount)} was cancelled and is no longer waiting for payment.`,
+        href: `/receipt/deposit/${encodeURIComponent(depositId)}`
+    });
+}
+
+/**
+ * A withdrawal the user closed before it was paid.
+ *
+ * The balance was never debited, so there is no refund to report -- the notice is here so that a
+ * reader who pressed Cancel and then looked at the bell has not been left wondering whether it
+ * worked. Silence on a cancellation reads as a failure of the button.
+ */
+function withdrawalCancelled({ userId, withdrawalId, amount }) {
+    return recordInBackground({
+        userId,
+        category: 'withdrawal_cancelled',
+        recordId: withdrawalId,
+        tone: 'warning',
+        title: 'Withdrawal cancelled',
+        message: `Your withdrawal of $${format(amount)} was cancelled. Nothing was sent and nothing left your balance.`
+    });
+}
+
+/**
  * A `format` that cannot throw.
  *
  * The amount is already stored as a numeric string, and a notification is the last thing that
@@ -216,5 +258,62 @@ module.exports = {
     withdrawalSending,
     withdrawalConfirming,
     withdrawalPaid,
-    withdrawalFailed
+    withdrawalFailed,
+    depositCancelled,
+    withdrawalCancelled,
+    referralEarned,
+    tipReceived
 };
+
+/**
+ * Somebody tipped this account.
+ *
+ * Written after the transfer commits, never inside it. The money has already moved between two
+ * internal balances, so a failure here is a missing notice rather than a failed tip, and it must
+ * not be able to roll the transfer back.
+ *
+ * The record id is the tip's, not the recipient's: this is one event about one transfer, and the
+ * unique index is on (user_id, category, record_id), so two tips in a session are two rows rather
+ * than the second colliding with the first.
+ *
+ * `senderUsername` is omitted from the sentence rather than guessed. The send is what the reader
+ * wants to know about, and the name is in the panel's tip history where they can look it up --
+ * a notice that named the wrong account would be worse than one that named none.
+ */
+function tipReceived({ recipientId, amount, senderUsername }) {
+    const who = senderUsername ? ` from ${senderUsername}` : '';
+    return recordInBackground({
+        userId: recipientId,
+        category: 'tip_received',
+        recordId: `${Date.now()}`,
+        tone: 'success',
+        title: 'Tip received',
+        message: `You were tipped $${format(amount)}${who}.`,
+        href: null
+    });
+}
+
+/**
+ * Someone signed up with this account's code and confirmed their email.
+ *
+ * The notification is written from the same transaction that credits the referrer, so the two
+ * cannot disagree: if the earnings figure moved, the reader has a notice about it. The record id
+ * is the *referrer's* id rather than the referral's, because the unique index is on
+ * (user_id, category, record_id) and the notice belongs to the person being credited -- two
+ * referrals in one session are two events, and they need two rows.
+ *
+ * `href` is left null like the deposit credit. The Affiliates panel is the destination, and it
+ * derives its own data from the profile, so a stored link would go stale the moment the panel's
+ * rendering changed.
+ */
+function referralEarned({ referrerId, amount, total }) {
+    return recordInBackground({
+        userId: referrerId,
+        category: 'referral',
+        recordId: referrerId,
+        tone: 'success',
+        title: 'Referral earned',
+        message: `Someone signed up with your code and you've earned $${format(amount)}. Total: $${format(total)}.`,
+        href: null
+    });
+}

@@ -118,6 +118,12 @@ function runUpdate(payload, {
         updateDepositFields() {},
         renderHistoryInto() {},
         paintDepositStatus() {},
+        // The account page's live activity panel, painted from the same payload. Stubbed like
+        // `renderHistoryInto` above: it is a DOM side effect of this function and none of these
+        // tests are about it. Without the stub the extracted function hits a ReferenceError on a
+        // name that exists in the browser and not in this harness, and every test in the file
+        // fails for a reason unrelated to what any of them assert.
+        renderLiveActivity() {},
         notifyDepositConfirmed: (item) => notified.deposit.push(item),
         notifyWithdrawalPaid: (item) => notified.withdrawalPaid.push(item),
         notifyWithdrawalFailed: (item) => notified.withdrawalFailed.push(item),
@@ -555,8 +561,19 @@ test('the list of payments renders without announcing anything', () => {
             `the payment list still reaches for ${forbidden}, so a list load can consume or steal a notification`
         );
     }
-    // It still renders, and still counts what has settled for the balance refresh.
-    assert.match(body, /buildHistoryRow\(item, kind\)/, 'the payment list no longer renders rows');
+    // It still renders, and still counts what has settled for the balance refresh. The rendering moved
+    // into `renderDialogHistoryPage` when the dialogs started paging their history, so the
+    // assertion is on the delegation rather than on the loop that used to be inline here.
+    assert.match(
+        body,
+        /renderDialogHistoryPage\(\s*containerId,\s*kind,/,
+        'the payment list no longer renders rows'
+    );
+    assert.match(
+        body,
+        /const settledCount = renderDialogHistoryPage\(/,
+        'the settled count is no longer read back from the render'
+    );
 });
 
 test('a second deposit crediting while the success screen is open is still announced', () => {

@@ -1,5 +1,5 @@
 /**
- * Row answers for the reads the money-email notifications add to a query.
+ * Row answers for the reads the deposit notifications add to a query.
  *
  * Every test that stubs the pool does it with a long chain of `if (/regex/.test(sql))` and
  * ends in `throw new Error('Unexpected test query')`. That is the right design -- an
@@ -18,7 +18,13 @@ const EMAIL = 'depositor@example.com';
 
 /** The two shapes: the bare user lookup, and the deposit joined to its owner. */
 const PATTERNS = [
-    /SELECT\s+email,\s*balance,\s*money_emails_enabled\s+FROM\s+users/i,
+    // `[^)]*` between the columns and `FROM` rather than a named third column. This used to
+    // match `SELECT email, balance, money_emails_enabled FROM users`, and when that column
+    // stopped being selected the pattern stopped matching -- silently, because a pattern that
+    // does not match just falls through to the "unexpected query" arm, and the notification
+    // swallows that in its own catch. The column list is what makes this a user lookup, not
+    // which columns are in it.
+    /SELECT\s+email[^)]*\s+FROM\s+users/i,
     /FROM\s+deposits\s+d\s+JOIN\s+users\s+u\s+ON\s+u\.id\s*=\s*d\.user_id/i,
     // The durable notification write, answered here for the same reason as the reads above. It is
     // recorded through `recordInBackground`, which swallows its own failures, so a stub that does
@@ -70,13 +76,12 @@ function notificationRows(query, options = {}) {
                 status: 'confirmed',
                 provider_payment_id: 'pay-test-1',
                 email: EMAIL,
-                balance,
-                money_emails_enabled: true
+                balance
             }]
         };
     }
 
-    return { rows: [{ email: EMAIL, balance, money_emails_enabled: true }] };
+    return { rows: [{ email: EMAIL, balance }] };
 }
 
 module.exports = { notificationRows, NOTIFICATION_TEST_EMAIL: EMAIL };

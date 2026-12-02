@@ -25,7 +25,8 @@ const pool = require('../config/db');
  */
 
 /** The column, named once so a rename is a single edit rather than a grep. */
-const COLUMN = 'money_emails_enabled';
+const MONEY_EMAIL_COLUMN = 'money_emails_enabled';
+const WITHDRAWAL_CODE_COLUMN = 'withdrawal_code_required';
 
 /**
  * Normalises a raw column value to the decision the callers act on.
@@ -49,7 +50,21 @@ function isMoneyEmailEnabled(value) {
 }
 
 /**
- * The current setting for one user, defaulting to enabled.
+ * Normalises the withdrawal_code_required column.
+ * Defaults to true (code required) for safety.
+ */
+function isWithdrawalCodeRequired(value) {
+    if (value === null || value === undefined) return true;
+    if (typeof value === 'boolean') return value;
+    const normalised = String(value).trim().toLowerCase();
+    if (normalised === 'f' || normalised === 'false' || normalised === '0' || normalised === 'no' || normalised === 'off') {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The current money email setting for one user, defaulting to enabled.
  *
  * Returns rather than throws: every caller is an email path that is already inside a
  * try/catch whose job is to report a missing message, and a thrown read here would be
@@ -58,10 +73,10 @@ function isMoneyEmailEnabled(value) {
 async function loadMoneyEmailPreference(userId) {
     try {
         const result = await pool.query(
-            `SELECT ${COLUMN} FROM users WHERE id = $1`,
+            `SELECT ${MONEY_EMAIL_COLUMN} FROM users WHERE id = $1`,
             [userId]
         );
-        return isMoneyEmailEnabled(result.rows[0]?.[COLUMN]);
+        return isMoneyEmailEnabled(result.rows[0]?.[MONEY_EMAIL_COLUMN]);
     } catch (error) {
         console.error(`Email preference for user ${userId} could not be read (${error.message}); sending anyway.`);
         return true;
@@ -69,7 +84,23 @@ async function loadMoneyEmailPreference(userId) {
 }
 
 /**
- * Writes the setting.
+ * The current withdrawal code requirement setting for one user, defaulting to enabled.
+ */
+async function loadWithdrawalCodePreference(userId) {
+    try {
+        const result = await pool.query(
+            `SELECT ${WITHDRAWAL_CODE_COLUMN} FROM users WHERE id = $1`,
+            [userId]
+        );
+        return isWithdrawalCodeRequired(result.rows[0]?.[WITHDRAWAL_CODE_COLUMN]);
+    } catch (error) {
+        console.error(`Withdrawal code preference for user ${userId} could not be read (${error.message}); requiring code anyway.`);
+        return true;
+    }
+}
+
+/**
+ * Writes the money email setting.
  *
  * Returns the value actually stored, read back from the row rather than echoed from the
  * argument, so a caller that reports the new state to the user is reporting what the
@@ -82,11 +113,26 @@ async function setMoneyEmailPreference(userId, enabled) {
     // from, and writing it here fails every save with
     // `column "updated_at" of relation "users" does not exist`.
     const result = await pool.query(
-        `UPDATE users SET ${COLUMN} = $1 WHERE id = $2 RETURNING ${COLUMN}`,
+        `UPDATE users SET ${MONEY_EMAIL_COLUMN} = $1 WHERE id = $2 RETURNING ${MONEY_EMAIL_COLUMN}`,
         [Boolean(enabled), userId]
     );
     if (result.rows.length === 0) return null;
-    return isMoneyEmailEnabled(result.rows[0][COLUMN]);
+    return isMoneyEmailEnabled(result.rows[0][MONEY_EMAIL_COLUMN]);
+}
+
+/**
+ * Writes the withdrawal code requirement setting.
+ *
+ * Returns the value actually stored, read back from the row rather than echoed from the
+ * argument. Returns `null` when there is no such user.
+ */
+async function setWithdrawalCodePreference(userId, enabled) {
+    const result = await pool.query(
+        `UPDATE users SET ${WITHDRAWAL_CODE_COLUMN} = $1 WHERE id = $2 RETURNING ${WITHDRAWAL_CODE_COLUMN}`,
+        [Boolean(enabled), userId]
+    );
+    if (result.rows.length === 0) return null;
+    return isWithdrawalCodeRequired(result.rows[0][WITHDRAWAL_CODE_COLUMN]);
 }
 
 /**
@@ -101,7 +147,7 @@ function describePolicy() {
         alwaysOn: [
             { key: 'verify', label: 'Confirm your email address' },
             { key: 'reset', label: 'Reset your password' },
-            { key: 'withdrawal-code', label: 'The code that authorises a withdrawal' }
+            { key: 'withdrawal-code', label: 'The code that authorises a withdrawal (can be disabled in settings)' }
         ],
         switchable: [
             { key: 'deposit-instructions', label: 'Deposit instructions, with the address and amount to send' },
@@ -115,9 +161,13 @@ function describePolicy() {
 }
 
 module.exports = {
-    COLUMN,
+    MONEY_EMAIL_COLUMN,
+    WITHDRAWAL_CODE_COLUMN,
     isMoneyEmailEnabled,
+    isWithdrawalCodeRequired,
     loadMoneyEmailPreference,
+    loadWithdrawalCodePreference,
     setMoneyEmailPreference,
+    setWithdrawalCodePreference,
     describePolicy
 };

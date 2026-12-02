@@ -43,12 +43,10 @@ async function withFakeDb(body, handlers = {}) {
     const poolPath = require.resolve('../src/config/db');
     const resolutionPath = require.resolve('../src/services/withdrawalResolution');
     const emailsPath = require.resolve('../src/services/payoutEmails');
-    const prefsPath = require.resolve('../src/services/emailPreferences');
 
     const originalPool = require.cache[poolPath];
     const originalResolution = require.cache[resolutionPath];
     const originalEmails = require.cache[emailsPath];
-    const originalPrefs = require.cache[prefsPath];
 
     const connect = async () => {
         await client.query('BEGIN');
@@ -64,10 +62,6 @@ async function withFakeDb(body, handlers = {}) {
             sendWithdrawalSentEmail: async () => {}
         }
     };
-    require.cache[prefsPath] = {
-        id: prefsPath, filename: prefsPath, loaded: true,
-        exports: { COLUMN: 'money_emails_enabled', isMoneyEmailEnabled: () => true }
-    };
     delete require.cache[resolutionPath];
 
     try {
@@ -77,7 +71,6 @@ async function withFakeDb(body, handlers = {}) {
     } finally {
         if (originalPool) require.cache[poolPath] = originalPool; else delete require.cache[poolPath];
         if (originalEmails) require.cache[emailsPath] = originalEmails; else delete require.cache[emailsPath];
-        if (originalPrefs) require.cache[prefsPath] = originalPrefs; else delete require.cache[prefsPath];
         if (originalResolution) require.cache[resolutionPath] = originalResolution;
         else delete require.cache[resolutionPath];
     }
@@ -90,7 +83,7 @@ function cancellableRow(overrides = {}) {
             id: 7, user_id: 3, amount: '25.00', status: 'pending', payment_method: 'crypto',
             provider_reference: null, payout_status: null, payout_claimed_at: null,
             batch_id: null, payout_provider_id: null, payout_submitted_at: null,
-            user_email: 'u@example.test', user_money_emails: true,
+            user_email: 'u@example.test',
             ...overrides
         }],
         rowCount: 1

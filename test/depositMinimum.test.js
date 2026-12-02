@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -116,21 +116,63 @@ test('a missing floor is omitted rather than invented', () => {
     assert.match(message, /BCH/, 'the coin is still named when the floor is not');
 });
 
-test('the amount box does not enforce a crypto minimum', () => {
-    // Checked against the shipped source because the box is what the user actually fights with.
-    // A `min` above a cent here is a disabled button, whatever the server thinks.
+test('the amount box is gone, so there is no floor for it to enforce', () => {
+    // This used to assert that the box's floor was a bare sub-cent guard rather than the provider's
+    // quote. That question is now moot: the field does not exist on any page. Asserted on all three
+    // pages rather than one, because the form is duplicated markup and removing it from the account
+    // page alone would leave the same defect live on the other two.
+    for (const file of ['index.html', 'history.html', 'account.html']) {
+        const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+        assert.doesNotMatch(html, /id="deposit-amount"/, `the amount box is still in ${file}`);
+        // The USD suffix and the $ symbol existed only to frame that number.
+        assert.doesNotMatch(html, /deposit-amount-field/, `the amount field wrapper is still in ${file}`);
+    }
     const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-    const start = appSource.indexOf('function minimumForSelectedCurrency(');
-    assert.notEqual(start, -1, 'minimumForSelectedCurrency is not in public/app.js');
-    const body = appSource.slice(start, appSource.indexOf('}', start));
-    assert.match(body, /crypto/, 'the crypto branch was removed');
-    assert.match(body, /0\.01/, 'crypto no longer falls back to a sub-cent floor');
+    assert.doesNotMatch(appSource, /minimumForSelectedCurrency/, 'a deposit floor helper is back');
+    // `appMinimumUsd` is the card floor. It must not creep into a form that has no amount at all.
+    assert.doesNotMatch(appSource, /appMinimumUsd[^\n]*deposit/i, 'a card floor reached the deposit form');
 });
 
+test('the card path is gone from the deposit form entirely', () => {
+    // Card deposits were removed rather than hidden, so what has to hold is that nothing in the
+    // form can select one, read card availability, or offer a hosted checkout. Each of those was
+    // a separate route by which a deployment with Stripe keys but no crypto provider could
+    // present a deposit form whose only submission path was unreachable.
+    const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert.doesNotMatch(appSource, /data-deposit-method/, 'a payment method picker is rebuilt');
+    assert.doesNotMatch(appSource, /stripeAvailable/, 'the form reads card availability again');
+    assert.doesNotMatch(appSource, /Continue to secure checkout/, 'the card checkout label is back');
+    assert.doesNotMatch(appSource, /depositState\.method/, 'the form can select a method again');
+});
+
+// Brace-matched rather than sliced to the next function name. Slicing to a named sentinel fails
+    // open: when that sentinel is deleted, `indexOf` returns -1 and the slice silently runs to the
+    // end of the file, so the assertions are made against the whole script and pass or fail for
+    // reasons that have nothing to do with the function under test.
+function extractFunctionFrom(text, name) {
+    const start = text.indexOf(`function ${name}(`);
+    assert.notEqual(start, -1, `${name} is not in public/app.js`);
+    const bodyStart = text.indexOf('{', start);
+    let depth = 0;
+    for (let i = bodyStart; i < text.length; i += 1) {
+        if (text[i] === '{') depth += 1;
+        else if (text[i] === '}') {
+            depth -= 1;
+            if (depth === 0) return text.slice(start, i + 1);
+        }
+    }
+    throw new Error(`unbalanced braces while extracting ${name}`);
+}
+
 test('the submit button is never disabled because of the amount', () => {
-    // The failure the user reported: a form that would not submit, with nothing to explain it.
-    // This asserts on the shipped text, because the regression is a disabled control, which no
-    // unit test of a helper would have caught.
+    // The failure this file was written against: a form that would not submit, with nothing to
+    // explain it. Asserted on the shipped text, because the regression is a disabled control,
+    // which no unit test of a helper would have caught.
+    //
+    // The old gate lived in `validateDepositAmount` and bounded a number in the box. There is no
+    // number and no box, so the property is now asserted in the strongest available form: the only
+    // thing the button is ever enabled by is provider availability. If an amount check comes back
+    // it has to read the field, which no longer exists, so this also fails on that.
     const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
     const enableStart = appSource.indexOf('function setDepositSubmitEnabled(');
@@ -144,44 +186,53 @@ test('the submit button is never disabled because of the amount', () => {
         /BelowFloor/,
         'the submit button is disabled by the provider floor again'
     );
-
-    // And nothing else in the amount-validation path turns it off either.
-    const validateStart = appSource.indexOf('function validateDepositAmount(');
-    const validateBody = appSource.slice(validateStart, appSource.indexOf('function ', validateStart + 10));
     assert.doesNotMatch(
-        validateBody,
-        /submit\.disabled/,
-        'validateDepositAmount disables the submit button again'
+        enableBody,
+        /deposit-amount/,
+        'the submit button is gated on the removed amount field again'
     );
+
+    const fieldsStart = appSource.indexOf('function updateDepositFields(');
+    const fieldsBody = extractFunctionFrom(appSource, 'updateDepositFields');
+    assert.match(fieldsBody, /submit\.disabled = depositBlockedForAvailability\(\)/,
+        'the button is no longer enabled purely from availability');
+    assert.doesNotMatch(fieldsBody, /input\.value/, 'updateDepositFields rewrites the amount again');
+    assert.doesNotMatch(fieldsBody, /is-error/, 'the form annotates the amount again');
 });
 
 test('the amount-validation path annotates nothing and blocks nothing', () => {
-    // The gate, the disabled button and the "below the floor" banner have all been removed, so
-    // there is nothing left for this function to do beyond leaving the hint in a neutral state.
-    // Asserted as the absence of every one of those, because each was independently capable of
-    // blocking a deposit the provider would have taken.
+    // The gate, the disabled button and the "below the floor" banner have all been removed, and
+    // with them the validation function that used to sit in the way. Asserted as the absence of
+    // every one of those, because each was independently capable of blocking a deposit the
+    // provider would have taken -- and as the absence of the function itself, because a vestigial
+    // "validation" that can no longer validate anything is where a gate gets rebuilt.
     const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-    const validateStart = appSource.indexOf('function validateDepositAmount(');
-    const validateBody = appSource.slice(validateStart, appSource.indexOf('function ', validateStart + 10));
 
-    assert.doesNotMatch(validateBody, /classList\.add\(['"]is-error/, 'the hint is marked as an error again');
-    assert.match(
-        validateBody,
-        /classList\.remove\(['"]is-error/,
-        'a stale warning from an earlier version is never cleared'
-    );
-    assert.doesNotMatch(validateBody, /submit\.disabled/, 'the submit button is disabled again');
-    assert.doesNotMatch(validateBody, /minimums/, 'a provider floor is read again');
-    assert.doesNotMatch(validateBody, /input\.value/, 'the amount is rewritten again');
+    assert.doesNotMatch(appSource, /validateDepositAmount/,
+        'the amount-validation function is back and will be given something to do again');
+    assert.doesNotMatch(appSource, /providerMinimumForSelectedCurrency/,
+        'a per-coin provider floor helper is back');
+    assert.doesNotMatch(appSource, /deposit-swap-hint|below the floor for this coin/i,
+        'the below-the-floor banner is back');
 });
 
-test('a card deposit keeps its $1.00 floor', () => {
-    // The request was scoped to crypto. A card minimum is a real processing floor rather than a
-    // quoted guess, so removing it would have been scope creep in the other direction.
-    const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-    const start = appSource.indexOf('function minimumForSelectedCurrency(');
-    const body = appSource.slice(start, appSource.indexOf('}', start));
-    assert.match(body, /appMinimumUsd/, 'the card branch no longer uses the app minimum');
+test('availability is decided by crypto alone', () => {
+    // A deployment with Stripe keys and no crypto provider cannot take a deposit here, and the
+    // button must say so. Gating on `stripeAvailable || cryptoAvailable` is what left that
+    // deployment with a live button whose only submission path was unreachable.
+    const blocked = extractFunction('depositBlockedForAvailability');
+    assert.doesNotMatch(blocked, /stripeAvailable/, 'card availability can re-enable the form');
+    assert.match(blocked, /cryptoAvailable/, 'the gate no longer reads crypto availability');
+
+    const context = {
+        document: { getElementById: () => null },
+        depositState: { currency: 'bch', options: { stripeAvailable: true, cryptoAvailable: false } }
+    };
+    vm.runInContext(
+        `${blocked}\nthis.result = depositBlockedForAvailability();`,
+        vm.createContext(context)
+    );
+    assert.equal(context.result, true, 'a card-only deployment is not blocked');
 });
 
 /**

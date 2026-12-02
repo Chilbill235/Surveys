@@ -38,12 +38,12 @@ const CHROME_CANDIDATES = [
 /**
  * Every route the app serves, including the two that redirect.
  *
- * `/login` is in this list rather than absent-because-sign-in-pages-do-not-overflow. It is a
+ * `/u/login` is in this list rather than absent-because-sign-in-pages-do-not-overflow. It is a
  * new document with its own layout, and the reason a new document gets added to this list is
  * that nobody notices a problem on a page they do not visit. A sign-in form that overflows at
  * 320px is seen by the user who can least afford to be sent somewhere else.
  */
-const ROUTES = ['/', '/login', '/offers', '/account', '/demo', '/reset-password', '/terms', '/privacy', '/history', '/index.html'];
+const ROUTES = ['/', '/u/login', '/offers', '/account', '/demo', '/reset-password', '/terms', '/privacy', '/history', '/index.html'];
 
 const VIEWPORTS = [
     { label: 'phone', width: 390, height: 844 },

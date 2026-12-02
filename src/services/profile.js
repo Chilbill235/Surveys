@@ -295,7 +295,7 @@ function normaliseAvatar(input) {
  */
 async function loadProfile(userId) {
     const result = await pool.query(
-        'SELECT id, display_name, avatar_data, email FROM users WHERE id = $1',
+        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings FROM users WHERE id = $1',
         [userId]
     );
     const row = result.rows[0];
@@ -307,7 +307,21 @@ async function loadProfile(userId) {
         id: row.id ?? userId,
         displayName: row.display_name || null,
         avatarData: row.avatar_data || null,
-        email: row.email || null
+        email: row.email || null,
+        // The permanent name and the account's own share code. Both belong to the signed-in
+        // account and are returned to nobody else. `username` is read-only everywhere in the
+        // client and unchangeable in the database (migration 035); `referralCode` is derived
+        // from the username at registration and never revised.
+        //
+        // `displayName` above is the one that is freely editable. The two are separate columns
+        // precisely so that the other one can be frozen.
+        username: row.username || null,
+        referralCode: row.referral_code || null,
+        // The total earned through sharing this account's referral code. Written by nothing
+        // today, so it is 0.00 for every account -- but it is read from the database rather
+        // than hardcoded, so the moment a payout is wired up the panel shows the real number
+        // without a markup edit. See migration 036.
+        referralEarnings: Number(row.referral_earnings ?? 0)
     };
 }
 
@@ -341,7 +355,7 @@ async function saveProfile(userId, patch) {
     values.push(userId);
     const result = await pool.query(
         `UPDATE users SET ${columns.join(', ')} WHERE id = $${values.length}
-         RETURNING id, email, display_name, avatar_data`,
+         RETURNING id, email, display_name, avatar_data, username, referral_code, referral_earnings`,
         values
     );
 
@@ -353,11 +367,19 @@ async function saveProfile(userId, patch) {
         // fields it wrote would be a second, smaller version of this resource, and the
         // client's next move after a save is to paint the whole thing again -- at which point
         // the two answers disagree about what a profile is.
+        //
+        // `username` and `referralCode` are returned here precisely because this statement does
+        // not write them. They are in the `RETURNING` list so the answer carries the same keys as
+        // a read, and they come back unchanged, which is the correct answer: this endpoint
+        // cannot move them.
         profile: {
             id: row.id ?? userId,
             displayName: row.display_name || null,
             avatarData: row.avatar_data || null,
-            email: row.email || null
+            email: row.email || null,
+            username: row.username || null,
+            referralCode: row.referral_code || null,
+            referralEarnings: Number(row.referral_earnings ?? 0)
         }
     };
 }
@@ -370,5 +392,54 @@ module.exports = {
     normaliseDisplayName,
     normaliseAvatar,
     loadProfile,
-    saveProfile
+    saveProfile,
+    listReferrals
 };
+
+/**
+ * The accounts this one referred, newest first, with a page cap.
+ *
+ * The Affiliates panel shows the people a code has brought. That is a fact about the account --
+ * who signed up with its code -- and it is worth showing even when nobody has, because an empty
+ * list is the honest answer to "how many people have I referred" and reads as a working feature
+ * rather than a missing one.
+ *
+ * Bounded rather than unbounded. A referrer could in principle have many, and the panel renders
+ * them; pulling every row for a long-lived account is a single request that grows without limit.
+ * The cap is generous -- the panel shows the first page and the rest are a scroll away -- and
+ * it is enforced in the query, not in the caller, so the shape of the answer cannot change.
+ *
+ * The referrer is resolved from the caller's own id, so this endpoint cannot be asked about
+ * anybody else: `referred_by` is the account's own column, and the route scopes the query to it.
+ * A code is not a secret and an account's own referrals are not private, but they are not
+ * somebody else's to list, and scoping here means the route does not need an id in the path to
+ * guard.
+ *
+ * `username` and `display_name` are both returned. The list shows the account's permanent
+ * identifier, because that is what the referrer knows them by and what cannot change; the
+ * display name is shown alongside it when one has been set, because that is what the referrer
+ * would call them. Neither is sensitive -- both belong to the account being listed, and the
+ * listing is only ever the referrer's own -- so both are read directly rather than filtered.
+ */
+const REFERRALS_PAGE_SIZE = 20;
+
+async function listReferrals(userId, limit = REFERRALS_PAGE_SIZE) {
+    const capped = Math.min(Math.max(Number(limit) || REFERRALS_PAGE_SIZE, 1), 100);
+    const result = await pool.query(
+        `SELECT id, username, display_name, created_at
+         FROM users
+         WHERE referred_by = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT $2`,
+        [userId, capped]
+    );
+    return {
+        limit: capped,
+        rows: result.rows.map((row) => ({
+            id: row.id,
+            username: row.username,
+            displayName: row.display_name || null,
+            joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at
+        }))
+    };
+}

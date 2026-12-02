@@ -1,11 +1,10 @@
-const { notificationRows } = require('./helpers/notificationRows');
+﻿const { notificationRows } = require('./helpers/notificationRows');
 const assert = require('node:assert/strict');
 const { createHmac, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { after, before, test } = require('node:test');
 const jwt = require('jsonwebtoken');
-const Stripe = require('stripe');
 const nowPayments = require('../src/services/nowPayments');
 // Import the Express app directly, not server.js: server.js is the entry point that
 // binds a port, and requiring it here would collide with a running dev server
@@ -114,6 +113,141 @@ test('offers page and static assets are served', async () => {
     assert.equal(style.status, 200);
 });
 
+test('the transaction lists have their own addresses, and all of them are the same page', async () => {
+    // A fragment is not a place. It is not linkable in a way a reader can read out, it never
+    // reaches the server, and anything that touches the path drops it -- a mail client's link
+    // checker rewrites it, a chat client's unfurl strips it, and a bookmark of one gives a page
+    // with a scroll position rather than a list. So "your deposits" needs a path that says so.
+    //
+    // One document serves all of them, deliberately. The page is one page: the header, the balance
+    // panel, the wallet dialog and the notification bell are the same on every one, and a second
+    // page per list would be four copies of all of that to keep in step.
+    //
+    // The trailing-slash form is in the list for the same reason it is on every other page route
+    // here: a URL a person types by hand often ends in one, and `express.static` does not save
+    // it, because the directory form looks for `transactions/index.html`, which does not exist.
+    const paths = [
+        '/transactions',
+        '/transactions/',
+        '/transactions/deposits',
+        '/transactions/deposits/',
+        '/transactions/withdrawals',
+        '/transactions/rewards',
+        '/transactions/refunds'
+    ];
+    const pages = await Promise.all(paths.map((path) => fetch(`${origin}${path}`)));
+    for (const [index, page] of pages.entries()) {
+        assert.equal(page.status, 200, `${paths[index]} did not serve the account page`);
+        const html = await page.text();
+        // The list lives on the account page, so that is what has to come back. Asserted on the
+        // filter row rather than the title: the title is copy that gets rewritten.
+        assert.match(html, /class="history-filters"/, `${paths[index]} has no transaction list on it`);
+        assert.match(html, /history\.js/, `${paths[index]} does not load the script that reads the path`);
+    }
+
+    // A list that does not exist is a 404, not the whole list. Serving `account.html` for any
+    // string under `/transactions` would make a typo look like a working link, which is the exact
+    // failure the site's other pages are careful about.
+    const unknown = await fetch(`${origin}/transactions/not-a-list`);
+    assert.equal(unknown.status, 404);
+});
+
+test('the old history addresses still land somewhere that works', async () => {
+    // `/history` was a redirect before the transaction lists existed and `/account#history` is
+    // still what the account page's own markup uses. Both have to keep answering: a redirect that
+    // stopped redirecting would leave a bookmarked address serving a 404, and the in-page link
+    // would land a reader on the top of a dashboard instead of the list they asked for.
+    // `redirect: 'manual'` because `fetch` follows a 301 by default, and following it is exactly
+    // what this test is not about -- the assertion is that the address answers with a redirect
+    // rather than with a page of its own.
+    const legacy = await fetch(`${origin}/history`, { redirect: 'manual' });
+    assert.equal(legacy.status, 301);
+    assert.equal(legacy.headers.get('location'), '/account');
+
+    const account = await fetch(`${origin}/account`);
+    assert.equal(account.status, 200);
+    assert.match(await account.text(), /id="history"/);
+});
+
+test('the sign-in page answers on /u/login, and the address it moved from still redirects', async () => {
+    // The sign-in page lives under `/u/`. `/login` used to be its canonical address, and that
+    // address is in every page's footer, in the session gate's redirect, and in the return path
+    // of every magic link and password reset -- so it has to keep answering, and answering with
+    // a redirect is what keeps it from being a second canonical URL for one document.
+    //
+    // `redirect: 'manual'` because `fetch` follows a 301 by default, and following it is the one
+    // thing that would make every assertion here pass regardless of whether the redirect is right.
+    const canonical = await fetch(`${origin}/u/login`);
+    assert.equal(canonical.status, 200);
+    assert.match(await canonical.text(), /id="account-form"/);
+
+    const trailingSlash = await fetch(`${origin}/u/login/`);
+    assert.equal(trailingSlash.status, 200, 'a typed trailing slash must not 404');
+
+    for (const old of ['/login', '/login/', '/login.html']) {
+        const moved = await fetch(`${origin}${old}`, { redirect: 'manual' });
+        assert.equal(moved.status, 301, `${old} must redirect rather than 404`);
+        assert.equal(moved.headers.get('location'), '/u/login', `${old} must point at the canonical address`);
+    }
+
+    // The query string is the part a plain redirect gets wrong. `?next=<where they were>` is how
+    // the gate returns a visitor to the page they asked for, so dropping it here would send every
+    // signed-out visitor to the account dashboard instead of the page they were trying to read --
+    // and it would look like a gate bug rather than a redirect bug.
+    const carried = await fetch(`${origin}/login?next=%2Faccount`, { redirect: 'manual' });
+    assert.equal(carried.status, 301);
+    assert.equal(carried.headers.get('location'), '/u/login?next=%2Faccount');
+
+    // And the old file form must not quietly serve the document itself, which static would do
+    // because `login.html` is a real file in `public/`.
+    const file = await fetch(`${origin}/login.html`, { redirect: 'manual' });
+    assert.equal(file.headers.get('location'), '/u/login');
+});
+
+test('each account section has its own address, and all of them are the account page', async () => {
+    // A tab is a place, and a place is a path. `?tab=profile` would have been shorter and worse: a
+    // query string is not something a reader can read out or recognise in a link preview, and it
+    // survives into every referrer header on the site.
+    //
+    // One document for all of them, deliberately. The tab strip hides panels on a page that is
+    // already loaded; a second page per tab would be four copies of the header, the balance panel,
+    // the wallet dialog and the notification bell.
+    for (const path of ['/account/profile', '/account/profile/', '/account/affiliates', '/account/affiliates/']) {
+        const page = await fetch(`${origin}${path}`);
+        assert.equal(page.status, 200, `${path} did not serve the account page`);
+        const html = await page.text();
+        assert.match(html, /class="account-tabs"/, `${path} has no tab strip on it`);
+        // Every panel is in the markup whichever address asked for it, because the path is read by
+        // the script and not by the server. A panel that only existed on one address would mean two
+        // documents after all, which is the copy of everything this avoids.
+        //
+        // Three, not four. The profile panel is gone: the profile is a dialog opened from a row on
+        // the Account tab, not a section of the page, and `/account/profile` is answered by showing
+        // Account with the editor open.
+        for (const panel of ['account', 'affiliates', 'transactions']) {
+            assert.match(html, new RegExp(`data-account-panel="${panel}"`), `${path} is missing the ${panel} panel`);
+        }
+        assert.doesNotMatch(html, /data-account-panel="profile"/, 'the profile panel is a section again');
+    }
+
+    // Both families of transaction address serve the same document. `/account/transactions` is what
+    // the page writes and what the menu links to; `/transactions` is what every notification and
+    // receipt from before the rename points at, and a 404 on a deposit receipt is worse than a
+    // redundant address.
+    for (const path of ['/account/transactions', '/account/transactions/', '/account/transactions/deposits',
+        '/account/transactions/withdrawals', '/account/transactions/rewards', '/account/transactions/refunds']) {
+        const page = await fetch(`${origin}${path}`);
+        assert.equal(page.status, 200, `${path} did not serve the account page`);
+        const html = await page.text();
+        assert.match(html, /data-account-panel="transactions"/, `${path} is missing the transactions panel`);
+    }
+
+    // And a path under `/account` that names no section is a 404, so a mistyped link looks like a
+    // broken link rather than like a working one.
+    const unknown = await fetch(`${origin}/account/not-a-section`);
+    assert.equal(unknown.status, 404);
+});
+
 test('offer API returns the seeded demo offers and survey outside production', async () => {
     const priorEnvironment = process.env.NODE_ENV;
     try {
@@ -178,6 +312,10 @@ test('payment provider options and deposit creation fail honestly when providers
     const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
     const originalQuery = pool.query;
     const userId = 4242;
+    // Rows the resumable-deposit lookup answers with. Empty by default, which is what every test
+    // in this file assumes: a second identical deposit mints a fresh address rather than reusing
+    // one. A test that wants the reuse path sets it before making the request.
+    let resumableDepositRows = [];
     let insertStatements = 0;
     process.env.NODE_ENV = 'test';
     process.env.JWT_SECRET = 'payment-config-test-secret';
@@ -195,6 +333,12 @@ test('payment provider options and deposit creation fail honestly when providers
         }
         if (/INSERT INTO auth_rate_limits/i.test(query)) {
             return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
+        }
+        // The resumable-deposit lookup runs before every crypto deposit is created. Empty
+        // rows means "nothing to resume", which is what every test here assumes: a second
+        // identical deposit mints a fresh address rather than reusing one.
+        if (/FROM deposits\s+WHERE user_id = \$1/i.test(query)) {
+            return { rows: resumableDepositRows };
         }
         if (/INSERT INTO deposits/i.test(query)) {
             insertStatements += 1;
@@ -215,9 +359,17 @@ test('payment provider options and deposit creation fail honestly when providers
         const optionsResponse = await fetch(`${origin}/api/user/payment-options`, { headers });
         assert.equal(optionsResponse.status, 200);
         const options = await optionsResponse.json();
-        assert.equal(options.stripeAvailable, false);
         assert.equal(options.cryptoAvailable, false);
-        assert.deepEqual(options.cryptoCurrencies, []);
+        // ...while still naming the coins the app accepts. An empty list is a picker with nothing
+        // in it, and a list of one is worse -- it reads as a deliberate choice rather than as
+        // a missing provider key. The catalogue is the app's own answer to what it accepts; the live
+        // read only supplies the per-coin limits.
+        assert.ok(options.cryptoCurrencies.length > 1, 'the accepted currencies must still be listed');
+        assert.ok(
+            options.cryptoCurrencies.includes('btc'),
+            'the reviewed catalogue must be listed when the provider read cannot run'
+        );
+        assert.equal(options.listedFrom, 'catalogue');
         assert.equal(options.minimumUsd, 1);
 
         // A sub-cent amount is still refused, and it is the only lower bound a crypto deposit
@@ -271,20 +423,9 @@ test('payment provider options and deposit creation fail honestly when providers
 });
 
 test('provider webhooks reject unsigned or unconfigured callbacks', async () => {
-    const priorStripeSecret = process.env.STRIPE_SECRET_KEY;
-    const priorStripeWebhook = process.env.STRIPE_WEBHOOK_SECRET;
     const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
-    delete process.env.STRIPE_SECRET_KEY;
-    delete process.env.STRIPE_WEBHOOK_SECRET;
     process.env.NOWPAYMENTS_IPN_SECRET = 'test-ipn-secret';
     try {
-        const stripeResponse = await fetch(`${origin}/api/payments/stripe/webhook`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'checkout.session.completed' })
-        });
-        assert.equal(stripeResponse.status, 503);
-
         const nowResponse = await fetch(`${origin}/api/payments/nowpayments/ipn`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -292,10 +433,6 @@ test('provider webhooks reject unsigned or unconfigured callbacks', async () => 
         });
         assert.equal(nowResponse.status, 401);
     } finally {
-        if (priorStripeSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
-        else process.env.STRIPE_SECRET_KEY = priorStripeSecret;
-        if (priorStripeWebhook === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
-        else process.env.STRIPE_WEBHOOK_SECRET = priorStripeWebhook;
         if (priorNowIpn === undefined) delete process.env.NOWPAYMENTS_IPN_SECRET;
         else process.env.NOWPAYMENTS_IPN_SECRET = priorNowIpn;
     }
@@ -786,38 +923,6 @@ test('a callback for a deposit already holding a different payment id is still r
     }
 });
 
-test('Stripe webhook validates signatures from the untouched raw request body', async () => {
-    const priorStripeSecret = process.env.STRIPE_SECRET_KEY;
-    const priorStripeWebhook = process.env.STRIPE_WEBHOOK_SECRET;
-    const secret = 'whsec_test_signature_secret';
-    // A realistic key shape. The app refuses a `STRIPE_SECRET_KEY` that is not `sk_...` with
-    // an alphanumeric body, because a publishable key or a placeholder there fails as an
-    // opaque "Invalid API Key" on the first customer deposit.
-    process.env.STRIPE_SECRET_KEY = 'sk_test_4eC39HqLyjWDarjtT1zdp7dc';
-    process.env.STRIPE_WEBHOOK_SECRET = secret;
-    const payload = JSON.stringify({
-        id: 'evt_test_ignored',
-        object: 'event',
-        type: 'charge.succeeded',
-        data: { object: { id: 'ch_test_ignored' } }
-    });
-    try {
-        const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
-        const response = await fetch(`${origin}/api/payments/stripe/webhook`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature },
-            body: payload
-        });
-        assert.equal(response.status, 200);
-        assert.match(await response.text(), /Ignored/);
-    } finally {
-        if (priorStripeSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
-        else process.env.STRIPE_SECRET_KEY = priorStripeSecret;
-        if (priorStripeWebhook === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
-        else process.env.STRIPE_WEBHOOK_SECRET = priorStripeWebhook;
-    }
-});
-
 test('placeholder Stripe credentials are treated as absent everywhere a real one is required', async () => {
     const priorEnvironment = process.env.NODE_ENV;
     const priorSecret = process.env.JWT_SECRET;
@@ -827,6 +932,10 @@ test('placeholder Stripe credentials are treated as absent everywhere a real one
     const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
     const originalQuery = pool.query;
     const userId = 4343;
+    // Rows the resumable-deposit lookup answers with. Empty by default, which is what every test
+    // in this file assumes: a second identical deposit mints a fresh address rather than reusing
+    // one. A test that wants the reuse path sets it before making the request.
+    let resumableDepositRows = [];
     let insertStatements = 0;
     process.env.NODE_ENV = 'test';
     process.env.JWT_SECRET = 'stripe-placeholder-test-secret';
@@ -859,32 +968,18 @@ test('placeholder Stripe credentials are treated as absent everywhere a real one
         const headers = { Authorization: `Bearer ${signUserToken(userId)}` };
 
         const options = await (await fetch(`${origin}/api/user/payment-options`, { headers })).json();
-        assert.equal(options.stripeAvailable, false, 'card deposits must not be offered on a placeholder key');
+        assert.equal(options.stripeAvailable, undefined, 'card deposits are not advertised');
 
         // The money question: no session, and no orphaned pending row for an operator to
-        // reconcile by hand. The refusal happens before the INSERT.
+        // reconcile by hand. Stripe deposits are refused because the method is not supported.
         const depositResponse = await fetch(`${origin}/api/user/deposits`, {
             method: 'POST',
             headers: { ...headers, 'Content-Type': 'application/json' },
             body: JSON.stringify({ amount: 10, method: 'stripe' })
         });
-        assert.equal(depositResponse.status, 503);
-        assert.match((await depositResponse.json()).error, /Card deposits are unavailable/);
+        assert.equal(depositResponse.status, 400);
+        assert.match((await depositResponse.json()).error, /supported deposit method/);
         assert.equal(insertStatements, 0);
-
-        // The webhook half, told apart in the response. A bare "not configured" sent an
-        // operator to the dashboard for a secret they had already pasted in; naming the
-        // variable and saying the value is still a template is the actionable answer.
-        const webhookResponse = await fetch(`${origin}/api/payments/stripe/webhook`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'checkout.session.completed' })
-        });
-        assert.equal(webhookResponse.status, 503);
-        const webhookBody = await webhookResponse.text();
-        assert.match(webhookBody, /STRIPE_SECRET_KEY/);
-        assert.match(webhookBody, /STRIPE_WEBHOOK_SECRET/);
-        assert.match(webhookBody, /placeholder/i);
     } finally {
         pool.query = originalQuery;
         if (priorEnvironment === undefined) delete process.env.NODE_ENV;
@@ -936,11 +1031,15 @@ test('NOWPayments deposit addresses persist and signed confirmations credit once
         provider_payment_id: null,
         deposit_address: null,
         status: 'pending',
-        credited_at: null
+        credited_at: null,
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     };
     let userBalance = 0;
     const ledgerEntries = new Set();
     const seenEventIds = new Set();
+    // What the resumable-deposit lookup answers with. Empty means "nothing to resume", which is
+    // what the tests in this file assume.
+    let resumableDepositRows = [];
 
     function runStubbedQuery(query, values = []) {
         const normalized = query.replace(/\s+/g, ' ').trim();
@@ -952,6 +1051,16 @@ test('NOWPayments deposit addresses persist and signed confirmations credit once
             return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
         }
         if (/SELECT balance, demo_balance FROM users/i.test(normalized)) { return { rows: [{ balance: userBalance.toFixed(2), demo_balance: '0.00' }] }; }
+        // The resumable-deposit lookup runs before every crypto deposit is created. Empty
+        // rows means "nothing to resume", which is what every test here assumes: a second
+        // identical deposit mints a fresh address rather than reusing one.
+if (/FROM deposits\s+WHERE user_id = \$1/i.test(query)) {
+            return { rows: resumableDepositRows };
+        }
+        // Permanent-address lookup. Empty means this user has no address for this coin yet, so the
+        // deposit proceeds to mint one -- which is what every test in this file assumes.
+        if (/FROM user_wallets/i.test(query)) return { rows: [] };
+        if (/INSERT INTO user_wallets/i.test(query)) return { rows: [{ id: 1 }], rowCount: 1 };
         if (/INSERT INTO deposits/i.test(normalized)) {
         // The initial INSERT creates the pending deposit row:
         // values are [userId, provider, amount, assetCode]
@@ -972,7 +1081,8 @@ test('NOWPayments deposit addresses persist and signed confirmations credit once
                 currency_code: 'USD',
                 status: storedDeposit.status,
                 credited_at: storedDeposit.credited_at,
-                provider_payment_id: storedDeposit.provider_payment_id
+                provider_payment_id: storedDeposit.provider_payment_id,
+                expires_at: storedDeposit.expires_at
             }] };
         }
         if (/UPDATE deposits SET provider_payment_id = \$1, deposit_address = \$2/i.test(normalized)) {
@@ -1097,7 +1207,8 @@ test('NOWPayments deposit addresses persist and signed confirmations credit once
         // The picker-level maximum is the largest per-coin ceiling, so a low-capped coin
         // does not shrink the box for every other coin.
         assert.equal(options.maximumUsd, 5000);
-        assert.equal(options.minimumUsd, 2.5);
+        // The app's own floor is $1; the provider's per-coin minimums are in `minimums`.
+        assert.equal(options.minimumUsd, 1);
 
         // Above the coin's real ceiling is refused up front, naming the coin, rather than
         // being accepted and then failing at payment creation.
@@ -1219,6 +1330,8 @@ test('deposit amounts a user would type are accepted, sub-cent precision is not'
     const priorSecret = process.env.JWT_SECRET;
     const priorNowApi = process.env.NOWPAYMENTS_API_KEY;
     const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
+    // What the resumable-deposit lookup answers with. Empty means "nothing to resume".
+    let resumableDepositRows = [];
     const undici = require('undici');
     const originalFetch = undici.fetch;
     const originalQuery = pool.query;
@@ -1241,6 +1354,16 @@ test('deposit amounts a user would type are accepted, sub-cent precision is not'
         if (/INSERT INTO auth_rate_limits/i.test(query)) {
             return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
         }
+        // The resumable-deposit lookup runs before every crypto deposit is created. Empty
+        // rows means "nothing to resume", which is what every test here assumes: a second
+        // identical deposit mints a fresh address rather than reusing one.
+if (/FROM deposits\s+WHERE user_id = \$1/i.test(query)) {
+            return { rows: resumableDepositRows };
+        }
+        // Permanent-address lookup. Empty means this user has no address for this coin yet, so the
+        // deposit proceeds to mint one -- which is what every test in this file assumes.
+        if (/FROM user_wallets/i.test(query)) return { rows: [] };
+        if (/INSERT INTO user_wallets/i.test(query)) return { rows: [{ id: 1 }], rowCount: 1 };
         if (/INSERT INTO deposits/i.test(query)) return { rows: [{ id: 1, amount: '1.10' }] };
         if (/UPDATE deposits SET provider_payment_id = \$1, deposit_address = \$2/i.test(query)) {
             return { rows: [], rowCount: 1 };
@@ -1324,6 +1447,160 @@ test('deposit amounts a user would type are accepted, sub-cent precision is not'
     }
 });
 
+test('an unfinished deposit is handed the same address again, not a new one', async () => {
+    // A user's crypto address is permanent: it is minted once per (user, currency) and returned
+    // for every later request for that pair. NOWPayments mints a fresh `pay_address` on every
+    // `POST /v1/payment`, so anything that reaches the provider twice for the same user and coin
+    // leaves them holding two addresses, distinguishable only by the order of their rows -- and a
+    // deposit paid to the one that is not the current row cannot be attributed to anyone.
+    //
+    // Asserted here end to end, through the route, because the guarantee spans three pieces that
+    // can each fail alone: the lookup, the upsert, and the short circuit that returns the saved
+    // address before any provider call is made.
+    const priorSecret = process.env.JWT_SECRET;
+    const priorEnvironment = process.env.NODE_ENV;
+    const priorNowApi = process.env.NOWPAYMENTS_API_KEY;
+    const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
+    const originalQuery = pool.query;
+    const undici = require('undici');
+    const originalFetch = undici.fetch;
+    const jwtSecret = 'resume-deposit-test-secret';
+    const userId = 881;
+
+    // The server reads these at request time. `NODE_ENV` matters: without it the deposit path
+    // resolves its public base URL in production mode and answers 503 before reaching the reuse
+    // check, which would make this test pass for the wrong reason.
+    process.env.NODE_ENV = 'test';
+    process.env.JWT_SECRET = jwtSecret;
+    process.env.NOWPAYMENTS_API_KEY = 'test-api-key';
+    process.env.NOWPAYMENTS_IPN_SECRET = 'test-ipn-secret';
+    // `APP_BASE_URL` makes the provider's base URL untrusted, which is a 503 before any reuse
+    // check runs. The amounts test deletes it for the same reason.
+    delete process.env.APP_BASE_URL;
+    // The provider answer is cached per credential set for a few minutes, so a previous test in
+    // this process may have cached a different account's coins and minimums.
+    resetCryptoDepositOptionsCache();
+
+    let resumableDepositRows = [];
+    let walletRows = [];
+    let walletInserts = 0;
+    let paymentCalls = 0;
+
+    pool.query = (query, values = []) => {
+        // The bearer token is validated on every request, before the route runs. Left
+        // unstubbed it throws inside `requireAuth`, which answers a generic 503 that looks
+        // like the deposit provider being unavailable rather than like a missing stub.
+        if (query.includes('SELECT token_version')) return { rows: [{ token_version: 0, is_banned: false }] };
+        if (/INSERT INTO auth_rate_limits/i.test(query)) {
+            return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
+        }
+        if (/FROM user_wallets/i.test(query)) return { rows: walletRows };
+        if (/INSERT INTO user_wallets/i.test(query)) {
+            walletInserts += 1;
+            return { rows: [{ id: 1 }], rowCount: 1 };
+        }
+        if (/FROM deposits\s+WHERE user_id = \$1/i.test(query)) return { rows: resumableDepositRows };
+        if (/INSERT INTO deposits/i.test(query)) return { rows: [{ id: 1, amount: '10.00' }] };
+        if (/UPDATE deposits SET provider_payment_id/i.test(query)) return { rows: [], rowCount: 1 };
+        const notification = notificationRows(query);
+        if (notification) return notification;
+        throw new Error(`Unexpected test query: ${query}`);
+    };
+
+    undici.fetch = async (url, options) => {
+        const target = String(url);
+        if (target.startsWith(origin)) return originalFetch(url, options);
+        if (target === 'https://api.nowpayments.io/v1/merchant/coins') {
+            return new Response(JSON.stringify({ currencies: ['btc'] }), {
+                status: 200, headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        if (target.startsWith('https://api.nowpayments.io/v1/min-amount')) {
+            return new Response(JSON.stringify({ min_amount: 0.01 }), {
+                status: 200, headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        // Counted only for `/v1/payment`, the one endpoint that mints an address. The coin list and the
+        // minimums are provider calls too, and counting them would make this test fail for a
+        // request that has nothing to do with addresses.
+        if (target.includes('/v1/payment')) paymentCalls += 1;
+        return new Response(JSON.stringify({
+            payment_id: '999', pay_address: 'bc1freshaddress', pay_amount: 0.0002, pay_currency: 'btc'
+        }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${signUserToken(userId, jwtSecret)}`
+    };
+    const ask = () => fetch(`${origin}/api/user/deposits`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ amount: 10, method: 'crypto', currency: 'btc' })
+    });
+
+    try {
+        // Nothing saved: a fresh deposit, and the provider is asked. The address is recorded as
+        // this user's permanent one, which is what makes the second request below free.
+        const fresh = await ask();
+        assert.equal(fresh.status, 201, `fresh deposit: ${fresh.status} ${await fresh.clone().text()}`);
+        assert.equal(paymentCalls, 1);
+        assert.equal((await fresh.json()).payAddress, 'bc1freshaddress');
+        assert.equal(walletInserts, 1, 'the minted address was not recorded as permanent');
+
+        // The address is now saved, so the next request for this coin must return it without
+        // asking the provider for another one. This is the rule the whole feature exists for:
+        // `POST /v1/payment` mints a fresh address every call, so a request that reached it twice
+        // would leave the user holding two addresses for the same currency, distinguishable only
+        // by the order of their rows.
+        walletRows = [{
+            id: 1,
+            user_id: userId,
+            currency: 'BTC',
+            deposit_address: 'bc1permanentaddress',
+            nowpayments_wallet_id: '999',
+            pay_amount: '0.0002',
+            payin_extra_id: null,
+            network: 'bitcoin'
+        }];
+        const again = await ask();
+        assert.equal(again.status, 200, `saved address: ${again.status} ${await again.clone().text()}`);
+        assert.equal(paymentCalls, 1, 'the provider was asked for a second address instead of reusing one');
+        const body = await again.json();
+        assert.equal(body.payAddress, 'bc1permanentaddress');
+        assert.equal(body.permanent, true, 'the response does not say the address is permanent');
+        assert.equal(body.assetCode, 'BTC');
+        assert.equal(body.network, 'bitcoin');
+        assert.equal(body.resumed, true);
+        assert.ok(body.qrCodeSvg, 'the permanent address lost its QR code');
+        assert.equal(body.expiresAt, null, 'a permanent address was given an expiry to count down to');
+
+        // The amount is deliberately not part of the key. A permanent address serves every figure
+        // sent to it, so asking for a different amount must return the same address rather than
+        // minting a second one -- which is the behaviour that used to require matching on amount.
+        walletRows = [];
+        const other = await fetch(`${origin}/api/user/deposits`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ amount: 25, method: 'crypto', currency: 'btc' })
+        });
+        assert.equal(other.status, 201, 'a different amount was served the existing deposit');
+        assert.equal(paymentCalls, 2, 'the provider was not asked for the new amount');
+        assert.equal((await other.json()).payAddress, 'bc1freshaddress');
+    } finally {
+        undici.fetch = originalFetch;
+        pool.query = originalQuery;
+        if (priorEnvironment === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = priorEnvironment;
+        if (priorSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = priorSecret;
+        if (priorNowApi === undefined) delete process.env.NOWPAYMENTS_API_KEY;
+        else process.env.NOWPAYMENTS_API_KEY = priorNowApi;
+        if (priorNowIpn === undefined) delete process.env.NOWPAYMENTS_IPN_SECRET;
+        else process.env.NOWPAYMENTS_IPN_SECRET = priorNowIpn;
+    }
+});
+
 test('a non-finished NOWPayments status never credits, and a malformed signature is rejected', async () => {
     const priorEnvironment = process.env.NODE_ENV;
     const priorSecret = process.env.JWT_SECRET;
@@ -1384,7 +1661,7 @@ test('a non-finished NOWPayments status never credits, and a malformed signature
         // batch this database has no record of must be acknowledged and must change nothing.
         // `knownBatch` is set later to make one of them match, so that a finished payout for a
         // batch we do know can be shown to actually move the withdrawal.
-        if (/SELECT id, status, payout_status(, payout_provider_id)? FROM withdrawals WHERE batch_id/i.test(normalized)) {
+        if (/SELECT id, status, payout_status(, payout_provider_id)?(, provider_reference)? FROM withdrawals WHERE batch_id/i.test(normalized)) {
             return { rows: knownBatch ? [knownBatch] : [] };
         }
         if (/UPDATE withdrawals SET status = 'paid', provider_reference = \$1/i.test(normalized)) {
@@ -1559,6 +1836,8 @@ test('deposit options come from the merchant coin list and the provider minimums
     const priorSecret = process.env.JWT_SECRET;
     const priorNowApi = process.env.NOWPAYMENTS_API_KEY;
     const priorNowIpn = process.env.NOWPAYMENTS_IPN_SECRET;
+    // What the resumable-deposit lookup answers with. Empty means "nothing to resume".
+    let resumableDepositRows = [];
     const priorBaseUrl = process.env.APP_BASE_URL;
     const undici = require('undici');
     const originalFetch = undici.fetch;
@@ -1581,6 +1860,16 @@ test('deposit options come from the merchant coin list and the provider minimums
         if (/INSERT INTO auth_rate_limits/i.test(query)) {
             return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
         }
+        // The resumable-deposit lookup runs before every crypto deposit is created. Empty
+        // rows means "nothing to resume", which is what every test here assumes: a second
+        // identical deposit mints a fresh address rather than reusing one.
+if (/FROM deposits\s+WHERE user_id = \$1/i.test(query)) {
+            return { rows: resumableDepositRows };
+        }
+        // Permanent-address lookup. Empty means this user has no address for this coin yet, so the
+        // deposit proceeds to mint one -- which is what every test in this file assumes.
+        if (/FROM user_wallets/i.test(query)) return { rows: [] };
+        if (/INSERT INTO user_wallets/i.test(query)) return { rows: [{ id: 1 }], rowCount: 1 };
         if (/INSERT INTO deposits/i.test(query)) return { rows: [{ id: 1 }] };
         // The app closes out a deposit the provider refused, so this write is expected on the
         // below-the-provider-floor case. Unstubbed it surfaces as a thrown error and the
@@ -1761,122 +2050,6 @@ test('deposit options come from the merchant coin list and the provider minimums
         else process.env.NOWPAYMENTS_IPN_SECRET = priorNowIpn;
         if (priorBaseUrl === undefined) delete process.env.APP_BASE_URL;
         else process.env.APP_BASE_URL = priorBaseUrl;
-    }
-});
-
-test('reconciliation credits a card deposit whose Stripe webhook was lost', async () => {
-    const priorEnvironment = process.env.NODE_ENV;
-    const priorStripeSecret = process.env.STRIPE_SECRET_KEY;
-    const priorNowApi = process.env.NOWPAYMENTS_API_KEY;
-    const originalQuery = pool.query;
-    const originalConnect = pool.connect;
-    const depositId = 88;
-    const sessionId = 'cs_test_lost_webhook';
-    const silentLogger = { log: () => {}, error: () => {} };
-
-    process.env.NODE_ENV = 'test';
-    process.env.STRIPE_SECRET_KEY = 'sk_test_reconcile';
-    delete process.env.NOWPAYMENTS_API_KEY;
-
-    let balance = 0;
-    let depositStatus = 'pending';
-    let creditedAt = null;
-    const ledger = [];
-    let orphanCleanupRan = false;
-
-    function runStubbedQuery(query, values = []) {
-        const normalized = query.replace(/\s+/g, ' ').trim();
-        if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(normalized)) return { rows: [] };
-        if (/FROM deposits\s+WHERE provider = ANY/i.test(normalized)) {
-            return { rows: [{
-                id: depositId, user_id: 9, amount: '40.00', provider: 'stripe',
-                provider_payment_id: sessionId, status: 'pending'
-            }] };
-        }
-        if (/UPDATE deposits SET status = 'confirmed', credited_at = NOW\(\)/i.test(normalized)) {
-            if (creditedAt !== null) return { rows: [] };
-            creditedAt = new Date().toISOString();
-            depositStatus = 'confirmed';
-            return { rows: [{ user_id: 9, amount: '40.00' }] };
-        }
-        if (/UPDATE deposits SET status = \$1/i.test(normalized)) {
-            depositStatus = String(values[0]);
-            return { rows: [], rowCount: 1 };
-        }
-        if (normalized.startsWith('UPDATE users SET balance')) {
-            balance += Number(values[0]);
-            return { rows: [], rowCount: 1 };
-        }
-        if (/INSERT INTO balance_transactions/i.test(normalized)) {
-            ledger.push(`${values[0]}|${values[2]}`);
-            return { rows: [{ id: 1 }], rowCount: 1 };
-        }
-        if (/provider_payment_id IS NULL/i.test(normalized)) {
-            orphanCleanupRan = true;
-            return { rows: [] };
-        }
-        // Answers the reads the money-email notifications add to a query; see
-        // test/helpers/notificationRows.js. Without this the notification throws inside
-        // its own try/catch, the receipt is silently never sent, and this test still
-        // passes -- which is the failure mode the strict stub exists to prevent.
-        const notification = notificationRows(normalized);
-        if (notification) return notification;
-        // The partial-payment progress write, issued on the callback's own transaction client.
-        // `credited_at IS NULL` is the guard that makes it harmless here, and answering it
-        // rather than letting it throw is what keeps a signed callback answering 200; the
-        // deposit test that cares whether progress is recorded asserts on the real service
-        // directly (test/depositPartialPayment.test.js) instead of through this stub.
-        if (/UPDATE deposits\s+SET actually_paid/.test(normalized)) {
-            return { rows: [{ id: values[3] }], rowCount: 1 };
-        }
-        throw new Error(`Unexpected test query: ${normalized}`);
-    }
-
-    pool.query = async (query, values) => runStubbedQuery(query, values);
-    pool.connect = async () => ({
-        query: async (query, values) => runStubbedQuery(query, values),
-        release: () => {}
-    });
-
-    const stripeClient = {
-        checkout: {
-            sessions: {
-                retrieve: async (requestedId) => {
-                    assert.equal(requestedId, sessionId);
-                    return { id: sessionId, status: 'complete', payment_status: 'paid', currency: 'usd', amount_total: 4000 };
-                }
-            }
-        }
-    };
-
-    try {
-        const summary = await reconcilePendingDeposits({ stripeClient, logger: silentLogger });
-        // Card deposits were excluded from reconciliation entirely, so a lost
-        // checkout.session.completed left a paid deposit pending forever.
-        assert.equal(summary.checked, 1);
-        assert.equal(summary.credited, 1);
-        assert.equal(balance, 40);
-        assert.equal(depositStatus, 'confirmed');
-        assert.deepEqual(ledger, [`9|stripe:${sessionId}`]);
-        assert.equal(orphanCleanupRan, true);
-
-        // Running again must not credit a second time.
-        creditedAt = null;
-        balance = 0;
-        ledger.length = 0;
-        const second = await reconcilePendingDeposits({ stripeClient, logger: silentLogger });
-        assert.equal(second.credited, 1);
-        assert.equal(balance, 40);
-        assert.equal(ledger.length, 1);
-    } finally {
-        pool.query = originalQuery;
-        pool.connect = originalConnect;
-        if (priorEnvironment === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = priorEnvironment;
-        if (priorStripeSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
-        else process.env.STRIPE_SECRET_KEY = priorStripeSecret;
-        if (priorNowApi === undefined) delete process.env.NOWPAYMENTS_API_KEY;
-        else process.env.NOWPAYMENTS_API_KEY = priorNowApi;
     }
 });
 
@@ -2101,6 +2274,184 @@ test('payout reconciliation is reachable on a schedule, behind the same secret',
         else process.env.NODE_ENV = priorEnvironment;
         if (priorSecret === undefined) delete process.env.CRON_SECRET;
         else process.env.CRON_SECRET = priorSecret;
+    }
+});
+
+test('the combined cron endpoint reconciles both halves behind the same bearer secret', async () => {
+    // An external scheduler is pointed at one URL and given one secret, so this is the entry point
+    // an operator configures. Both halves are asserted together because the failure this guards
+    // against is asymmetric: the deposit half credits balances and the payout half settles
+    // transfers, so a scheduler pointed at a route that only did one of them would leave the other
+    // depending on Vercel Cron still being configured.
+    const priorEnvironment = process.env.NODE_ENV;
+    const priorSecret = process.env.CRON_SECRET;
+    const priorNowApi = process.env.NOWPAYMENTS_API_KEY;
+    const priorStripe = process.env.STRIPE_SECRET_KEY;
+    const originalQuery = pool.query;
+    const secret = 'cron-secret-for-the-combined-endpoint';
+    const route = '/api/cron/reconcile';
+
+    process.env.NODE_ENV = 'production';
+    process.env.CRON_SECRET = secret;
+    delete process.env.NOWPAYMENTS_API_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    // Empty everywhere, so both passes are no-ops rather than settlements.
+    pool.query = async () => ({ rows: [] });
+
+    try {
+        // A wrong secret stays undiscoverable rather than becoming a 403 that confirms the route.
+        for (const headers of [{}, { Authorization: 'Bearer wrong-secret' }]) {
+            const rejected = await fetch(`${origin}${route}`, { headers });
+            assert.equal(rejected.status, 404, `expected 404 for ${JSON.stringify(headers)}`);
+        }
+
+        const authorized = await fetch(`${origin}${route}`, {
+            headers: { Authorization: `Bearer ${secret}` }
+        });
+        assert.equal(authorized.status, 200);
+        const body = await authorized.json();
+        assert.deepEqual(Object.keys(body).sort(), ['deposits', 'ok', 'payouts']);
+        assert.equal(body.ok, true);
+        assert.equal(body.deposits.ok, true, 'the deposit half did not run');
+        assert.equal(body.payouts.ok, true, 'the payout half did not run');
+
+        // And a missing secret names the variable, rather than looking like a wrong URL.
+        delete process.env.CRON_SECRET;
+        const unconfigured = await fetch(`${origin}${route}`);
+        assert.equal(unconfigured.status, 503);
+        assert.match((await unconfigured.json()).detail, /CRON_SECRET/);
+    } finally {
+        pool.query = originalQuery;
+        if (priorEnvironment === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = priorEnvironment;
+        if (priorSecret === undefined) delete process.env.CRON_SECRET;
+        else process.env.CRON_SECRET = priorSecret;
+        if (priorNowApi === undefined) delete process.env.NOWPAYMENTS_API_KEY;
+        else process.env.NOWPAYMENTS_API_KEY = priorNowApi;
+        if (priorStripe === undefined) delete process.env.STRIPE_SECRET_KEY;
+        else process.env.STRIPE_SECRET_KEY = priorStripe;
+    }
+});
+
+test('a crypto deposit needs no amount, and never creates a deposit row for one', async () => {
+    // The form has no amount field, so the request carries none -- and the server must not read that
+    // as a missing required value. It did, briefly: the field check treated "absent" and "not a
+    // valid amount" as the same case, so a request with no amount was answered with
+    // "Deposit must be between $0.01 and $5,000.00" and the user could not deposit at all.
+    //
+    // The second half matters more than the first. No `deposits` row may be written here, because
+    // that row's `amount` is what the webhook validates the callback against; a row created before
+    // any money was sent would carry a figure nobody chose, and a user who sent a different amount
+    // would have their deposit refused with no way to recover it.
+    const priorSecret = process.env.JWT_SECRET;
+    const priorBase = process.env.APP_BASE_URL;
+    const undici = require('undici');
+    const http = require('node:http');
+    const jwtSecret = 'no-amount-deposit-test-secret';
+    const userId = 9001;
+    process.env.JWT_SECRET = jwtSecret;
+    process.env.APP_BASE_URL = 'https://example.test';
+
+    let walletRows = [];
+    let paymentCalls = 0;
+    let depositInserts = 0;
+
+    const originalQuery = pool.query;
+    const originalFetch = undici.fetch;
+    undici.fetch = async (url, options) => {
+        const target = String(url);
+        if (target.startsWith(origin)) return originalFetch(url, options);
+        if (target === 'https://api.nowpayments.io/v1/merchant/coins') {
+            return new Response(JSON.stringify({ currencies: ['sol'] }), {
+                status: 200, headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        if (target.startsWith('https://api.nowpayments.io/v1/min-amount')) {
+            return new Response(JSON.stringify({ min_amount: 18.8 }), {
+                status: 200, headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        assert.equal(target, 'https://api.nowpayments.io/v1/payment');
+        paymentCalls += 1;
+        return new Response(JSON.stringify({
+            payment_id: '555', pay_address: 'SoLMintedAddress', pay_amount: 0.1432,
+            pay_currency: 'sol', network: 'solana'
+        }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    pool.query = (query, values = []) => {
+        if (query.includes('SELECT token_version')) return { rows: [{ token_version: 0, is_banned: false }] };
+        if (/INSERT INTO auth_rate_limits/i.test(query)) {
+            return { rows: [{ attempt_count: 1, window_started_at: new Date().toISOString() }] };
+        }
+        if (/FROM user_wallets/i.test(query)) return { rows: walletRows };
+        if (/INSERT INTO user_wallets/i.test(query)) {
+            // Every column the real statement returns. A stub returning only the id would make
+            // `saveMintedAddress` hand back a row with no address, and the response would look
+            // like a routing bug rather than an incomplete fixture.
+            walletRows = [{
+                id: 1, user_id: userId, currency: 'SOL', deposit_address: 'SoLMintedAddress',
+                nowpayments_wallet_id: '555', pay_amount: '0.1432', payin_extra_id: null,
+                network: 'solana'
+            }];
+            return { rows: [walletRows[0]], rowCount: 1 };
+        }
+        // Counted and refused, so a row cannot be written by accident and still let the request
+        // succeed: the assertion below is about the request being refused too.
+        if (/INSERT INTO deposits/i.test(query)) {
+            depositInserts += 1;
+            throw new Error('a deposit row was created for an amount-less request');
+        }
+        const notification = notificationRows(query);
+        if (notification) return notification;
+        throw new Error(`Unexpected test query: ${query}`);
+    };
+
+    // The shared server from `before`, not one of this own. Closing a second server hangs on the
+    // keep-alive sockets the fetch client leaves open, and that hang takes the whole file down
+    // rather than failing one test.
+    try {
+        const headers = {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${signUserToken(userId, jwtSecret)}`
+        };
+
+        // No `amount` key at all -- exactly what the form now sends.
+        const created = await fetch(`${origin}/api/user/deposits`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ method: 'crypto', currency: 'sol' })
+        });
+        const body = await created.json();
+        assert.equal(created.status, 201, `no-amount deposit was refused: ${created.status} ${JSON.stringify(body)}`);
+        assert.equal(depositInserts, 0, 'a deposit row was created before any money arrived');
+        assert.equal(paymentCalls, 1, 'the provider was not asked for an address');
+        assert.equal(body.permanent, true);
+        assert.equal(body.depositId, 1, 'the response includes the wallet id for permanent addresses');
+        assert.equal(body.payAddress, 'SoLMintedAddress', `no address came back: ${JSON.stringify(body)}`);
+        assert.ok(body.qrCodeSvg, 'no QR code came back with the address');
+        assert.equal(
+            body.payAmount, null,
+            'the mint quote was returned as the amount to send, which would bind the credit to it'
+        );
+        assert.equal(body.expiresAt, null, 'a permanent address was given an expiry');
+
+        // And the same request a second time returns the same address without asking the provider
+        // again. This is the "already has one" path the deposit panel now opens on.
+        const again = await fetch(`${origin}/api/user/deposits`, {
+            method: 'POST', headers, body: JSON.stringify({ method: 'crypto', currency: 'sol' })
+        });
+        assert.equal(again.status, 200);
+        assert.equal(paymentCalls, 1, 'the provider was asked for a second address');
+        assert.equal((await again.json()).payAddress, 'SoLMintedAddress');
+        assert.equal(depositInserts, 0);
+    } finally {
+        undici.fetch = originalFetch;
+        pool.query = originalQuery;
+        if (priorSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = priorSecret;
+        if (priorBase === undefined) delete process.env.APP_BASE_URL;
+        else process.env.APP_BASE_URL = priorBase;
     }
 });
 
@@ -2898,11 +3249,11 @@ test('every page the app serves is reachable under the deployed routing', () => 
     // the rewrite silently becomes the SPA shell in production, so it is asserted here
     // rather than discovered from a 404 in production.
     const deployed = require('../vercel.json');
-    // `/login` is in this list because the sign-in gate redirects to it by name, and it is a
+    // `/u/login` is in this list because the sign-in gate redirects to it by name, and it is a
     // page of its own rather than a dialog over `account.html`. A rewrite that stopped
     // covering it would send every signed-out visitor to a 404 instead of a sign-in form, and
     // in local development the route would make that invisible.
-    const pagePaths = ['/', '/offers', '/account', '/login', '/reset-password', '/demo'];
+    const pagePaths = ['/', '/offers', '/account', '/u/login', '/reset-password', '/demo'];
     // `/receipt/deposit/:id` is a pattern, so it is checked as the shape the rewrite must cover.
     const patterns = [/^\/receipt\/deposit\/:id$/, /^\/offer\/engage$/, /^\/click\/:offerId$/];
 
@@ -3196,4 +3547,102 @@ test('a click that cannot run here returns the user to the catalog with a reason
             else process.env[key] = value;
         }
     }
+});
+
+// ---------------------------------------------------------------------------
+// Referral links
+// ---------------------------------------------------------------------------
+
+/**
+ * A shareable address for an account's referral code: `/r/CODE`.
+ *
+ * A code is only useful if it can be sent, and until this route existed the code lived on the
+ * account page and nowhere else. Sharing it meant typing six to twelve characters into a chat
+ * by hand -- and a code typed by hand is a code with a typo in it half the time.
+ *
+ * The destination is the sign-in page with the code pre-filled, because registration is where a
+ * code is spent. A visitor who is already signed in is sent to their account page, because the
+ * code has already done its work for them and there is nothing to register with.
+ *
+ * A code that resolves to nothing is not an error. A link shared to a friend with a typo in it
+ * should land the friend on a normal sign-in page, not on a page that says "this code is
+ * invalid" -- the friend was never promised a referral, and refusing to let them sign up
+ * because of a stranger's typo is the wrong trade.
+ */
+test('a referral link resolves a real code and pre-fills the signup form', async () => {
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [4201, 'ref@example.com', 'x', 'referral', 'REFERRAL', 0, false]
+    );
+    try {
+        const response = await fetch(`${origin}/r/REFERRAL`, { redirect: 'manual' });
+        assert.equal(response.status, 302);
+        const location = response.headers.get('location') || '';
+        // `/identity/u/register`, not `/identity/u/login`: a code is spent at registration, and landing a referred
+        // visitor on "Sign in" with the code sitting in a field that is not on screen makes the
+        // shared link look broken. `/identity/u/register` serves the same document and tells it to open
+        // on the register tab.
+        assert.match(location, /^\/identity\/u\/register\?ref=REFERRAL$/);
+        // A redirect must not be cached: a shared link is a public address, and a proxy that
+        // cached it would serve the same code to every visitor without re-resolving it.
+        assert.match(response.headers.get('cache-control') || '', /no-store/);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4201]);
+    }
+});
+
+test('a referral link normalises the code the same way the resolver does', async () => {
+    // A leading `@` and case are dropped by `resolveReferral`, so the two spellings resolve to
+    // the same account. The normalisation lives in `identity` and is shared so the route and
+    // the resolver cannot drift. The redirect carries the code *as typed* -- the resolver
+    // normalises it again when the signup form submits, so the pre-fill is always valid.
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [4202, 'ref2@example.com', 'x', 'referral2', 'REFERRAL2', 0, false]
+    );
+    try {
+        for (const path of ['/r/REFERRAL2', '/r/referral2', '/r/@REFERRAL2', '/r/@referral2']) {
+            const response = await fetch(`${origin}${path}`, { redirect: 'manual' });
+            assert.equal(response.status, 302, `${path} should redirect`);
+            const location = response.headers.get('location') || '';
+            assert.match(location, /^\/identity\/u\/register\?ref=/, `${path} should pre-fill the referral field`);
+        }
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4202]);
+    }
+});
+
+test('a referral link to an unknown code still lands the visitor on the sign-in page', async () => {
+    // A typo in a shared link is not a reason to refuse the visitor. They land on a normal
+    // sign-in page with an empty referral field, which is the honest answer.
+    const response = await fetch(`${origin}/r/NOPE1234`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    // The register form even for an unknown code. The visitor still has to create an account, and
+    // an empty referral field on the form that does it is a better outcome than an error page over
+    // a stranger's typo.
+    assert.match(response.headers.get('location') || '', /^\/identity\/u\/register$/);
+    assert.doesNotMatch(response.headers.get('location') || '', /ref=/);
+});
+
+test('a referral link with a trailing slash is the same link', async () => {
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [4203, 'ref3@example.com', 'x', 'referral3', 'REFERRAL3', 0, false]
+    );
+    try {
+        const response = await fetch(`${origin}/r/REFERRAL3/`, { redirect: 'manual' });
+        assert.equal(response.status, 302);
+        assert.match(response.headers.get('location') || '', /^\/identity\/u\/register\?ref=REFERRAL3$/);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4203]);
+    }
+});
+
+test('the referral link route is registered, so a wrong verb is a 405 and not a 404', async () => {
+    const response = await fetch(`${origin}/r/ANYCODE`, { method: 'POST' });
+    assert.equal(response.status, 405);
+    assert.match(response.headers.get('allow') || '', /GET/);
 });

@@ -1,4 +1,3 @@
-const Stripe = require('stripe');
 const pool = require('../config/db');
 const {
     creditConfirmedDeposit,
@@ -13,32 +12,12 @@ const { amountsMatch } = require('./money');
 const nowPayments = require('./nowPayments');
 const { notifyDepositCredited, notifyDepositFailed } = require('./depositEmails');
 const eventNotifications = require('./eventNotifications');
-const { realCredential } = require('./credentials');
 
 /**
  * Checks if NOWPayments credentials are set up.
  */
 function nowPaymentsConfigured() {
     return nowPayments.isConfigured();
-}
-
-/**
- * Checks if Stripe API secret key is configured.
- *
- * Placeholder-aware: the reconciliation sweep is the last chance to credit a deposit whose
- * webhook never arrived, so it must not build a client out of the example value and then
- * report the lookup as failed.
- */
-function stripeConfigured() {
-    return Boolean(realCredential(process.env, 'STRIPE_SECRET_KEY'));
-}
-
-/**
- * Returns an active Stripe client instance.
- */
-function getStripeClient() {
-    const key = realCredential(process.env, 'STRIPE_SECRET_KEY');
-    return key ? new Stripe(key) : null;
 }
 
 /**
@@ -126,17 +105,26 @@ async function applyProviderOutcome(deposit, targetStatus, ledgerSourceId, descr
             logger.log(`Deposit ${deposit.id}: marked ${targetStatus}.`);
             summary.failed += 1;
             // The mirror of the receipt above, and gated on the status having actually changed.
-            // A sweep re-reads the same expired deposit on every pass until something clears
+            // A sweep re-reads the same closed deposit on every pass until something clears
             // the row, so an ungated notice here would email the same failure notice over and
             // over for as long as the row survives.
-            if (statusChanged && targetStatus === 'failed') {
+            //
+            // `expired` is included in the gate because it is the same event from the user's
+            // point of view -- money-in-transit stopped -- with its own wording, taken from the
+            // stored status by `notifyDepositFailed` and by `depositFailed`. Leaving it out would
+            // mean the one case the `expired` status exists for is the one that never tells
+            // anybody.
+            if (statusChanged && (targetStatus === 'failed' || targetStatus === 'expired')) {
                 notifyDepositFailed({ depositId: deposit.id }).catch((error) => {
                     logger.error(`Deposit ${deposit.id}: failure notice failed (${error.message}).`);
                 });
                 eventNotifications.depositFailed({
                     userId: deposit.user_id,
                     depositId: deposit.id,
-                    amount
+                    amount,
+                    // Told apart here rather than inferred by the notification, so the copy is
+                    // decided where the transition was decided.
+                    expired: targetStatus === 'expired'
                 });
             }
         }
@@ -258,15 +246,20 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
     }
 
     // The provider has given up on a payment that nonetheless has money in it. The amount is
-    // recorded and the row is left alone: closing it here would mark the deposit `failed`, email
+    // recorded and the row is left alone: closing it here would mark the deposit closed, email
     // the customer that it did not go through, and leave real crypto sitting on an address this
     // app gave them with no row pointing at it. That is the one outcome here that destroys
     // money, and it is recoverable by a person in seconds from the row this leaves behind.
-    if (targetStatus === 'failed' && hasUncreditedArrival(providerPayment)) {
+    //
+    // `expired` is guarded exactly like `failed`, and it needs to be named rather than folded
+    // in: an address that timed out is the *most* likely state for a partial payment to be in,
+    // since the customer sent some and never finished, and closing those unattended is precisely
+    // the case above.
+    if ((targetStatus === 'failed' || targetStatus === 'expired') && hasUncreditedArrival(providerPayment)) {
         logger.error(
             `Deposit ${deposit.id}: provider reports "${paymentStatus}" but ` +
             `${providerPayment.actually_paid} ${providerPayment.pay_currency || 'units'} already arrived. ` +
-            'Leaving it open for an operator rather than failing a deposit that was partly paid.'
+            'Leaving it open for an operator rather than closing a deposit that was partly paid.'
         );
         summary.skipped += 1;
         return;
@@ -325,79 +318,34 @@ function formatShortfall(providerPayment) {
 }
 
 /**
- * Reconciles Stripe Checkout deposits.
- */
-async function reconcileStripeDeposit(deposit, stripe, summary, logger) {
-    if (!stripe) {
-        logger.error(`Deposit ${deposit.id}: no Stripe client is available.`);
-        summary.skipped += 1;
-        return;
-    }
-
-    if (!deposit.provider_payment_id) {
-        logger.error(`Deposit ${deposit.id}: missing Stripe session ID.`);
-        summary.skipped += 1;
-        return;
-    }
-
-    let session;
-    try {
-        session = await stripe.checkout.sessions.retrieve(deposit.provider_payment_id);
-    } catch (error) {
-        logger.error(`Deposit ${deposit.id}: Stripe session lookup failed (${error.message}).`);
-        summary.skipped += 1;
-        return;
-    }
-
-    const expectedCents = Math.round(parseFloat(deposit.amount) * 100);
-    const sessionCurrency = String(session.currency || '').toLowerCase();
-
-    if (sessionCurrency !== 'usd' || Number(session.amount_total) !== expectedCents) {
-        logger.error(`Deposit ${deposit.id}: Stripe amount or currency does not match stored deposit.`);
-        summary.skipped += 1;
-        return;
-    }
-
-    if (session.status === 'expired') {
-        await applyProviderOutcome(
-            deposit,
-            'failed',
-            `stripe:${deposit.provider_payment_id}`,
-            'Expired Stripe checkout session',
-            summary,
-            logger
-        );
-        return;
-    }
-
-    if (session.payment_status !== 'paid') {
-        logger.log(`Deposit ${deposit.id}: Stripe payment status is "${session.payment_status}" - leaving pending.`);
-        summary.unchanged += 1;
-        return;
-    }
-
-    await applyProviderOutcome(
-        deposit,
-        'confirmed',
-        `stripe:${deposit.provider_payment_id}`,
-        'Confirmed Stripe card deposit (reconciled)',
-        summary,
-        logger
-    );
-}
-
-/**
- * Fails deposits created over an hour ago that were never attached to a provider payment ID.
+ * Closes deposits that were created but never attached to a provider payment, and tells the owner.
  *
  * Bounded by `limit` so a first run against a large backlog cannot hold the connection
  * for minutes. The orphan sweep runs on every general reconciliation; without a limit
  * the query would scan every orphan every time, which is the kind of thing that is fine
  * in development and a problem the first time it runs in production.
+ *
+ * These are the unpaid case, and they used to be closed in complete silence: the `UPDATE` moved
+ * them to `failed`, logged a count, and notified nobody. A user who started a deposit, lost their
+ * connection before the provider answered, and came back the next day found a row that had quietly
+ * changed underneath them with no email, no bell entry, and nothing saying whether their money --
+ * which was never sent -- was safe. It was safe, but silence about a deposit that closed itself is
+ * indistinguishable from a deposit that closed itself wrongly, which is a support ticket about
+ * money on an account that has none.
+ *
+ * Every row is announced, after the update committed. `RETURNING` is what makes that safe to do
+ * without re-querying, and it returns the owning `user_id` and the amount because both are needed
+ * to write the notice and neither is on the caller's side of this function.
+ *
+ * `expired` rather than `failed`, and for the same reason the Stripe path says so: a payment that
+ * was never attached is a payment that was never attempted, so calling it a failure describes a
+ * rejection that did not happen. `notifyDepositFailed` reads the stored status and picks the
+ * wording to match.
  */
 async function failOrphanedDeposits({ logger = console, limit = 200 } = {}) {
     const result = await pool.query(
         `UPDATE deposits
-         SET status = 'failed', updated_at = NOW()
+         SET status = 'expired', updated_at = NOW()
          WHERE id IN (
              SELECT id FROM deposits
              WHERE provider_payment_id IS NULL
@@ -407,11 +355,97 @@ async function failOrphanedDeposits({ logger = console, limit = 200 } = {}) {
              ORDER BY created_at ASC
              LIMIT $1
          )
-         RETURNING id`,
+         RETURNING id, user_id, amount`,
         [limit]
     );
+
+    for (const row of result.rows) {
+        // Not awaited. This runs inside the sweep, and an email provider that is slow or down
+        // must not hold the sweep open for every row it just closed -- the same reason the rest
+        // of this file fires notices without awaiting them. The rows are already committed, so a
+        // rejection here loses a notice and nothing else.
+        notifyDepositFailed({ depositId: row.id }).catch((error) => {
+            logger.error(`Deposit ${row.id}: expiry notice failed (${error.message}).`);
+        });
+        eventNotifications.depositFailed({
+            userId: row.user_id,
+            depositId: row.id,
+            amount: row.amount,
+            expired: true
+        });
+    }
+
     if (result.rows.length > 0) {
         logger.log(`Closed ${result.rows.length} deposit(s) that were never attached to a provider payment.`);
+    }
+    return result.rows.length;
+}
+
+/**
+ * Expires crypto deposits whose address timed out with nothing sent.
+ *
+ * The counterweight to the reused-deposit lookup in `paymentController`, which treats a deposit as
+ * reusable while it is `pending` *or `confirming`* and unexpired. Nothing wrote `expires_at` past,
+ * so a deposit that was simply forgotten stayed open forever: it kept a live address and a live
+ * countdown in the history row, it kept being offered back to the next request for that asset, and
+ * it never told its owner it had lapsed. Every one of those is the same deposit, and this is the
+ * one function that closes them.
+ *
+ * The gate is deliberately narrow, and each condition is load-bearing:
+ *
+ *   `expires_at < NOW()`   the address is genuinely past its own deadline. The provider's clock
+ *                          is not consulted, because a deposit row with no deadline at all must
+ *                          never be closed on a guess -- card and manual rows carry none.
+ *   nothing arrived        `actually_paid IS NULL` and `tx_hash IS NULL`. A deposit with a hash
+ *                          or a partial payment is somebody's money on an address this app gave
+ *                          them, and closing it would leave that money with no row pointing at
+ *                          it. Those are for a person, which is the rule `hasUncreditedArrival`
+ *                          already exists to enforce on the provider path.
+ *   not yet credited       `credited_at IS NULL`, so a sweep that races a webhook cannot close a
+ *                          deposit that has just been paid.
+ *
+ * Written as a single `UPDATE ... FROM` over a bounded candidate list rather than a read loop, so
+ * the check and the write cannot be interleaved by a concurrent sweep -- the same reason the
+ * orphan sweep above is one statement.
+ *
+ * Returns the rows it closed so the caller can log the count; each is announced here, after the
+ * statement has returned, so no notice can be written for a row this did not close.
+ */
+async function expireUnpaidDeposits({ logger = console, limit = 200 } = {}) {
+    const result = await pool.query(
+        `UPDATE deposits d
+            SET status = 'expired', updated_at = NOW()
+           FROM (
+               SELECT id, user_id, amount
+                 FROM deposits
+                WHERE expires_at IS NOT NULL
+                  AND expires_at < NOW()
+                  AND credited_at IS NULL
+                  AND actually_paid IS NULL
+                  AND tx_hash IS NULL
+                  AND status IN ('pending', 'confirming')
+                ORDER BY expires_at ASC
+                LIMIT $1
+           ) due
+          WHERE d.id = due.id
+         RETURNING d.id, d.user_id, d.amount`,
+        [limit]
+    );
+
+    for (const row of result.rows) {
+        notifyDepositFailed({ depositId: row.id }).catch((error) => {
+            logger.error(`Deposit ${row.id}: expiry notice failed (${error.message}).`);
+        });
+        eventNotifications.depositFailed({
+            userId: row.user_id,
+            depositId: row.id,
+            amount: row.amount,
+            expired: true
+        });
+    }
+
+    if (result.rows.length > 0) {
+        logger.log(`Expired ${result.rows.length} unpaid deposit(s) past their address deadline.`);
     }
     return result.rows.length;
 }
@@ -422,12 +456,10 @@ async function failOrphanedDeposits({ logger = console, limit = 200 } = {}) {
 async function reconcilePendingDeposits({
     limit = 25,
     depositId = null,
-    logger = console,
-    stripeClient = null
+    logger = console
 } = {}) {
     const providers = [];
     if (nowPaymentsConfigured()) providers.push('nowpayments');
-    if (stripeConfigured()) providers.push('stripe');
 
     const summary = {
         checked: 0, credited: 0, failed: 0, unchanged: 0, skipped: 0,
@@ -469,26 +501,33 @@ async function reconcilePendingDeposits({
     );
 
     summary.checked = pending.rows.length;
-    const stripe = stripeConfigured() ? (stripeClient || getStripeClient()) : null;
 
     // Sequential, not parallel. The NOWPayments client already serialises its own calls
     // per endpoint at the documented 3 RPS, so fanning out would just queue them inside
-    // the client while making the logs harder to follow. Stripe's API is faster but the
-    // batch is small in practice.
+    // the client while making the logs harder to follow.
     for (const deposit of pending.rows) {
         if (deposit.provider === 'stripe') {
-            await reconcileStripeDeposit(deposit, stripe, summary, logger);
-        } else {
-            await reconcileNowPaymentsDeposit(deposit, summary, logger);
+            logger.error(`Deposit ${deposit.id}: provider is stripe but Stripe support was removed; skipping.`);
+            summary.skipped += 1;
+            continue;
         }
+        await reconcileNowPaymentsDeposit(deposit, summary, logger);
     }
 
-    // Run orphan cleanup only on general background sweeps, not single-deposit lookups.
+    // Run the closing sweeps only on general background sweeps, not single-deposit lookups. A
+    // targeted lookup answers "what happened to this one deposit"; sweeping for unrelated lapses
+    // during it would mean a webhook on one deposit could close and email a hundred others.
     if (depositId === null) {
         try {
             await failOrphanedDeposits({ logger });
         } catch (error) {
             logger.error(`Orphaned deposit cleanup failed (${error.message}).`);
+            summary.skipped += 1;
+        }
+        try {
+            await expireUnpaidDeposits({ logger });
+        } catch (error) {
+            logger.error(`Unpaid deposit expiry sweep failed (${error.message}).`);
             summary.skipped += 1;
         }
     }
@@ -499,5 +538,6 @@ async function reconcilePendingDeposits({
 module.exports = {
     reconcilePendingDeposits,
     fetchProviderPayment,
-    failOrphanedDeposits
+    failOrphanedDeposits,
+    expireUnpaidDeposits
 };

@@ -16,7 +16,8 @@ const CHECKS = [
     ['check:frontend', 'scripts/check-frontend.js'],
     ['check:responsive', 'scripts/check-responsive.js'],
     ['check:contrast', 'scripts/check-contrast.js'],
-    ['check:a11y', 'scripts/check-a11y.js']
+    ['check:a11y', 'scripts/check-a11y.js'],
+    ['check:runtime', 'scripts/check-runtime.js']
 ];
 
 const failed = [];

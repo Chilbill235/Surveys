@@ -237,12 +237,20 @@ test('a refund outranks a failure on the receipt', () => {
     assert.match(outcome[1], /state: 'refunded'/, 'a refund does not read as a refund');
 });
 
-test('the receipt renders the explorer links the server resolved', () => {
+test('the receipt renders the transaction link the server resolved', () => {
     // And does not build its own. A second copy of the chain table in the client is a second
     // copy to get wrong, and a wrong one links to a transaction that never existed.
+    // Only the transaction link is shown. An address link answers "has anything arrived here"
+    // rather than "did my payment go through", and putting the two side by side is how a reader
+    // ends up checking an address and concluding their money is missing when it is sitting in a
+    // transaction they never opened.
     assert.match(receiptJs, /withdrawal\.explorer/, 'the receipt ignores the resolved links');
     assert.match(receiptJs, /explorer\.transactionUrl/, 'the receipt does not offer the transaction link');
-    assert.match(receiptJs, /explorer\.addressUrl/, 'the receipt does not offer the address link');
+    assert.doesNotMatch(
+        receiptJs,
+        /explorer\.addressUrl/,
+        'the receipt should not offer an address link'
+    );
     assert.doesNotMatch(
         receiptJs,
         /solscan|etherscan|bscscan|tronscan/,

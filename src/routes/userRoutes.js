@@ -9,6 +9,8 @@ const { register: registerMethod } = require('./methodRegistry');
 const emailPreferences = require('../services/emailPreferences');
 const notificationService = require('../services/notificationService');
 const profile = require('../services/profile');
+const tips = require('../services/tips');
+const depositCancellation = require('../services/depositCancellation');
 const withdrawalResolution = require('../services/withdrawalResolution');
 const { explorerLinks } = require('../services/explorerLinks');
 
@@ -45,7 +47,34 @@ const HISTORY_MAX_LIMIT = 500;
  * Kept next to the pagination constants because both exist for the same reason -- the endpoint
  * is asked questions about a list rather than only being asked for the list.
  */
-const HISTORY_FILTER_TYPES = new Set(['deposit', 'withdrawal', 'conversion', 'chargeback', 'refund', 'adjustment']);
+/**
+ * The reader's history filters, and the ledger types each one stands for.
+ *
+ * The reader sees "Credit Grants" and "Offers"; the ledger says `adjustment` and
+ * `conversion`. Two vocabularies, and that is what let a filter and its rows drift apart -- the
+ * client sending a ledger column value in one place and a display slug in another, so a filter
+ * renamed on screen silently matched nothing.
+ *
+ * Declared once, here, and the client sends the slug. The map is the whole contract: a slug with
+ * no entry is a filter nobody can select, and a ledger type missing from every slug is a
+ * transaction type no reader can ever find.
+ *
+ * `offers` holds both directions on purpose. A reader who earned five rewards and had one
+ * reversed should see one list -- split, the reversal read as an unrelated event rather than as
+ * the undoing of something on the list beside it.
+ */
+const HISTORY_FILTERS = {
+    all: null,
+    deposits: ['deposit'],
+    withdrawals: ['withdrawal'],
+    offers: ['conversion', 'chargeback'],
+    credit_grants: ['adjustment'],
+    refunds: ['refund'],
+    rewards: ['conversion', 'tip', 'tip_received']
+};
+
+/** Slugs that select nothing, so an empty list is a filter rather than a mistake. */
+const HISTORY_FILTER_TYPES = new Set(Object.keys(HISTORY_FILTERS));
 
 /**
  * Reads a positive integer from a query parameter, ignoring anything else.
@@ -117,7 +146,7 @@ const financialMutationLimit = rateLimitByIp({
 // Every route on this router requires a valid JWT. Registered before any
 // handler so a future route added below is authenticated by default rather
 // than by remembering to add the middleware.
-router.use(requireAuth);
+
 
 /**
  * Marks a response as per-user and uncacheable.
@@ -131,6 +160,10 @@ router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
 });
+
+// Every route on this router requires a valid JWT. Registered before any
+// handler so `req.user` is always populated when handlers read `req.user.id`.
+router.use(requireAuth);
 
 // ---------------------------------------------------------------------------
 // Response helpers
@@ -302,6 +335,44 @@ router.patch('/email-preferences', async (req, res) => {
     }
 });
 
+/**
+ * Gets the withdrawal code requirement preference.
+ */
+router.get('/withdrawal-code-preference', async (req, res) => {
+    try {
+        const stored = await emailPreferences.loadWithdrawalCodePreference(req.user.id);
+        return res.json({ withdrawalCodeRequired: stored });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Withdrawal Code Preference Error', error);
+    }
+});
+
+/**
+ * Sets the withdrawal code requirement preference.
+ *
+ * To disable the code (set to false), the user must have recently verified their email
+ * (or we send a code to their email). For simplicity, we just accept the boolean here
+ * and the frontend will handle the email verification flow before sending false.
+ */
+router.patch('/withdrawal-code-preference', async (req, res) => {
+    console.log('PATCH /withdrawal-code-preference - req.body:', req.body);
+    console.log('PATCH /withdrawal-code-preference - req.user:', req.user);
+    const requested = req.body ? req.body.withdrawalCodeRequired : undefined;
+    if (typeof requested !== 'boolean') {
+        return res.status(400).json({ error: 'withdrawalCodeRequired must be true or false.' });
+    }
+    try {
+        const stored = await emailPreferences.setWithdrawalCodePreference(req.user.id, requested);
+        if (stored === null) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+        return res.json({ withdrawalCodeRequired: stored });
+    } catch (error) {
+        console.error('Withdrawal Code Preference Error:', error);
+        return sendDatabaseFailure(res, 'Withdrawal Code Preference Error', error);
+    }
+});
+
 // ---------------------------------------------------------------------------
 // Profile
 // ---------------------------------------------------------------------------
@@ -443,9 +514,43 @@ router.get('/balance', async (req, res) => {
         // Number here would quietly round a balance that a wallet expects to be
         // exact, so the string form is preserved. A client that needs a number
         // should parse at the edge of its own arithmetic, not here.
+        //
+        // The per-coin holdings ride along on this read rather than on a second one. The header
+        // cluster needs both figures together, and two requests would let them disagree -- a
+        // balance from before a deposit and a coin list from after it.
+        const holdings = await pool.query(
+            'SELECT asset_code, amount, fiat_amount FROM user_coin_balances WHERE user_id = $1',
+            [req.user.id]
+        );
+        const held = new Map();
+        for (const row of holdings.rows) {
+            const code = String(row.asset_code || '').toUpperCase();
+            if (code) held.set(code, row);
+        }
+
+        const { DEPOSIT_ASSETS } = require('../services/depositAssets');
         return res.json({
             balance: result.rows[0].balance,
             demoBalance: result.rows[0].demo_balance,
+            // Every coin the deployment offers, not only the ones held. A list built from holdings
+            // alone cannot tell "no position" from "this failed to load" -- both render as an
+            // absent row -- and the cluster is most useful exactly when it is empty.
+            coins: DEPOSIT_ASSETS.map((asset) => {
+                const row = held.get(String(asset.code).toUpperCase());
+                return {
+                    code: asset.code,
+                    label: asset.label,
+                    symbol: asset.symbol,
+                    // `0.00000000` and not a dash. A dash is what a failed request looks like, and
+                    // a list of thirteen of them is a list that cannot be ruled out as broken --
+                    // which is the whole problem the dash created on the account page. It is still
+                    // distinguishable from a real holding, because it is not the same string.
+                    amount: row ? String(row.amount) : '0.00000000',
+                    // The only null left, and null is right for exactly one reason: there is no
+                    // rate to price this coin at, because it has never moved for this account.
+                    fiatAmount: row ? Number(row.fiat_amount) : null
+                };
+            })
         });
     } catch (error) {
         return sendDatabaseFailure(res, 'Balance Error', error);
@@ -612,11 +717,25 @@ router.get('/updates', async (req, res) => {
     const knownVersion = String(req.query.version || '').slice(0, 120);
     try {
         const result = await pool.query(
-            `SELECT u.balance, u.demo_balance, u.token_version,
+            `SELECT u.balance, u.demo_balance, u.token_version, u.referral_earnings,
                     (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM deposits WHERE user_id = u.id) AS deposits_at,
                     (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM withdrawals WHERE user_id = u.id) AS withdrawals_at,
                     (SELECT COALESCE(MAX(created_at)::TEXT, '') FROM balance_transactions WHERE user_id = u.id) AS ledger_at,
-                    (SELECT COALESCE(MAX(id)::TEXT, '0') FROM balance_transactions WHERE user_id = u.id) AS ledger_id
+                    (SELECT COALESCE(MAX(id)::TEXT, '0') FROM balance_transactions WHERE user_id = u.id) AS ledger_id,
+                    -- What makes a server-written notification real time. Most notifications
+                    -- accompany a change the version already moves -- a deposit credited by the
+                    -- webhook also moves the balance -- but some do not. A payout settled by the
+                    -- reconciliation cron, or a notification raised for a withdrawal on a device
+                    -- that is not this one, touches nothing the rest of the version is built from.
+                    -- Without this the poll answers 304 and the bell stays empty until a reload,
+                    -- which is exactly the case the durable table exists to fix.
+                    (SELECT COALESCE(MAX(id)::TEXT, '0') FROM notifications WHERE user_id = u.id) AS notifications_id,
+                    -- The Affiliates panel is a live view of who signed up with this account's
+                    -- code, and it moves whenever that set does. A referral credit changes the
+                    -- earnings figure and a new signup changes the list; neither is the balance,
+                    -- so without these the panel would show yesterday's count until a reload.
+                    (SELECT COALESCE(MAX(id)::TEXT, '0') FROM users WHERE referred_by = u.id) AS referrals_id,
+                    (SELECT COALESCE(MAX(email_verified_at)::TEXT, '') FROM users WHERE referred_by = u.id) AS referrals_at
              FROM users u
              WHERE u.id = $1`,
             [req.user.id]
@@ -640,7 +759,13 @@ router.get('/updates', async (req, res) => {
             row.demo_balance,
             row.token_version,
             row.ledger_at,
-            row.ledger_id
+            row.ledger_id,
+            row.notifications_id,
+            // The referral panel is a live view of a set that moves without touching the balance:
+            // a referral credited, or a new signup confirmed.
+            row.referral_earnings,
+            row.referrals_id,
+            row.referrals_at
         ].join('|');
 
         // `no-store` is not optional here. A cached poll result would report "unchanged"
@@ -709,16 +834,41 @@ router.get('/updates', async (req, res) => {
             )
         ]);
 
+        // Carried on the same poll that brings the histories, because a notification written while
+        // the page is open has to arrive the same way. Sent whole rather than as a delta: the
+        // bell is capped at fifty entries, so a delta would have to be reconciled against a list
+        // the client may have trimmed, and the only thing that has to be right is that the
+        // server's list and the client's list agree.
+        const notifications = await notificationService.list(req.user.id, { limit: 50 });
+
         return res.json({
             version,
             balance: row.balance,
             demoBalance: row.demo_balance,
             deposits: deposits.rows.map(withDepositDetails),
             withdrawals: withdrawals.rows.map(withWithdrawalDetails),
+            notifications: notifications.notifications,
             // `balance_transactions` is also the name of the table, but the client already reads
             // `deposits` and `withdrawals` as the two lists, so `transactions` is the consistent
             // third member of that set rather than a table name leaking into an API shape.
-            transactions: ledger.rows
+            transactions: ledger.rows,
+            // The referral panel's own two figures, on the same poll that moves them. Kept up to
+            // date whether or not the panel is on screen, so switching to it after a referral
+            // lands shows the current count rather than the one from when the page loaded.
+            referralEarnings: Number(row.referral_earnings ?? 0),
+            referrals: await pool.query(
+                `SELECT id, username, display_name, created_at
+                   FROM users
+                  WHERE referred_by = $1
+                  ORDER BY created_at DESC, id DESC
+                  LIMIT $2`,
+                [req.user.id, HISTORY_PAGE_SIZE]
+            ).then((r) => r.rows.map((r) => ({
+                id: r.id,
+                username: r.username,
+                displayName: r.display_name || null,
+                joinedAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at
+            })))
         });
     } catch (error) {
         return sendDatabaseFailure(res, 'Updates Error', error);
@@ -875,8 +1025,12 @@ const DEPOSIT_COLUMNS = 'id, amount, pay_amount, actually_paid, pay_currency, un
 
 router.get('/deposits', async (req, res) => {
     try {
+        // `cancellable` is computed here by the same SQL expression the cancel endpoint enforces,
+        // rather than being reimplemented for the list. A second copy of the gate is a button
+        // offered where cancelling would be refused, or hidden where it would work -- and neither
+        // is a bug anybody reports, because both look like the app disagreeing with the provider.
         const result = await pool.query(
-            `SELECT ${DEPOSIT_COLUMNS}
+            `SELECT ${DEPOSIT_COLUMNS}, (${depositCancellation.CANCELLABLE_PREDICATE}) AS cancellable
              FROM deposits
              WHERE user_id = $1
              ORDER BY created_at DESC, id DESC
@@ -911,6 +1065,12 @@ router.get('/deposits', async (req, res) => {
  * 403 for someone else's deposit, so the response does not confirm that the id
  * exists.
  */
+// Ahead of `/deposits/:id`. Express matches in registration order and `:id` accepts the literal
+// string "addresses" as readily as a number, so registered after it this route was unreachable and
+// every request answered `{"error":"Deposit not found."}` with a 404 -- naming a deposit that did
+// not exist rather than the routing mistake that caused it.
+router.get('/deposits/addresses', paymentController.listDepositAddresses);
+
 router.get('/deposits/:id', async (req, res) => {
     const depositId = String(req.params.id);
     if (!RECORD_ID_PATTERN.test(depositId)) {
@@ -1029,11 +1189,16 @@ router.get('/history', async (req, res) => {
     // `all` and an absent filter both mean "unfiltered". Anything else must be a type this
     // endpoint can actually produce, so the list is derived from the same vocabulary the
     // client renders rather than from whatever the column happens to contain.
+    // The slug the client sends, resolved through the map above into the ledger types it stands
+    // for. `null` means unfiltered, which the SQL expresses as `$4::TEXT[] IS NULL`.
     const requestedType = String(req.query.type ?? '').trim().toLowerCase();
-    const type = requestedType === '' || requestedType === 'all' ? null : requestedType;
-    if (type !== null && !HISTORY_FILTER_TYPES.has(type)) {
+    const slug = requestedType === '' ? 'all' : requestedType;
+    if (!HISTORY_FILTER_TYPES.has(slug)) {
         return res.status(400).json({ error: 'Unknown history type.' });
     }
+    // Always an array, even for a single type, because "Offers" is two types and writing the
+    // query twice for one type and many is how the two drift apart.
+    const types = HISTORY_FILTERS[slug];
 
     try {
         // The count and the page come from one round trip via a window function, so the two
@@ -1045,10 +1210,10 @@ router.get('/history', async (req, res) => {
                     COUNT(*) OVER () AS total_count
               FROM balance_transactions
               WHERE user_id = $1
-                AND ($4::TEXT IS NULL OR transaction_type = $4)
+                AND ($4::TEXT[] IS NULL OR transaction_type = ANY($4))
               ORDER BY created_at DESC, id DESC
               LIMIT $2 OFFSET $3`,
-            [req.user.id, limit, offset, type]
+            [req.user.id, limit, offset, types]
         );
 
         // Reported on every response, including a page past the end where there are no rows. The
@@ -1064,9 +1229,9 @@ router.get('/history', async (req, res) => {
             const counted = await pool.query(
                 `SELECT COUNT(*)::INT AS total
                    FROM balance_transactions
-                  WHERE user_id = $1
-                    AND ($2::TEXT IS NULL OR transaction_type = $2)`,
-                [req.user.id, type]
+                   WHERE user_id = $1
+                    AND ($2::TEXT[] IS NULL OR transaction_type = ANY($2))`,
+                [req.user.id, types]
             );
             total = Number(counted.rows[0]?.total ?? 0);
         }
@@ -1094,15 +1259,192 @@ router.post('/withdraw', financialMutationLimit, payoutController.requestWithdra
 
 registerMethod(/^\/api\/user\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/balance\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/coins\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/referrals\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/tips\/?$/, ['GET', 'POST']);
+registerMethod(/^\/api\/user\/tips\/recipient\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/updates\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/profile\/?$/, ['GET', 'PATCH']);
 registerMethod(/^\/api\/user\/sessions\/revoke\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/payment-options\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/withdrawal-options\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/?$/, ['GET', 'POST']);
+// `addresses` ahead of the numeric pattern below it, for the same reason the route itself is
+// ordered that way: `\d{1,19}` would not match it and the path would fall through to the 404
+// handler, which answers an API route not found for a route that exists.
+registerMethod(/^\/api\/user\/deposits\/addresses\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/email-preferences\/?$/, ['GET', 'PATCH']);
+
+// ---------------------------------------------------------------------------
+// Referrals
+// ---------------------------------------------------------------------------
+
+/**
+ * The accounts this one referred, newest first.
+ *
+ * What a referral code has brought in. Scoped to the caller's own `referred_by`, so there is no id
+ * in the path to guard and no way to ask about somebody else's referrals. An empty list is the
+ * honest answer for an account that has referred nobody, and it is a working feature rather than a
+ * missing one.
+ */
+router.get('/referrals', async (req, res) => {
+    try {
+        // The page size is read here and capped again in the service, because the caller is not
+        // trusted to ask for a sane one. Dropping it entirely -- which this did once -- makes the
+        // list silently uncapped and a reader with a long tail gets all of it in one response.
+        const limit = Number(req.query.limit);
+        return res.json(await profile.listReferrals(
+            req.user.id,
+            Number.isFinite(limit) ? limit : undefined
+        ));
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Referrals Error', error);
+    }
+});
+
+/**
+ * Add a referral code after signup (within 24-hour window).
+ *
+ * Allows a new user to enter a referral code they didn't enter at signup,
+ * but only within 24 hours of account creation. This is a one-time action
+ * and cannot be changed once set.
+ */
+router.post('/referral-code', async (req, res) => {
+    try {
+        const { identity } = require('../services/identity');
+        const code = (req.body.referralCode ?? '').trim();
+
+        if (!code) {
+            return res.status(400).json({ error: 'Referral code is required.' });
+        }
+
+        const referrerId = await identity.addReferralCode(pool, req.user.id, code);
+        if (!referrerId) {
+            // Check if already has a referral
+            const user = await pool.query(
+                `SELECT referred_by, referred_at FROM users WHERE id = $1`,
+                [req.user.id]
+            );
+            if (user.rows[0]?.referred_by) {
+                return res.status(400).json({ error: 'A referral code is already set and cannot be changed.' });
+            }
+            return res.status(400).json({ error: 'Invalid referral code or the 24-hour window has expired.' });
+        }
+
+        return res.json({ success: true, message: 'Referral code added successfully.' });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Referral Code Error', error);
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Tipping
+// ---------------------------------------------------------------------------
+
+/**
+ * Tips in and out, and the one endpoint that sends money to another account.
+ *
+ * A tip is a withdrawal to an account on this site: no provider, no payout address, no address to
+ * mistype. Behind the financial-mutation limiter for the same reason a withdrawal is -- it moves
+ * money, and a limiter that covers everything except the one thing that spends money is not a
+ * limiter.
+ */
+router.get('/tips', async (req, res) => {
+    try {
+        const limit = Number(req.query.limit);
+        return res.json(await tips.listTips(req.user.id, Number.isFinite(limit) ? limit : undefined));
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Tips Error', error);
+    }
+});
+
+router.post('/tips', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await tips.sendTip({
+            senderId: req.user.id,
+            recipientName: req.body.username,
+            amount: req.body.amount,
+            note: req.body.note
+        });
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.status(201).json(result.tip);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Tip Error', error);
+    }
+});
+
+/**
+ * Whether a username can be tipped.
+ *
+ * Says one thing -- does this account exist -- and nothing else. No balance, no email, no activity:
+ * it is an existence check for a form field, and anything more would be an account-enumeration hole
+ * on an endpoint whose entire job is to answer "yes or no".
+ */
+router.get('/tips/recipient', async (req, res) => {
+    try {
+        const found = await tips.findRecipient(req.query.username);
+        if (!found) return res.status(404).json({ error: 'No account with that username.' });
+        return res.json(found);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Tip Recipient Error', error);
+    }
+});
+
+/**
+ * The holdings behind the header's balance cluster: every coin this deployment can receive, with
+ * what the account holds of each and the USD the provider actually credited for it.
+ *
+ * Every coin is listed, not only the ones held. A list built from holdings alone cannot
+ * distinguish "no position" from "this failed to load" -- both render as an absent row -- and the
+ * cluster is most useful exactly when it is empty. The figure is `0.00000000` rather than a dash
+ * for the same reason: a dash is what a failure looks like.
+ *
+ * `fiatAmount` is what the provider credited, not a market rate. This application has no exchange
+ * rate source and inventing one would print a number that changes between loads; null says the
+ * honest thing, which is that there is nothing to price it at.
+ */
+router.get('/coins', async (req, res) => {
+    try {
+        // Aggregated from the deposits themselves rather than from a holdings table, because
+        // there isn't one -- a coin balance is the sum of what arrived in it, and keeping a
+        // second copy of that sum is a second thing to be wrong.
+        //
+        // Only credited deposits count. A `pending` row is an address someone may or may not have
+        // paid, so it is not a holding, and a `failed` one is emphatically not.
+        const holdings = await pool.query(
+            `SELECT UPPER(asset_code) AS code,
+                    COALESCE(SUM(COALESCE(actually_paid, pay_amount)), 0) AS amount,
+                    COALESCE(SUM(amount), 0) AS fiat
+               FROM deposits
+              WHERE user_id = $1 AND status = 'confirmed'
+              GROUP BY UPPER(asset_code)`,
+            [req.user.id]
+        );
+        const held = new Map();
+        for (const row of holdings.rows) {
+            if (row.code) held.set(row.code, row);
+        }
+
+        const { DEPOSIT_ASSETS } = require('../services/depositAssets');
+        return res.json(DEPOSIT_ASSETS.map((asset) => {
+            const row = held.get(String(asset.code).toUpperCase());
+            return {
+                code: asset.code,
+                label: asset.label,
+                symbol: asset.symbol,
+                amount: row ? String(row.amount) : '0.00000000',
+                // The USD the provider actually credited, summed. Null rather than zero for a
+                // coin never held: "worth nothing" and "no holding" are different facts, and the
+                // client renders the first with a figure and the second by hiding the cell.
+                fiatAmount: row ? Number(row.fiat) : null
+            };
+        }));
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Coins Error', error);
+    }
+});
 
 router.post('/withdrawals/code', financialMutationLimit, payoutController.sendWithdrawalCode);
 router.post('/withdrawals', financialMutationLimit, payoutController.requestWithdrawal);

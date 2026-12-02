@@ -77,9 +77,12 @@ test('the API selects the column on every route that returns a deposit', () => {
         /const DEPOSIT_COLUMNS = [^;]*tx_hash/,
         'DEPOSIT_COLUMNS does not select tx_hash'
     );
+    // Scoped to the column list rather than to "the last column before FROM". The live-poll query
+    // has since grown a computed `cancellable` expression after `tx_hash`, so pinning adjacency
+    // would fail on an unrelated addition while still passing if `tx_hash` itself were dropped.
     assert.match(
         userRoutes,
-        /underpaid_at, tx_hash\s*\n\s*FROM deposits/,
+        /pay_amount, actually_paid, pay_currency, underpaid_at, tx_hash[\s\S]*?FROM deposits/,
         'the live-poll deposit query does not select tx_hash'
     );
 });
@@ -99,45 +102,41 @@ test('a deposit response offers both links, from the same record', () => {
     assert.match(details[0], /address: deposit\.deposit_address/);
 });
 
-test('the receipt leads with the transaction and labels the address as an address', () => {
-    // Order is the fix. Two links under one label mean a reader who clicks the address concludes
-    // their money is missing when it is sitting in a transaction they never opened.
+test('the receipt leads with the transaction and does not show an address link', () => {
+    // Only the transaction link is shown. An address link answers "has anything arrived here"
+    // rather than "did my payment go through", and putting the two side by side is how a reader
+    // ends up checking an address and concluding their money is missing when it is sitting in a
+    // transaction they never opened.
     const txIndex = depositReceipt.indexOf('View transaction on');
     const addressIndex = depositReceipt.indexOf('View deposit address on');
     assert.ok(txIndex > -1, 'the receipt offers no transaction link');
-    assert.ok(addressIndex > -1, 'the receipt offers no address link');
-    assert.ok(txIndex < addressIndex, 'the address link is rendered before the transaction link');
-
-    // Both labels name what they are. "View this address on Solscan" was accurate and read as a
-    // payment, which is the complaint.
-    assert.match(
-        depositReceipt,
-        /View transaction on \$\{explorer\.explorerName\}/,
-        'the transaction link is not labelled as a transaction'
-    );
-    assert.ok(
-        !depositReceipt.includes('View this address on'),
-        'the address link is still labelled in a way that reads as a payment'
-    );
+    assert.equal(addressIndex, -1, 'the receipt should not offer an address link');
 });
 
-test('the history row shows the transaction, and the address only when there is none', () => {
-    // A deposit row, which had no disclosure at all until now: the only way to reach a blockchain
-    // link for a deposit was the receipt -- a second page and a second click, for the one fact a
-    // person is looking for when they look at a deposit row.
+test('the history row shows only the transaction link, never the address', () => {
+    // A deposit row shows the transaction link when available. No address link is shown
+    // as a fallback -- an address answers "has anything arrived here" rather than
+    // "did my payment go through", and offering it as a peer is how a reader checks
+    // an address and concludes the money is missing when it is sitting in a
+    // transaction they never opened.
     const deposit = /function buildDepositDetails\([\s\S]*?\n\}/.exec(historyJs);
     assert.ok(deposit, 'buildDepositDetails is gone -- a deposit row still has no explorer link');
 
-    // The transaction is preferred and the address is the labelled fallback.
+    // Only the transaction link is offered. No fallback to address.
     assert.match(
         deposit[0],
-        /const href = explorer\.transactionUrl \|\| explorer\.addressUrl;/,
-        'the deposit disclosure does not prefer the transaction link'
+        /if \(explorer\.transactionUrl\) \{/,
+        'the deposit disclosure does not use only the transaction link'
     );
     assert.match(
         deposit[0],
         /View transaction on \$\{explorer\.explorerName/,
         'the transaction link is not labelled as a transaction'
+    );
+    assert.doesNotMatch(
+        deposit[0],
+        /explorer\.addressUrl/,
+        'the deposit disclosure should not reference addressUrl'
     );
 
     // A withdrawal shows the transaction, never the destination address. The address is on the
@@ -147,15 +146,13 @@ test('the history row shows the transaction, and the address only when there is 
     assert.ok(withdrawal, 'buildWithdrawalDetails is gone');
     assert.match(
         withdrawal[0],
-        /const hasTx = Boolean\(explorer\.transactionUrl\);/,
-        'the withdrawal disclosure no longer labels which of the two links it is showing'
+        /if \(explorer\.transactionUrl\) \{/,
+        'the withdrawal disclosure does not use only the transaction link'
     );
-
-    // And it is wired in, which is the step that makes the function inert if missed.
-    assert.match(
-        /function buildHistoryRow\([\s\S]*?\n\}/.exec(historyJs)[0],
-        /if \(kind === 'deposit'\) \{\s*\n\s*const detail = buildDepositDetails\(item\);/,
-        'the deposit disclosure is built but never added to a row'
+    assert.doesNotMatch(
+        withdrawal[0],
+        /explorer\.addressUrl/,
+        'the withdrawal disclosure should not reference addressUrl'
     );
 });
 

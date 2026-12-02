@@ -1,10 +1,9 @@
 const pool = require('../config/db');
 const nowPayments = require('./nowPayments');
-const { sendWithdrawal, reverseWithdrawal } = require('./withdrawalResolution');
+const { sendWithdrawal, reverseWithdrawal, updateWithdrawalProviderReference } = require('./withdrawalResolution');
 const payoutEmails = require('./payoutEmails');
 const payoutOptions = require('./payoutOptions');
 const { resolvePublicBaseUrl } = require('./publicBaseUrl');
-const { COLUMN, isMoneyEmailEnabled } = require('./emailPreferences');
 const eventNotifications = require('./eventNotifications');
 
 /**
@@ -479,7 +478,7 @@ async function notifyWithdrawalsStarted(claimed) {
         if (id === null) continue;
         try {
             const result = await pool.query(
-                `SELECT w.amount, w.payout_address, w.payout_currency, w.network, u.email, u.${COLUMN}
+                `SELECT w.amount, w.payout_address, w.payout_currency, w.network, u.email
                  FROM withdrawals w
                  JOIN users u ON u.id = w.user_id
                  WHERE w.id = $1`,
@@ -487,10 +486,6 @@ async function notifyWithdrawalsStarted(claimed) {
             );
             const row = result.rows[0];
             if (!row || !String(row.email || '').trim()) continue;
-            if (!isMoneyEmailEnabled(row[COLUMN])) {
-                console.log(`Withdrawal ${id}: user has money email switched off, started email not sent.`);
-                continue;
-            }
             await payoutEmails.sendWithdrawalStartedEmail({
                 to: row.email,
                 amount: row.amount,
@@ -523,7 +518,7 @@ async function notifyWithdrawalsDelayed(claimed, detail, stage = 'submit') {
         if (id === null) continue;
         try {
             const result = await pool.query(
-                `SELECT w.amount, w.network, w.payout_currency, u.email, u.${COLUMN}
+                `SELECT w.amount, w.network, w.payout_currency, u.email
                  FROM withdrawals w
                  JOIN users u ON u.id = w.user_id
                  WHERE w.id = $1`,
@@ -531,10 +526,6 @@ async function notifyWithdrawalsDelayed(claimed, detail, stage = 'submit') {
             );
             const row = result.rows[0];
             if (!row || !String(row.email || '').trim()) continue;
-            if (!isMoneyEmailEnabled(row[COLUMN])) {
-                console.log(`Withdrawal ${id}: user has money email switched off, delay email not sent.`);
-                continue;
-            }
             await payoutEmails.sendWithdrawalDelayedEmail({
                 to: row.email,
                 amount: row.amount,
@@ -982,7 +973,7 @@ async function withdrawalForExternalId(externalId) {
     const id = withdrawalIdFromPayoutId(externalId);
     if (id === null) return null;
     const result = await pool.query(
-        'SELECT id, status, payout_status, payout_provider_id FROM withdrawals WHERE id = $1',
+        'SELECT id, status, payout_status, payout_provider_id, provider_reference FROM withdrawals WHERE id = $1',
         [id]
     );
     return result.rows[0] ?? null;
@@ -997,10 +988,63 @@ async function withdrawalForExternalId(externalId) {
  */
 async function withdrawalForBatch(batchId) {
     const result = await pool.query(
-        'SELECT id, status, payout_status, payout_provider_id FROM withdrawals WHERE batch_id = $1',
+        'SELECT id, status, payout_status, payout_provider_id, provider_reference FROM withdrawals WHERE batch_id = $1',
         [batchId]
     );
     return result.rows.length === 1 ? result.rows[0] : null;
+}
+
+/** The keys a provider may use for the on-chain hash, in the order they are trusted. */
+const PROVIDER_HASH_KEYS = [
+    'hash',
+    'payout_hash',
+    'payoutHash',
+    'transaction_hash',
+    'transactionHash',
+    'txid',
+    'tx_id',
+    'txId'
+];
+
+/** Our own placeholders, matched the same way `explorerLinks` matches them. */
+function isPlaceholderReference(value) {
+    return typeof value === 'string' && /^(payout|batch):/i.test(value.trim());
+}
+
+/**
+ * Asks the provider for a payout's real transaction hash, for the many callbacks that report a
+ * finished payout carrying only an id.
+ *
+ * NOWPayments does not put the hash in the callback body for every chain and every payout route,
+ * so a finished callback frequently arrives with nothing but the payout id -- and the only place
+ * the hash exists is a follow-up status read. Skipping that read is how a genuinely sent
+ * withdrawal ends up stored with our own `payout:<id>` placeholder and shown to the user with no
+ * explorer link at all, which reads as "the money is missing" for a payment that arrived.
+ *
+ * The field name is not stable across chains or provider versions, so every spelling seen from
+ * this provider is tried in turn. A provider that answers with no hash is not an error: it is the
+ * common case, and the caller carries on with the placeholder.
+ *
+ * Never throws. A provider outage here must not stop a payout being recorded as finished, because
+ * the money has already moved and failing to read a hash is not a reason to leave the withdrawal
+ * looking unpaid.
+ */
+async function providerHashFor(withdrawal) {
+    const payoutId = String(withdrawal?.payout_provider_id || '').trim();
+    if (!payoutId) return null;
+    try {
+        const status = await nowPayments.getPayoutStatus(payoutId);
+        for (const key of PROVIDER_HASH_KEYS) {
+            const value = status?.[key];
+            if (typeof value === 'string' && value.trim()) return value.trim();
+        }
+        return null;
+    } catch (error) {
+        console.warn(
+            `Could not read the transaction hash for payout ${payoutId} (withdrawal ${withdrawal?.id}): ${error.message}`
+        );
+        return null;
+    }
 }
 
 /**
@@ -1010,9 +1054,27 @@ async function withdrawalForBatch(batchId) {
  */
 async function applyResolvedPayout(withdrawal, status, batchId, error, reference = null) {
     const current = normalisePayoutStatus(withdrawal.payout_status);
+
     if (current && resolvedPayoutStatuses.has(current)) {
         // Already final. Re-applying would be a second write, and a second refund is the
         // exact double-credit this whole path exists to make impossible.
+        //
+        // The one thing still worth doing is upgrading a stored placeholder to the real hash. A
+        // repeated finished callback, or a reconciliation pass reading a payout a callback had
+        // already settled, is exactly when the hash has become available -- and it is the only
+        // chance a user whose first callback arrived bare ever gets at a transaction link.
+        if (status === nowPayments.PAYOUT_STATUSES.FINISHED) {
+            const candidate = reference || withdrawal.provider_reference;
+            if (isPlaceholderReference(candidate)) {
+                const hash = await providerHashFor(withdrawal);
+                if (hash && !isPlaceholderReference(hash)) {
+                    const upgraded = await updateWithdrawalProviderReference(withdrawal.id, hash);
+                    if (upgraded.changed) {
+                        console.log(`Withdrawal ${withdrawal.id}: stored the real transaction hash on an already-settled payout.`);
+                    }
+                }
+            }
+        }
         return 'already-resolved';
     }
 
@@ -1048,21 +1110,13 @@ async function applyResolvedPayout(withdrawal, status, batchId, error, reference
         // only the last resort.
         let resolved = reference || (batchId ? `batch:${batchId}` : null);
 
-        // If the reference is a sentinel (payout: or batch:), the callback didn't give us a
-        // transaction hash. Fetch the payout status from the provider to get the on-chain hash.
-        // This ensures the user gets a real transaction link (/tx/) instead of only an address link.
-        const isSentinel = resolved && (resolved.startsWith('payout:') || resolved.startsWith('batch:'));
-        if (isSentinel && withdrawal.payout_provider_id) {
-            try {
-                const providerStatus = await nowPayments.getPayoutStatus(withdrawal.payout_provider_id);
-                const providerHash = providerStatus?.hash ?? providerStatus?.payout_hash ?? providerStatus?.payoutHash
-                    ?? providerStatus?.txid ?? providerStatus?.tx_id ?? providerStatus?.transaction_hash ?? providerStatus?.transactionHash;
-                if (typeof providerHash === 'string' && providerHash.trim()) {
-                    resolved = providerHash.trim();
-                }
-            } catch (error) {
-                console.warn(`Could not fetch payout hash for withdrawal ${withdrawal.id}: ${error.message}`);
-            }
+        // A placeholder means the provider finished the payout without giving us the hash. It is
+        // usually there, one status read away, and a withdrawal closed on a placeholder is shown
+        // to the user with no explorer link -- which reads as "the money never arrived" for a
+        // payment that did.
+        if (isPlaceholderReference(resolved)) {
+            const hash = await providerHashFor(withdrawal);
+            if (hash) resolved = hash;
         }
 
         if (!resolved) {
@@ -1137,7 +1191,7 @@ async function recordTerminalPayoutStatus(withdrawalId, status) {
  */
 async function reconcilePayouts({ limit = 20, logger = console } = {}) {
     const pending = await pool.query(
-        `SELECT id, user_id, amount, batch_id, payout_provider_id, payout_status, payout_claimed_at
+        `SELECT id, user_id, amount, batch_id, payout_provider_id, payout_status, payout_claimed_at, provider_reference
          FROM withdrawals
          WHERE payout_status IS NOT NULL
            AND payout_status NOT IN ${UNRESOLVED_PAYOUT_STATES}
@@ -1183,8 +1237,20 @@ async function reconcilePayouts({ limit = 20, logger = console } = {}) {
             continue;
         }
 
+        // The whole row goes across, not a hand-picked subset. `payout_provider_id` and
+        // `provider_reference` are what let `applyResolvedPayout` fetch a real transaction hash
+        // for a payout the provider finished without publishing one, and a subset that omitted
+        // them silently disabled that -- a paid withdrawal upgraded by no path and shown with no
+        // explorer link.
         const outcome = await applyResolvedPayout(
-            { id: row.id, user_id: row.user_id, amount: row.amount, payout_status: row.payout_status },
+            {
+                id: row.id,
+                user_id: row.user_id,
+                amount: row.amount,
+                payout_status: row.payout_status,
+                payout_provider_id: row.payout_provider_id,
+                provider_reference: row.provider_reference
+            },
             status,
             row.batch_id || '',
             payoutErrorFrom(payout, lookupId),

@@ -243,12 +243,22 @@ withdrawalCode.sendWithdrawalCodeEmail = async ({ to, code, amount, destination 
 
 const app = require('../src/app');
 
-/** A withdrawal request the server will otherwise accept, so only the code can refuse it. */
+/**
+ * A withdrawal request the server will otherwise accept, so only the code can refuse it.
+ *
+ * Crypto, because it is the only method this app pays out in. These tests used to be written
+ * against PayPal, which was a fiat method with an address-validation rule loose enough that any
+ * string passed -- which meant the code was never tested against a request that would otherwise
+ * have been accepted on every other ground. An Ethereum address is validated here, so the only
+ * thing left to refuse is the code.
+ */
 function withdrawal(overrides = {}) {
     return {
         amount: 25,
-        paymentMethod: 'paypal',
-        paymentAddress: 'member@example.test',
+        paymentMethod: 'crypto',
+        assetCode: 'ETH',
+        network: 'ethereum',
+        paymentAddress: '0x1234567890abcdef1234567890abcdef12345678',
         ...overrides
     };
 }
@@ -435,7 +445,7 @@ test('a code for one amount does not authorise a larger one', async () => {
 test('a code for one destination does not authorise another', async () => {
     const code = await issueCode();
 
-    const response = await postWithdrawal(withdrawal({ paymentAddress: 'attacker@example.test', code }));
+    const response = await postWithdrawal(withdrawal({ paymentAddress: '0x0000000000000000000000000000000000000001', code }));
 
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /different amount or destination/i);
@@ -495,12 +505,12 @@ test('no code is issued for a withdrawal the server would refuse anyway', async 
 });
 
 test('the emailed code is bound to the amount and destination it was issued for', async () => {
-    const response = await postCode(withdrawal({ amount: 42.5, paymentAddress: 'member@example.test' }));
+    const response = await postCode(withdrawal({ amount: 42.5, paymentAddress: '0x1234567890abcdef1234567890abcdef12345678' }));
     assert.equal(response.status, 200);
 
     assert.equal(db.emailsSent, 1);
     assert.equal(db.emailed.amount, 42.5);
-    assert.equal(db.emailed.destination, 'member@example.test');
+    assert.equal(db.emailed.destination, '0x1234567890abcdef1234567890abcdef12345678');
     assert.match(db.emailed.code, /^\d{6}$/);
     assert.equal(db.emailed.to, 'member@example.test');
 
@@ -508,7 +518,7 @@ test('the emailed code is bound to the amount and destination it was issued for'
     // that catches a reordering of the INSERT's parameters: the email would still look right
     // while the code silently stopped matching the withdrawal it was issued for.
     assert.equal(Number(db.code.amount), 42.5);
-    assert.equal(db.code.destination, 'member@example.test');
+    assert.equal(db.code.destination, '0x1234567890abcdef1234567890abcdef12345678');
     assert.notEqual(db.code.code_hash, db.emailed.code, 'the code was stored in the clear');
     assert.ok(
         withdrawalCode.codeMatches(db.emailed.code, db.code.code_hash, db.code.user_id),

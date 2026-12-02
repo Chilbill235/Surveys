@@ -30,6 +30,73 @@ function requireSession() {
 }
 const terminalStatuses = new Set(['confirmed', 'paid', 'failed', 'expired', 'cancelled', 'refunded']);
 
+/**
+ * Where "back" goes, and what to call it.
+ *
+ * This page is reached from more places than there is one correct answer to. A receipt email
+ * should send you to your account. A link in the notification panel should send you back to
+ * wherever you were when you clicked it. A reader who typed the URL, or who opened it from a
+ * chat client's link preview that stripped the referrer, has no "back" at all -- and the one
+ * place they can be sent to is the page that starts the thing a failed deposit tells them to
+ * start again.
+ *
+ * So it resolves in three steps, and the label is derived from the answer rather than written
+ * once. "Back to offers" on a button that goes to the account page is not a small wrongness: it
+ * tells the reader the destination, and if it is wrong they press it and land somewhere they did
+ * not choose, which is the complaint this is fixing.
+ *
+ * Same-origin only. `document.referrer` is whatever the previous page chose to send, and a
+ * receipt is a page holding one person's money -- turning an arbitrary referrer into a link
+ * would put an off-site URL in this site's chrome, and a `javascript:` referrer would be worse
+ * than that. The query and the fragment are kept, because a notification link to a deposit
+ * carries `#history-deposit-88` and that fragment is what scrolls the account page to the row
+ * the reader was just looking at.
+ */
+function resolveReturnTarget() {
+    const fallback = { href: '/offers', label: 'Back to offers' };
+    const referrer = document.referrer;
+    if (!referrer) return fallback;
+    let url;
+    try {
+        url = new URL(referrer);
+    } catch {
+        return fallback;
+    }
+    if (url.origin !== window.location.origin) return fallback;
+    // A receipt linking to another receipt is a loop, and it is the one a self-referring
+    // notification or a prefetch can produce.
+    if (url.pathname === window.location.pathname) return fallback;
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    if (url.pathname === '/offers' || url.pathname.startsWith('/offers/')) {
+        return { href: path, label: 'Back to offers' };
+    }
+    if (url.pathname === '/transactions' || url.pathname.startsWith('/transactions/')) {
+        return { href: path, label: 'Back to your transactions' };
+    }
+    if (url.pathname === '/account' || url.pathname.startsWith('/account')) {
+        return { href: path, label: 'Back to your account' };
+    }
+    if (url.pathname === '/') return { href: path, label: 'Back to home' };
+    return { href: path, label: 'Go back' };
+}
+
+/**
+ * Points the action row at wherever the reader came from.
+ *
+ * Run once, before the first fetch, and not per state: the answer is a property of how the page
+ * was opened, and the deposit's status does not change it. A reader who is looking at a failed
+ * deposit because a notification brought them here should still be offered the page they were on
+ * when the credit did not arrive, and re-deciding that on every poll would mean the button could
+ * change destination under their cursor.
+ */
+function applyReturnTarget() {
+    const link = document.getElementById('receipt-back');
+    if (!link) return;
+    const target = resolveReturnTarget();
+    link.href = target.href;
+    link.textContent = target.label;
+}
+
 let pollTimer;
 
 /** The deposit id is the last path segment: /receipt/deposit/1234.
@@ -154,31 +221,19 @@ function renderFacts(deposit) {
 
     // The explorer links.
     //
-    // The transaction comes first, and it is the reason this block exists. Somebody opens a
-    // deposit receipt twice: once to see that it worked, and once to *check* -- and "check" means
-    // the transaction they sent, not the address they sent it to. Those are different pages and
-    // only one of them answers the question.
-    //
-    // A deposit used to be given the address link and nothing else, on the reasoning that the
-    // provider does not transacting on the customer's behalf and so has no hash to give. That is
-    // true for some chains and not for others, and it was applied as a blanket rule, so a deposit
-    // that did have a hash could not show it. The server now passes one whenever the provider
-    // published it, and the address is what remains when it did not -- which is a true statement
-    // about what is known, and is labelled as an address so it is never mistaken for the payment.
+    // Only the transaction link is shown. An address link answers "has anything arrived here"
+    // rather than "did my payment go through", and putting the two side by side is how a reader
+    // ends up checking an address and concluding their money is missing when it is sitting in a
+    // transaction they never opened.
     const explorer = deposit.explorer || {};
     const txLink = explorerLink(
         explorer.transactionUrl ? `View transaction on ${explorer.explorerName}` : '',
         explorer.transactionUrl
     );
-    const addressLink = explorerLink(
-        explorer.addressUrl ? `View deposit address on ${explorer.explorerName}` : '',
-        explorer.addressUrl
-    );
-    if (txLink || addressLink) {
+    if (txLink) {
         const links = document.createElement('div');
         links.className = 'receipt-links';
-        if (txLink) links.append(txLink);
-        if (addressLink) links.append(addressLink);
+        links.append(txLink);
         list.append(links);
     }
 
@@ -271,9 +326,15 @@ async function load(showFooter) {
     }
     if (terminalStatuses.has(status)) {
         stopPolling();
+        // No page named in this sentence. It used to end with "Start a new deposit from the offers
+        // page", which is only true for a reader who arrived from the offers page -- and this page
+        // is just as often reached from the account, from a notification, or from an email, where
+        // sending someone to the offers page to fix a payment failure is sending them to the wrong
+        // part of the site to do something the Wallet button is right there for. The button below
+        // already goes back where they came from; this sentence only has to be true everywhere.
         setMessage(
             statusLabel(status),
-            'This deposit will not be credited. Start a new deposit from the offers page.',
+            'This deposit will not be credited, and nothing has been added to your balance. You can start a new one whenever you are ready.',
             'failed'
         );
         return;
@@ -333,4 +394,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 wireCopyLink();
+applyReturnTarget();
 load(true);

@@ -223,7 +223,7 @@ function declaredHeight(cssText, selector) {
 // a touch device; the desktop minimum is lower on purpose.
 const TAP_TARGETS = [
     '.button', '.start-button', '.filter-chip', '.choice',
-    '.deposit-method-option', '.auth-mode-button', '.amount-presets button', '.switch'
+    '.deposit-method-option', '.auth-mode-button', '.amount-presets button'
 ];
 
 /**

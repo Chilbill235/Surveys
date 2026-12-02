@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * The profile card's shape.
+ * The profile editor, which is a dialog on a compact row rather than a card on the page.
  *
  * This exists because of one rule: a control sits next to the thing it changes. The picture
  * controls used to live in the far column of the card, a full card-width from the picture they
@@ -12,19 +12,20 @@ const path = require('node:path');
  * which is not a strong claim about a profile card, it is just the sort of thing that happens
  * when a form is assembled from two columns of unrelated settings.
  *
- * Nothing pinned any of it before. The card could have lost its picture controls, moved them
- * back across the gutter, or lost the mobile order that makes it readable on a phone, and every
- * check in the repo would have passed.
+ * The editor moved twice after that: off the top of the page onto its own tab, then off the tab
+ * into `#profile-dialog` with a 72px row on the Account tab that opens it. The rule below is the
+ * same one and the card it describes is the same card; what the assertion reaches for changed,
+ * because the picture the card edits is no longer the picture the page shows.
  */
 
 const account = fs.readFileSync(path.join(__dirname, '..', 'public', 'account.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
-/** The card's markup, so an assertion can be about this block and not the whole page. */
+/** The editor's markup, so an assertion can be about this block and not the whole page. */
 function profileCard() {
     const start = account.indexOf('<div class="account-profile"');
-    assert.notEqual(start, -1, 'the profile card is gone');
+    assert.notEqual(start, -1, 'the profile editor is gone');
     // To its matching close, by counting divs from the opening tag.
     let depth = 0;
     for (let i = start; i < account.length; i += 1) {
@@ -34,14 +35,65 @@ function profileCard() {
             if (depth === 0) return account.slice(start, i + 6);
         }
     }
-    throw new Error('unbalanced divs in the profile card');
+    throw new Error('unbalanced divs in the profile editor');
 }
+
+test('the profile is a row on the account tab and a dialog, not a tab or a card', () => {
+    // The arrangement, asserted rather than left to memory. Each of these was a page that looked
+    // wrong for a reason that was not visible in any one of its parts:
+    //  - as a card at the top, it cost 200px on every visit to check a balance;
+    //  - as a tab, it cost a quarter of the strip for something done once and never again;
+    //  - as a dialog with no row, it was invisible -- a menu item that went to a page that looked
+    //    the same as before.
+    assert.match(account, /<dialog[^>]*id="profile-dialog"/, 'the editor is not a dialog');
+    assert.match(account, /id="profile-edit-open"[^>]*>\s*Edit Profile/, 'nothing opens the editor');
+    assert.doesNotMatch(account, /id="account-tab-profile"/, 'the profile is a tab again');
+    assert.doesNotMatch(account, /id="account-panel-profile"/, 'the profile panel is back');
+    assert.match(account, /class="account-identity"/, 'the compact row is gone');
+    // And the row carries the same picture the dialog edits, so the page is not lying while the
+    // dialog is open. `renderProfileEditor` writes every element with this attribute, which is
+    // what keeps the two from drifting.
+    assert.match(account, /id="profile-avatar-preview"[^>]*data-profile-avatar-preview/);
+    assert.match(account, /id="profile-avatar-preview-dialog"[^>]*data-profile-avatar-preview/);
+    assert.match(
+        app,
+        /querySelectorAll\('\[data-profile-avatar-preview\]'\)/,
+        'only one of the two pictures is repainted, so the row shows a stale face'
+    );
+    // Both close routes: the button, and Escape, which `showModal` provides and a `hidden` div
+    // does not. The header's own close control is the one that matters on a phone, where there is
+    // no backdrop to click and no Escape key.
+    assert.match(account, /id="profile-dialog-close"/);
+    assert.match(app, /dialog\.showModal\(\)/, 'the dialog is not opened as a modal');
+});
+
+test('the dialog is full-screen on a phone and a centred box on a desktop', () => {
+    // Not a preference for "full screen on mobile". At 320px a 460px dialog clamps to
+    // `100% - 32px`, so the form gets 16px of margin down each side on a screen with no room for
+    // the page behind it anyway: a card floating over a page nobody can reach.
+    assert.match(
+        css,
+        /\.dialog-profile \{ max-width: 460px; \}/,
+        'the editor is not capped at the same width as the other dialogs'
+    );
+    assert.match(
+        css,
+        /@media \(max-width: 560px\) \{[\s\S]*?\.dialog-profile \{[\s\S]*?width: 100%;[\s\S]*?max-width: none;[\s\S]*?height: 100dvh;/,
+        'the editor does not take the whole screen on a phone'
+    );
+    // The rise rather than the shared scale: on a 320px screen a dialog that scales up from the
+    // centre reads as a zoom, and the field the reader came to type in ends up somewhere they
+    // have to look for.
+    assert.match(css, /\.dialog-profile\[open\] \{ animation: sheet-in/, 'the phone motion is the shared scale');
+});
 
 test('the picture controls are beside the picture, not across the card', () => {
     const card = profileCard();
     // Order in the markup is the order a screen reader and a keyboard tab run through it, so
-    // "beside" has to mean adjacent in the source and not merely nearby on screen.
-    const avatar = card.indexOf('id="profile-avatar-preview"');
+    // "beside" has to mean adjacent in the source and not merely nearby on screen. The picture
+    // this asserts on is the one inside the editor -- the row's picture is not what these controls
+    // change, it is a report of it.
+    const avatar = card.indexOf('id="profile-avatar-preview-dialog"');
     const actions = card.indexOf('class="profile-avatar-actions"');
     const nameField = card.indexOf('id="profile-display-name"');
     assert.ok(avatar > -1, 'the picture preview is gone');
@@ -87,9 +139,9 @@ test('the card stacks in an order that still reads on a phone', () => {
 test('the avatar size is declared in both places it can disagree', () => {
     // The element carries `width`/`height` attributes and the stylesheet carries a size. If
     // only one changes, the image reserves a different box than it paints into and the card
-    // shifts when the picture loads -- which is the one thing above the fold on this page.
+    // shifts when the picture loads -- which is the one thing in this dialog above the field.
     const card = profileCard();
-    const attribute = /<img[^>]*id="profile-avatar-preview"[^>]*width="(\d+)"/.exec(card);
+    const attribute = /<img[^>]*id="profile-avatar-preview-dialog"[^>]*width="(\d+)"/.exec(card);
     assert.ok(attribute, 'the preview lost its width attribute');
     const rule = /\.profile-avatar-preview \{[\s\S]*?width: (\d+)px;[\s\S]*?height: (\d+)px;/.exec(css);
     assert.ok(rule, 'the preview lost its size rule');

@@ -12,7 +12,11 @@ const puppeteer = require('puppeteer-core');
  * somewhere unusual.
  */
 
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:3199';
+// `localhost`, not `127.0.0.1`. The server refuses a passkey challenge over an IP literal
+// (`requireRelyingPartyDomain`), so a default of `127.0.0.1` made this script fail its own
+// "issues a sign-in challenge" check on every run, which reads as a broken server rather than as
+// a default that was never going to work.
+const BASE = process.env.BASE_URL || 'http://localhost:3001';
 
 const CHROME_CANDIDATES = [
     process.env.CHROME_PATH,
@@ -58,7 +62,7 @@ function check(name, ok, detail) {
         page.on('pageerror', (err) => consoleErrors.push(String(err)));
 
         // --- Sign-in page ---------------------------------------------------
-        await page.goto(`${BASE}/login`, { waitUntil: 'load' });
+        await page.goto(`${BASE}/u/login`, { waitUntil: 'load' });
         await new Promise((r) => setTimeout(r, 600));
 
         const entryVisible = await page.$eval('#passkey-entry', (el) => !el.hidden && el.offsetParent !== null);
@@ -127,8 +131,10 @@ function check(name, ok, detail) {
         // anything, so the account page is not what loads here -- the redirect is the result.
         await page.goto(`${BASE}/account`, { waitUntil: 'load' });
         await new Promise((r) => setTimeout(r, 600));
+        // `/u/login` rather than a substring of `/login`: the old address still exists as a redirect, so
+        // a substring test would pass on a path the gate is no longer supposed to send anyone to.
         check('a signed-out visitor is sent away from the account page',
-            page.url().includes('/login'), page.url());
+            new URL(page.url()).pathname === '/u/login', page.url());
 
         // --- Nothing threw ---------------------------------------------------
         const realErrors = consoleErrors.filter((text) => !/favicon|401|Unauthorized|token/i.test(text));

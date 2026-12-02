@@ -12,8 +12,23 @@ const maintenanceRoutes = require('./routes/maintenanceRoutes');
 const { methodsFor } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
 const { isDemoModeEnabled } = require('./services/demoMode');
+const { reportServiceConfiguration } = require('./services/startupDiagnostics');
 
 const app = express();
+
+// Called here rather than in `server.js`, and that placement is the whole point.
+//
+// Vercel does not run `npm start`. It builds `api/index.js`, which does nothing but re-export this
+// module. So a diagnostic living in `server.js` never executes in production, which is how an
+// unconfigured email provider went unreported on a deployment where every signup email silently
+// failed. This module is the one both entry points load, so the check runs wherever the app does.
+//
+// Skipped under `NODE_ENV=test`: the suite loads this module to reach its routes, and a hundred
+// stubbed environments with no real credentials would otherwise bury the one warning that matters
+// in a wall of identical ones.
+if (process.env.NODE_ENV !== 'test') {
+    reportServiceConfiguration();
+}
 
 // Security HTTP headers.
 //
@@ -94,11 +109,6 @@ function webhookPostOnly(label) {
 // buffering the body of a request that is about to be discarded is wasted work,
 // and the `limit` on the NOWPayments parser makes it a small denial-of-service
 // surface on a path an unauthenticated caller can reach.
-
-// Stripe verifies the signature over the exact bytes Stripe sent.
-app.route('/api/payments/stripe/webhook')
-    .all(webhookPostOnly('The Stripe webhook'))
-    .post(express.raw({ type: 'application/json' }), paymentController.stripeWebhook);
 
 // NOWPayments signs the *parsed and re-serialised* payload, so the parser has to
 // accept whatever content type the provider chooses; `type: '*/*'` keeps the raw
@@ -224,7 +234,88 @@ app.get(['/history', '/history/'], (req, res) => {
     return res.redirect(301, '/account');
 });
 
+/**
+ * The transaction lists have their own URLs, and they all render the one page.
+ *
+ * `/transactions/deposits` is the same screen as `/account#history` with the Deposits tab open,
+ * and the difference between the two is the whole reason these exist. A fragment is not a place:
+ * it is not linkable in a way a person can read out, it is not sent to the server, and it is
+ * dropped by anything that touches the path -- a mail client's link checker rewrites them, a chat
+ * client's unfurl strips them, and a reader who bookmarks one gets a page with a scroll position
+ * rather than a list. So a link that says "your deposits" needs a path that says the same thing,
+ * and this is that path.
+ *
+ * One handler for all four, not four. The page is one document; only the list it opens with
+ * differs, and that is client state read from the path on load. A second page per list would be
+ * four copies of the header, the balance panel, the wallet dialog and the notification bell to
+ * keep in step, which is the mistake `/history.html` above records at length.
+ *
+ * `historyFilter` is what makes the unfiltered form above a redirect rather than a fourth copy of
+ * this: `/account#history` still works, and it is what every in-page link uses, but the canonical
+ * address for the list is `/account/transactions`.
+ *
+ * Two families of path, one document. `/account/transactions` is the one this page writes and the
+ * one in the account menu, because a tab on this page should read like a tab on this page -- the
+ * strip's other entries are `/account` and `/account/affiliates`, and a fourth one that starts
+ * somewhere else is a reader asking what the difference is. `/transactions` is kept because it is
+ * what every notification, receipt and bookmark from before the rename points at, and those links
+ * are in inboxes: a 404 on a deposit receipt is worse than a redundant address.
+ */
+/**
+ * Every address the transaction list answers on, derived from one table of slugs.
+ *
+ * This was sixteen literal strings, two per slug per family. Adding "Credit Grants" meant
+ * remembering to add two more, and the one that was missed was `/account/transactions/credit-grants`
+ * -- which 404'd. A 404 on a list the page itself writes the address for is the worst shape this
+ * bug can take: the link in the account menu and the link the filter click produces come from the
+ * same client table, so both worked, and the failure only appeared for a reader who pasted or
+ * bookmarked the address.
+ *
+ * Derived rather than written, because the client has the same list in `TRANSACTION_PATHS` and
+ * neither list can be trusted to stay in step with the other by hand.
+ */
+const TRANSACTION_SLUGS = ['credit-grants', 'deposits', 'withdrawals', 'rewards', 'offers', 'refunds'];
+
+const TRANSACTION_PATHS = [
+    '/transactions',
+    '/transactions/',
+    ...TRANSACTION_SLUGS.flatMap((slug) => [`/transactions/${slug}`, `/transactions/${slug}/`]),
+    '/account/transactions',
+    '/account/transactions/',
+    ...TRANSACTION_SLUGS.flatMap((slug) => [`/account/transactions/${slug}`, `/account/transactions/${slug}/`]),
+];
+
+app.get(TRANSACTION_PATHS, (req, res) => {
+    sendHtml(res, 'account.html');
+});
+
 app.get(['/account', '/account/'], (req, res) => {
+    sendHtml(res, 'account.html');
+});
+
+/**
+ * The account page's other sections have addresses too, for the same reason the transaction lists
+ * do: a tab is a place, and a place is a path.
+ *
+ * `?tab=profile` would have been shorter and worse. A query string is not something a person can
+ * read out or recognise in a link preview, it is not what a browser's address bar highlights as
+ * the current page, and it survives into every referrer header on the site. The tab a reader is on
+ * is part of where they are, not a parameter on it.
+ *
+ * `/transactions` and its sub-paths live in the handler above, because that list is a different
+ * thing from a tab on this page: it is the one a reader arrives at from a notification or an
+ * email, and it has filters of its own. The tab strip here selects it too, so a reader who lands
+ * on `/transactions` sees the same four sections as a reader who landed on `/account` -- with
+ * Transactions already open.
+ */
+app.get([
+    '/account/profile',
+    '/account/profile/',
+    '/account/affiliates',
+    '/account/affiliates/',
+    '/account/transactions',
+    '/account/transactions/'
+], (req, res) => {
     sendHtml(res, 'account.html');
 });
 
@@ -235,15 +326,69 @@ app.get(['/account', '/account/'], (req, res) => {
 // visitor who must sign in could see the page they are signing in to reach, and could stay
 // on it. `login.html` is the sign-in screen and nothing else: no page content behind it, and
 // no close control to dismiss.
-app.get(['/login', '/login/'], (req, res) => {
+app.get(['/identity/u/login', '/identity/user/login/'], (req, res) => {
     sendHtml(res, 'login.html');
+});
+
+/**
+ * The create-account screen, at its own address.
+ *
+ * Registration and sign-in are the same form, switched by tabs in `login.html`, and the form
+ * defaults to whichever tab was last active. A referral link therefore needs its own URL:
+ * `/u/login?ref=CODE` arrives on the sign-in tab with the code sitting in a field that is not
+ * on screen, and the visitor assumes the link is broken. This route serves the same document
+ * but tells the page to open on "Create account", so the code is visible the moment the page
+ * loads and the link does what it says.
+ *
+ * It is a redirect target, not a second document: keeping one file means the form, its
+ * validation, and the verification step have one place to be. The mode is a query parameter
+ * rather than a second copy of the page, so the address is shareable and the behaviour is
+ * decided in one place (`checkReferralLinkReturn`).
+ */
+app.get(['/identity/u/register', '/identity/user/register/'], (req, res) => {
+    // The query string is carried through, merged rather than appended. Appending with a second
+    // `?` produces `/u/login?mode=register?ref=CODE`, which the browser parses as one parameter
+    // named `mode` with a value of `register?ref=CODE` -- the code silently vanishes, and the
+    // visitor lands on the register tab with an empty referral field, which is exactly the bug
+    // this route exists to avoid. It is invisible unless you are tracing the redirect chain:
+    // the first hop looks right, and the code is gone by the second.
+    const params = new URLSearchParams(req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '');
+    if (!params.has('mode')) params.set('mode', 'register');
+    res.redirect(301, `/identity/u/login?${params}`);
+});
+
+/**
+ * The address this page used to live at, redirected rather than removed.
+ *
+ * `/login` was the canonical URL for the sign-in screen before it moved under `/u/`. Every page's
+ * footer links to it, the session gate sends signed-out visitors there, and a magic link and a
+ * password reset both return a visitor to it -- so those links are in inboxes, in bookmarks and in
+ * the history of every tab that has ever been signed in. A 404 on any of those is worse than a
+ * redundant one, so the old address keeps working and points at the new one.
+ *
+ * A redirect rather than serving the same document at both, so there is one canonical URL: two
+ * addresses for one page means a sign-in form reachable under two names, and the one that drifts is
+ * the one nobody remembers to update.
+ *
+ * The query string is carried across explicitly. `?next=<where they were>` is how the gate returns
+ * a visitor to the page they asked for, and dropping it here would send every signed-out visitor to
+ * the account dashboard instead of the page they were actually trying to read.
+ *
+ * The path is rebuilt rather than sliced off the tail of `originalUrl`, because that would carry a
+ * typed trailing slash across with it and leave `/login/` pointing at `/u/login/` -- two addresses
+ * for the same redirect, which is the duplication this route exists to end. One target, always.
+ */
+app.get(['/login', '/login/'], (req, res) => {
+    const queryAt = req.originalUrl.indexOf('?');
+    const search = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
+    res.redirect(301, `/identity/u/login${search}`);
 });
 
 // `login.html` is a real file in the public directory, so static would serve it directly at
 // this path, bypassing the route above. Same problem and same answer as `/index.html`: one
 // canonical URL for the page, so a link that reaches the file form still goes through the
 // route and the redirect behaviour stays in one place.
-app.get('/login.html', (req, res) => res.redirect(301, '/login'));
+app.get('/login.html', (req, res) => res.redirect(301, '/identity/u/login'));
 
 app.get(['/terms', '/terms/'], (req, res) => {
     sendHtml(res, 'terms.html');
@@ -308,47 +453,52 @@ app.use(
 app.use(maintenanceRoutes);
 
 // A known path reached with the wrong verb is 405, not 404.
-//
-// This sits above the user and auth routers, not below them, and that placement is the
-// whole fix. `userRoutes` installs `router.use(requireAuth)`, which runs before Express
-// matches a route -- so with the check after the mount, every wrong verb on `/api/user/*` was
-// answered 401 "Authentication is required." That is not a slightly unhelpful status: an
-// authenticated user was told they were not authenticated. From the front end it is
-// indistinguishable from a lapsed session, which is precisely the report it produces -- a
-// form that "will not save" and a sign-in that appears to work.
-//
-// It discloses nothing new to an anonymous caller. A correct verb on a registered path with
-// no token already answers 401, which confirms the path exists just as a 405 would; the
-// `Allow` header simply names the verbs.
-app.use('/api', (req, res, next) => {
-    // `req.path` inside a mounted router is relative to the mount, so the registry is asked
-    // about the full path.
-    const pathname = req.originalUrl.split('?')[0];
-    const allowed = methodsFor(pathname);
-    if (!allowed) return next();
+    //
+    // This sits above the user and auth routers, not below them, and that placement is the
+    // whole fix. `userRoutes` installs `router.use(requireAuth)`, which runs before Express
+    // matches a route -- so with the check after the mount, every wrong verb on `/api/user/*` was
+    // answered 401 "Authentication is required." That is not a slightly unhelpful status: an
+    // authenticated user was told they were not authenticated. From the front end it is
+    // indistinguishable from a lapsed session, which is precisely the report it produces -- a
+    // form that "will not save" and a sign-in that appears to work.
+    //
+    // It discloses nothing new to an anonymous caller. A correct verb on a registered path with
+    // no token already answers 401, which confirms the path exists just as a 405 would; the
+    // `Allow` header simply names the verbs.
+    //
+    // Mounted at the root rather than under `/api`, so the same answer reaches the public routes
+    // that declare their verbs -- the referral link `/r/CODE` is one, and a `POST` to it was
+    // reaching the route's own 404 rather than a 405 naming `GET`. A path that matches nothing
+    // in the registry is passed through unchanged, so this never turns an unknown URL into a 405.
+    app.use((req, res, next) => {
+        // `req.path` inside a mounted router is relative to the mount, so the registry is asked
+        // about the full path.
+        const pathname = req.originalUrl.split('?')[0];
+        const allowed = methodsFor(pathname);
+        if (!allowed) return next();
 
-    // OPTIONS is the CORS preflight and discovery verb, and is answered for every known
-    // path regardless of what the caller sent. Advertised so a client can find the verb.
-    const verbs = allowed.includes('OPTIONS') ? allowed : [...allowed, 'OPTIONS'];
-    res.set('Allow', verbs.join(', '));
+        // OPTIONS is the CORS preflight and discovery verb, and is answered for every known
+        // path regardless of what the caller sent. Advertised so a client can find the verb.
+        const verbs = allowed.includes('OPTIONS') ? allowed : [...allowed, 'OPTIONS'];
+        res.set('Allow', verbs.join(', '));
 
-    // 200 with a body, not 204: a 204 must carry no body, and the body-less response drops
-    // the `Allow` header this exists to publish.
-    if (req.method === 'OPTIONS') {
-        return res.status(200).json({ allowed: verbs });
-    }
-    if (allowed.includes(req.method)) return next();
+        // 200 with a body, not 204: a 204 must carry no body, and the body-less response drops
+        // the `Allow` header this exists to publish.
+        if (req.method === 'OPTIONS') {
+            return res.status(200).json({ allowed: verbs });
+        }
+        if (allowed.includes(req.method)) return next();
 
-    return res.status(405).json({
-        error: `${req.method} is not allowed for this endpoint.`,
-        allowed: verbs,
-        hint: `Use ${verbs.filter((verb) => verb !== 'OPTIONS').join(' or ')} with ${pathname}.`,
+        return res.status(405).json({
+            error: `${req.method} is not allowed for this endpoint.`,
+            allowed: verbs,
+            hint: `Use ${verbs.filter((verb) => verb !== 'OPTIONS').join(' or ')} with ${pathname}.`,
+        });
     });
-});
 
-app.use('/api/auth', authRoutes);
-app.use('/', publicRoutes);
-app.use('/api/user', userRoutes);
+    app.use('/api/auth', authRoutes);
+    app.use('/', publicRoutes);
+    app.use('/api/user', userRoutes);
 
 // 404 Handlers
 app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));

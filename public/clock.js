@@ -20,18 +20,29 @@
  *
  * To the left of the wordmark, grouped with it as the header's first cell. The header is a
  * three-column grid: that group, the page's own navigation centred, the account controls on
- * the right. The clock is the only thing in the header allowed to shrink, and it is hidden
- * outright below 720px, where the fixed action bar owns the bottom of the screen and the header
- * has no width to spare.
+ * the right. The clock is the only thing in the header allowed to shrink.
+ *
+ * On a phone there is no room for it beside the wordmark -- measured at 320px, the wordmark and
+ * the three controls take 308px of a 320px header, which is why a third column for the clock
+ * could only be bought by taking width away from the wordmark. It gets its own full-width row
+ * underneath instead, so the counter is still in the top banner at every width and nothing in
+ * it ever has to be smaller than it wants to be. An earlier attempt stacked it in the flexible
+ * column and overlapped the wordmark by 64px, which overflowed nothing and so failed no width
+ * check at all -- overlap does not scroll.
  *
  * ## The live-transaction indicator
  *
- * The same file also builds `#live-indicator`, the "Live" / "Connection lost" status, and puts
- * it in the centre of the header. It used to sit inside whichever page had a balance card,
- * which meant three copies in three places, none of them on the homepage, and all of them at a
- * different height. One indicator in one place is what makes it readable: a visitor should be
- * able to look in the same spot on any page and know whether the number in front of them is
- * current.
+ * The same file also builds `#live-indicator`, the live-status control, and puts it in the centre
+ * of the header. It used to sit inside whichever page had a balance card, which meant three copies
+ * in three places, none of them on the homepage, and all of them at a different height. One
+ * indicator in one place is what makes it readable: a visitor should be able to look in the same
+ * spot on any page and know whether the number in front of them is current.
+ *
+ * It opens, because "Live" is a word about a background process and not an answer to the question
+ * a reader actually has, which is what is being watched and how often. The state is the only part
+ * of it that is a live region, and the age beside it is not -- that string is rewritten on every
+ * successful poll, and announcing it would interrupt whatever was being read several times a
+ * minute to say a number nobody asked for.
  *
  * ## What this shows
  *
@@ -157,7 +168,7 @@
         return block;
     }
 
-    /**
+/**
      * Builds the live-transaction indicator, once, on any page that has a topbar.
      *
      * It used to be written into the markup of whichever page had a balance card, which meant
@@ -165,6 +176,17 @@
      * at the same height. Building it here puts exactly one on every page, in the same place,
      * which is the whole point of a status indicator: a reader should be able to look in one
      * spot and know whether the number on the page is current.
+     *
+     * A `<details>` rather than a button and a panel, and the reason is that this element has to
+     * answer a second question as well as the first. "Live" is a word, and a word about a
+     * background process tells a reader nothing about what is being tracked -- whether their
+     * deposit confirmation is being watched, whether the balance on screen is the one their
+     * account holds, whether the poll is every five seconds or every minute. So it opens.
+     *
+     * `<details>` gives the disclosure for free: keyboard operable, `aria-expanded` reported by
+     * the platform, Escape and outside-click handled by nothing at all. Hand-rolling that is four
+     * behaviours to write and a fifth to remember, and the version of this that did it by hand
+     * is the version that stopped closing when the reader clicked somewhere else.
      *
      * A page that has a topbar but no session gets it hidden, not absent -- `app.js` decides
      * that from the token, and a visitor who is not signed in has nothing to be live about.
@@ -186,15 +208,39 @@
         if (existing && existing.parentElement === topbar) return existing;
         if (existing) existing.remove();
 
-        const indicator = document.createElement('span');
-        indicator.className = 'live-indicator';
-        // Set through the template below rather than as a property, so `check-frontend.js` can
-        // see the id and know this is created here rather than missing from the markup.
-        indicator.id = 'live-indicator';
-        indicator.hidden = true;
-        indicator.setAttribute('aria-live', 'polite');
-        topbar.append(indicator);
-        return indicator;
+        // Written as one template rather than a tree of `createElement` calls, so every id in
+        // it appears literally in this file. `check-frontend.js` reads the ids a script declares
+        // out of its own templates to know what resolves at runtime, and an id assembled as a
+        // property assignment is invisible to it -- which would have made this look like a
+        // lookup for an element that does not exist. An id the checker can read is an id the
+        // next person can find.
+        const wrapper = document.createElement('details');
+        wrapper.className = 'live-indicator';
+        wrapper.id = 'live-indicator';
+        wrapper.hidden = true;
+        wrapper.innerHTML = '<summary class="live-indicator-summary" id="live-indicator-summary">'
+            + '<span class="live-indicator-dot" aria-hidden="true"></span>'
+            + '<span class="live-indicator-state" id="live-indicator-state" aria-live="polite">Live</span>'
+            + '<span class="live-indicator-age" id="live-indicator-age" aria-hidden="true"></span>'
+            + '</summary>'
+            + '<div class="live-indicator-panel" id="live-indicator-panel">'
+            + '<p class="live-indicator-panel-title" id="live-indicator-panel-title">Watching your account</p>'
+            + '<ul class="live-indicator-tracks" id="live-indicator-tracks">'
+            + '<li class="live-indicator-track"><span class="live-indicator-track-name">Balance</span>'
+            + '<span class="live-indicator-track-note">The figure in the header</span></li>'
+            + '<li class="live-indicator-track"><span class="live-indicator-track-name">Deposits</span>'
+            + '<span class="live-indicator-track-note">Confirmations and receipts</span></li>'
+            + '<li class="live-indicator-track"><span class="live-indicator-track-name">Withdrawals</span>'
+            + '<span class="live-indicator-track-note">Payouts on their way</span></li>'
+            + '<li class="live-indicator-track"><span class="live-indicator-track-name">Rewards</span>'
+            + '<span class="live-indicator-track-note">Earned and converted</span></li>'
+            + '<li class="live-indicator-track"><span class="live-indicator-track-name">Notifications</span>'
+            + '<span class="live-indicator-track-note">New alerts, without a reload</span></li>'
+            + '</ul>'
+            + '<p class="live-indicator-panel-foot" id="live-indicator-panel-foot"></p>'
+            + '</div>';
+        topbar.appendChild(wrapper);
+        return wrapper;
     }
 
     /**

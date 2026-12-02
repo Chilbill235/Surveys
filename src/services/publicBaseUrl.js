@@ -64,10 +64,14 @@ function isLocalAddress(hostname) {
  * provider can never reach the app: the deposit stays pending forever and the user
  * is never credited. So an unusable value is rejected here instead of silently
  * producing a dead callback or an unopenable reset link.
+ *
+ * `env` is a parameter so the start-up diagnostics can describe an arbitrary environment. Every
+ * caller that omits it behaves exactly as before; the only one that passes it is checking a
+ * deployment other than the running one, which is the only way to test the check.
  */
-function resolvePublicBaseUrl() {
-    const isProduction = process.env.NODE_ENV === 'production';
-    const rawEnv = (process.env.APP_BASE_URL || '').trim() ||
+function resolvePublicBaseUrl(env = process.env) {
+    const isProduction = env.NODE_ENV === 'production';
+    const rawEnv = (env.APP_BASE_URL || '').trim() ||
         (isProduction ? '' : defaultDevelopmentBaseUrl);
     if (!rawEnv) {
         return { ok: false, error: 'Public site URL is not configured. Set APP_BASE_URL.' };

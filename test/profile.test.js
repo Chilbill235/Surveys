@@ -309,7 +309,7 @@ test('the profile endpoint requires a session', async () => {
 });
 
 test('a profile with nothing set reads as nulls rather than as missing', async () => {
-    await withUserRow({ id: 4101, display_name: null, avatar_data: null, email: 'quiet@example.com' }, async () => {
+    await withUserRow({ id: 4101, display_name: null, avatar_data: null, email: 'quiet@example.com', username: 'quiet_one', referral_code: 'QUIETONE' }, async () => {
         const response = await fetch(`${origin}/api/user/profile`, {
             headers: authHeaders(4101)
         });
@@ -319,14 +319,42 @@ test('a profile with nothing set reads as nulls rather than as missing', async (
             id: 4101,
             displayName: null,
             avatarData: null,
-            email: 'quiet@example.com'
+            email: 'quiet@example.com',
+            // `username` and `referralCode` sit alongside the editable `displayName` and are
+            // never writable through this endpoint. They are here so the account page can render
+            // the code without a second request, and so the shape of "a profile" has one answer
+            // rather than one per consumer.
+            username: 'quiet_one',
+            referralCode: 'QUIETONE',
+            // The total earned through sharing this account's referral code. Read from the
+            // database rather than hardcoded, so the Affiliates panel shows whatever the server
+            // holds -- which today is 0.00 for every account, because nothing pays a referral.
+            // See migration 036.
+            referralEarnings: 0
         });
+    });
+});
+
+test('an account with no username or referral code reads as nulls, not as missing keys', async () => {
+    // Both columns are nullable, and an account created before either existed has neither. The
+    // key must still be present with a null value: the client's check is `'referralCode' in body`,
+    // and a key that is simply absent there means an account that can never be shown a code.
+    await withUserRow({ id: 4105, display_name: null, avatar_data: null, email: 'old@example.com', username: null, referral_code: null }, async () => {
+        const response = await fetch(`${origin}/api/user/profile`, {
+            headers: authHeaders(4105)
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.ok('username' in body, 'the username key must be present');
+        assert.ok('referralCode' in body, 'the referralCode key must be present');
+        assert.equal(body.username, null);
+        assert.equal(body.referralCode, null);
     });
 });
 
 test('a stored profile is read back as the user set it', async () => {
     await withUserRow(
-        { id: 4102, display_name: 'Ada Lovelace', avatar_data: ONE_PIXEL_PNG, email: 'ada@example.com' },
+        { id: 4102, display_name: 'Ada Lovelace', avatar_data: ONE_PIXEL_PNG, email: 'ada@example.com', username: 'ada_l', referral_code: 'ADAL' },
         async () => {
             const response = await fetch(`${origin}/api/user/profile`, {
                 headers: authHeaders(4102)
@@ -336,7 +364,10 @@ test('a stored profile is read back as the user set it', async () => {
                 id: 4102,
                 displayName: 'Ada Lovelace',
                 avatarData: ONE_PIXEL_PNG,
-                email: 'ada@example.com'
+                email: 'ada@example.com',
+                username: 'ada_l',
+                referralCode: 'ADAL',
+                referralEarnings: 0
             });
         }
     );
@@ -345,9 +376,10 @@ test('a stored profile is read back as the user set it', async () => {
 test('a save answers with the same shape as a read', async () => {
     // A `PATCH` that returned only the two columns it wrote would be a second, smaller
     // version of this resource. The client's next move after a save is to repaint the whole
-    // thing, so the two answers have to agree about what a profile is.
+    // thing, so the two answers have to agree about what a profile is -- including the two
+    // fields a save cannot change, which is exactly where a read/write disagreement shows up.
     await withUserRow(
-        { id: 4113, display_name: 'Old', avatar_data: null, email: 'shape@example.com' },
+        { id: 4113, display_name: 'Old', avatar_data: null, email: 'shape@example.com', username: 'shapey', referral_code: 'SHAPEY' },
         async () => {
             const read = await (await fetch(`${origin}/api/user/profile`, {
                 headers: authHeaders(4113)
@@ -359,6 +391,26 @@ test('a save answers with the same shape as a read', async () => {
             })).json();
 
             assert.deepEqual(Object.keys(written).sort(), Object.keys(read).sort());
+        }
+    );
+});
+
+test('a save cannot move the username or the referral code', async () => {
+    // The endpoint only writes `display_name` and `avatar_data`, and the database refuses a
+    // username change outright (migration 035). A request naming either field must be refused
+    // rather than silently ignored -- silence would leave the caller believing it had renamed
+    // the account.
+    await withUserRow(
+        { id: 4114, display_name: 'Old', avatar_data: null, email: 'frozen@example.com', username: 'frozen_one', referral_code: 'FROZEN1' },
+        async () => {
+            for (const body of [{ username: 'renamed' }, { referralCode: 'OTHER123' }]) {
+                const response = await fetch(`${origin}/api/user/profile`, {
+                    method: 'PATCH',
+                    headers: authHeaders(4114),
+                    body: JSON.stringify(body)
+                });
+                assert.equal(response.status, 400, `${JSON.stringify(body)} must be refused`);
+            }
         }
     );
 });
@@ -604,4 +656,256 @@ test('ending every session is POST-only', async () => {
     });
     assert.equal(response.status, 405);
     assert.match(response.headers.get('allow') || '', /POST/);
+});
+
+// ---------------------------------------------------------------------------
+// The referrals list
+// ---------------------------------------------------------------------------
+
+/**
+ * The accounts this one referred, newest first, with a page cap.
+ *
+ * The Affiliates panel lists the people a code has brought. That is a fact about the account --
+ * who signed up with its code -- and it is worth showing even when the count is zero, because
+ * an empty list is the honest answer to "how many people have I referred" and reads as a
+ * working feature rather than a missing one.
+ */
+test('the referrals list is empty for an account that has referred nobody', async () => {
+    await withUserRow({ id: 4130, display_name: null, avatar_data: null, email: 'solit@example.com', username: 'solit', referral_code: 'SOLIT' }, async () => {
+        const response = await fetch(`${origin}/api/user/referrals`, {
+            headers: authHeaders(4130)
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.deepEqual(body.rows, []);
+        assert.equal(body.limit, 20);
+    });
+});
+
+test('the referrals list requires a session', async () => {
+    const response = await fetch(`${origin}/api/user/referrals`);
+    assert.equal(response.status, 401);
+});
+
+test('the referrals list is scoped to the signed-in account, and cannot be asked about another', async () => {
+    // Two accounts, each with its own referral code. The list for profralice's list must not contain the
+    // person who signed up with profrbob's code, and vice versa -- `referred_by` is the caller's
+    // own column and the route scopes the query to it, so there is no id in the path to guard.
+    //
+    // Both rows are inserted against the real pool *before* the stub is installed, so they are
+    // rows the route can actually read. `withUserRow` replaces `pool.query` for the whole
+    // callback, so an insert inside it would hit the stub's default branch and write nothing --
+    // the list would come back empty and the test would be measuring the stub.
+    //
+    // `referred_by` is a foreign key to `users.id`, so the referred account carries the
+    // referrer's *numeric* id rather than its code. The code is what a person types; the
+    // column is what the database uses to join them.
+    //
+    // Removed first, not only in the `finally` below. These ids are pinned, and Node runs test
+    // files concurrently -- so an account created through the API by another file can land on one
+    // of them from the sequence, and the INSERT then fails with a duplicate key that says nothing
+    // about this test. Clearing first makes the fixture own the ids rather than assume them.
+    await pool.query('DELETE FROM users WHERE id = ANY($1)', [[9500, 9501, 9502, 9503, 9504, 9505, 9506]]);
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [9500, 'a@example.com', 'x', 'profralice', 'PROFRAL1', null, 0, false]
+    );
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [9501, 'b@example.com', 'x', 'profrbob', 'PROFRB01', 9500, 0, false]
+    );
+    // No stub: this endpoint reads real rows, and stubbing the pool is what made an earlier
+    // version of this test measure the stub rather than the route -- the insert went through the
+    // stub's default branch and wrote nothing, and the list came back empty for that reason.
+    try {
+        const response = await fetch(`${origin}/api/user/referrals`, {
+            headers: authHeaders(9500)
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.equal(body.rows.length, 1);
+        assert.equal(body.rows[0].username, 'profrbob');
+        assert.equal(body.rows[0].displayName, null);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [9501]);
+        await pool.query('DELETE FROM users WHERE id = $1', [9500]);
+    }
+});
+
+test('the referrals list is newest first, and the page size is capped in the service', async () => {
+    const ids = [9503, 9504, 9505, 9506];
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [9502, 'c@example.com', 'x', 'profrcarol', 'PROFRC01', null, 0, false]
+    );
+    for (const id of ids) {
+        await pool.query(
+            `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [id, `${id}@example.com`, 'x', `user${id}`, `USER${id}`, 9502, 0, false]
+        );
+    }
+    try {
+        const response = await fetch(`${origin}/api/user/referrals?limit=2`, {
+            headers: authHeaders(9502)
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        // The cap is in the service, so a caller asking for 2 gets 2 and the rest are a
+        // scroll away -- the shape of the answer cannot change however large the list gets.
+        assert.equal(body.limit, 2);
+        assert.equal(body.rows.length, 2);
+        // Newest first: the ids are inserted in ascending order, so the first row is the
+        // highest-numbered one.
+        assert.equal(body.rows[0].username, 'user9506');
+        assert.equal(body.rows[1].username, 'user9505');
+        assert.ok(body.rows[0].joinedAt);
+    } finally {
+        for (const id of ids) {
+            await pool.query('DELETE FROM users WHERE id = $1', [id]);
+        }
+        // The referrer and the referred account, both of them. 9500 leaked for several runs
+        // because only the referred accounts were in `ids`, and a leftover row is a duplicate-key
+        // error on the next run that reports it as a failure of the credit it never reached.
+        await pool.query('DELETE FROM users WHERE id = ANY($1)', [[9500, 9501, 9502, 9503, 9504, 9505, 9506]]);
+    }
+});
+
+test('the referrals list endpoint is registered, so a wrong verb is a 405 and not a 404', async () => {
+    // The method registry answers for every path it knows about, mounted at the root rather
+    // than under `/api`, so a `PUT` here is a 405 naming `GET` rather than a 404.
+    const response = await fetch(`${origin}/api/user/referrals`, {
+        method: 'PUT',
+        headers: authHeaders(4138)
+    });
+    assert.equal(response.status, 405);
+    assert.match(response.headers.get('allow') || '', /GET/);
+});
+
+test('the profile carries the total earned through sharing this account\'s referral code', async () => {
+    // Read from the database rather than hardcoded, so the Affiliates panel shows whatever
+    // the server holds -- which today is 0.00 for every account, because nothing pays a
+    // referral. See migration 036.
+    await withUserRow({ id: 4139, display_name: null, avatar_data: null, email: 'earn@example.com', username: 'earner', referral_code: 'EARNER' }, async () => {
+        const response = await fetch(`${origin}/api/user/profile`, {
+            headers: authHeaders(4139)
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.equal(body.referralEarnings, 0);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Referral earnings
+// ---------------------------------------------------------------------------
+
+/**
+ * A referrer is credited when the account they referred *confirms its email*, not when it is
+ * created. A signup that never opens its message is not a referral anyone should be paid for.
+ * The credit is a constant, so it cannot drift out of step with the panel that quotes it.
+ */
+test('crediting a referrer adds the constant to their earnings and returns the new total', async () => {
+    // Cleared first, not only afterwards. A row left by an earlier run turns this into a
+    // duplicate-key error that reports itself as a failure of the credit, which it never reached.
+    await pool.query('DELETE FROM users WHERE id = ANY($1)', [[4140, 4141]]);
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referral_earnings, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4140, 'referrer@example.com', 'x', 'referrer', 'REFERR', 0, 0, false]
+    );
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4141, 'referred@example.com', 'x', 'referred', 'REFERR4141', 4140, 0, false]
+    );
+    try {
+        const { creditReferrer } = require('../src/services/identity');
+        const result = await creditReferrer(pool, 4141);
+        assert.equal(result.referrerId, 4140);
+        assert.equal(result.amount, 1);
+        assert.equal(result.total, 1);
+        assert.equal(result.referrerEmail, 'referrer@example.com');
+        const check = await pool.query('SELECT referral_earnings FROM users WHERE id = $1', [4140]);
+        assert.equal(Number(check.rows[0].referral_earnings), 1);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4141]);
+        await pool.query('DELETE FROM users WHERE id = $1', [4140]);
+    }
+});
+
+test('crediting is idempotent: a second credit does not double the earnings', async () => {
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referral_earnings, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4142, 'referrer2@example.com', 'x', 'referrer2', 'REFERR2', 0, 0, false]
+    );
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4143, 'referred2@example.com', 'x', 'referred2', 'REFERR4143', 4142, 0, false]
+    );
+    try {
+        const { creditReferrer } = require('../src/services/identity');
+        const first = await creditReferrer(pool, 4143);
+        assert.equal(first.amount, 1);
+        // The second call finds the account already confirmed -- `creditReferrer` claims the
+        // confirmation in the same statement that pays -- so it pays nothing. This is the case a
+        // re-delivered verification code produces, and it is why the guard lives in the UPDATE
+        // rather than in a read before it.
+        const second = await creditReferrer(pool, 4143);
+        assert.equal(second, null);
+        const check = await pool.query('SELECT referral_earnings FROM users WHERE id = $1', [4142]);
+        assert.equal(Number(check.rows[0].referral_earnings), 1);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4143]);
+        await pool.query('DELETE FROM users WHERE id = $1', [4142]);
+    }
+});
+
+test('a referrer credited twice through two different referrals earns twice', async () => {
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referral_earnings, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4144, 'referrer3@example.com', 'x', 'referrer3', 'REFERR3', 0, 0, false]
+    );
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4145, 'referred3a@example.com', 'x', 'referred3a', 'REFERR4145', 4144, 0, false]
+    );
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, referred_by, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [4146, 'referred3b@example.com', 'x', 'referred3b', 'REFERR4146', 4144, 0, false]
+    );
+    try {
+        const { creditReferrer } = require('../src/services/identity');
+        await creditReferrer(pool, 4145);
+        await creditReferrer(pool, 4146);
+        const check = await pool.query('SELECT referral_earnings FROM users WHERE id = $1', [4144]);
+        assert.equal(Number(check.rows[0].referral_earnings), 2);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4146]);
+        await pool.query('DELETE FROM users WHERE id = $1', [4145]);
+        await pool.query('DELETE FROM users WHERE id = $1', [4144]);
+    }
+});
+
+test('an account with no referrer is not credited', async () => {
+    await pool.query(
+        `INSERT INTO users (id, email, password_hash, username, referral_code, token_version, is_banned)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [4147, 'norefer@example.com', 'x', 'norefer', 'NOREFER', 0, false]
+    );
+    try {
+        const { creditReferrer } = require('../src/services/identity');
+        const result = await creditReferrer(pool, 4147);
+        assert.equal(result, null);
+    } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [4147]);
+    }
 });

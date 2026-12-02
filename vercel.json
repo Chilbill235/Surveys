@@ -40,7 +40,7 @@
             ]
         },
         {
-            "source": "/(reset-password|login|login.html|account|offers)",
+            "source": "/(reset-password|login|login.html|u/login|account|offers)",
             "headers": [
                 { "key": "Referrer-Policy", "value": "no-referrer" },
                 { "key": "Cache-Control", "value": "no-store" }

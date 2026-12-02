@@ -346,10 +346,25 @@ const expectations = [
     // to auto-placement in a row that now had one free cell fewer and landed in column 2 --
     // the clock's column -- clearing it by 0px at 520px. Asserted separately below, since the
     // one thing that genuinely changes across the breakpoint is where the nav is.
-    ['phone', '.topbar', 'grid-template-columns', { 'phone 390 (modern)': 'auto minmax(0, 1fr) auto', 'laptop 1280': '1fr auto 1fr' }],
+    // Two columns on a phone, with the flexible track FIRST.
+    //
+    // It used to be three with the clock stacked in the middle one, and that arrangement measured
+    // the wordmark at x=12..141 against the clock at x=77..153 -- a 64px overlap at 320px. Nothing
+    // overflowed the viewport, so no overflow assertion in this file caught it, and
+    // `justify-self: end` had pushed the clock back over its neighbour rather than off the edge
+    // because the `1fr` column had no width left to give. Overlap does not scroll.
+    //
+    // The two tracks are now `minmax(0, 1fr) auto` rather than `auto minmax(0, 1fr)`, and the
+    // order is the point rather than a preference. With the wordmark in the `auto` track and the
+    // controls right-aligned inside a `1fr`, the slack landed *between* them and the gap in front
+    // of the Balance control was whatever the arithmetic left over: measured 4px at 430px, which
+    // reads as a mistake, and 30px at 320px, which reads as a different rule. The flexible track
+    // first puts the pair in one right-weighted group, and the gap between the wordmark and the
+    // controls is then the header's own column gap at every phone width.
+    ['phone', '.topbar', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr) auto', 'laptop 1280': 'minmax(0, 1fr) auto' }],
     ['phone', '.topbar', 'grid-template-rows', { 'phone 390 (modern)': 'auto auto', 'laptop 1280': 'auto auto' }],
-    ['phone', '.topbar > .account-tools', 'grid-column', { 'phone 390 (modern)': '3', 'laptop 1280': '3' }],
-    ['phone', '.topbar > .live-indicator', 'grid-row', { 'phone 390 (modern)': '2', 'laptop 1280': '2' }],
+    ['phone', '.topbar > .account-tools', 'grid-column', { 'phone 390 (modern)': '2', 'laptop 1280': '2' }],
+    ['phone', '.topbar > .live-indicator', 'grid-row', { 'laptop 1280': '2' }],
 
     // The navigation sat 8px left of true centre on every width and every page that has both a
     // nav and an account cluster. `justify-self: center` centres the *margin box*, and the nav
@@ -359,36 +374,111 @@ const expectations = [
     // measurement against the header's own midpoint shows it.
     ['phone', '.header-nav', 'margin-right', { 'phone 390 (modern)': undefined, 'laptop 1280': undefined }],
 
-    // The clock and the wordmark are flex siblings in `.topbar-lead`, and that container had no
-    // `gap` at all: measured 0px between "09:12:55 Wed, Sep 30, 2026" and "rewardzone" at 721,
-    // 768, 820 and 900px. A `padding-left` on the clock had been standing in for the separation
-    // and only ever separated it from the edge of the cell, never from its own sibling.
-    //
-    // Below 720px the wrapper dissolves so the clock can be given its own cell, which means the
-    // gap stops being load-bearing exactly where it used to be: the two are no longer siblings.
-    // The desktop value is asserted as `flex` rather than left undefined because that is what
-    // the base rule says, and asserting nothing there would let the rule change unnoticed.
-    ['phone', '.topbar-lead', 'gap', { 'laptop 1280': '16px' }],
+// The clock and the wordmark are flex siblings in `.topbar-lead`, and that container had no
+  // `gap` at all: measured 0px between "09:12:55 Wed, Sep 30, 2026" and "rewardzone" at 721,
+  // 768, 820 and 900px. A `padding-left` on the clock had been standing in for the separation
+  // and only ever separated it from the edge of the cell, never from its own sibling.
+  //
+  // 22px rather than the 16px it was when both were loose text: the clock now carries the same
+  // fill, height and radius as the Balance and Wallet controls, so it is a box, and 16px between
+  // a box and a wordmark reads as crowding rather than as a gap.
+  //
+  // Below 720px the wrapper dissolves so the brand itself can be placed in the header's first
+  // column, which means the gap stops being load-bearing exactly where it used to be: the
+  // brand is no longer a flex sibling of anything.
+  // The desktop value is asserted as `flex` rather than left undefined because that is what
+  ['phone', '.topbar-lead', 'gap', { 'laptop 1280': '22px' }],
     ['phone', '.topbar-lead', 'display', { 'phone 390 (modern)': 'contents', 'laptop 1280': 'flex' }],
-    ['phone', '.topbar > .brand', 'grid-column', { 'phone 390 (modern)': '1', 'laptop 1280': undefined }],
 
-    // The clock stacks on a phone, which is what buys it the width to exist there at all:
-    // one line was 162px and the wordmark plus the account menu left less than that at 320px,
-    // stacked is 86px. `justify-self: end` is what puts it at the right-hand end of the header
-    // rather than merely in the middle column.
-    ['phone', '.topbar-clock', 'flex-direction', { 'phone 390 (modern)': 'column', 'laptop 1280': undefined }],
-    ['phone', '.topbar-clock', 'justify-self', { 'phone 390 (modern)': 'end', 'laptop 1280': undefined }],
+    // `.topbar-lead .brand`, NOT `.topbar > .brand` -- and that is now asserted rather than merely
+    // written. `display: contents` dissolves the wrapper's *box*, which puts its children into the
+    // header's grid, but the wrapper is still their parent in the DOM, so the child combinator in
+    // `.topbar > .brand` never matched anything. The rule was a no-op: the wordmark was
+    // auto-placed into row 1 column 1 and, with `justify-self` left at its initial `stretch`,
+    // expanded to fill the whole flexible track -- 430px wide for 150px of wordmark at 720px.
+    // It was invisible because a stretched flex container still lays its children from the left,
+    // and the wordmark was wanted on the left anyway. It stops being invisible the moment the
+    // wordmark has to be anywhere else, and then it also has to not be stretched.
+    ['phone', '.topbar-lead .brand', 'grid-column', { 'phone 390 (modern)': '1', 'laptop 1280': undefined }],
+    ['phone', '.topbar-lead .brand', 'justify-self', { 'phone 390 (modern)': 'start', 'laptop 1280': undefined }],
 
-    // The date is the clock's first thing to give up on a narrow *desktop*, and the last on a
-    // phone, where it has a cell to itself. 1080px is the cutoff, so it is present at 1280 and
-    // gone by 768 -- but restored below 720px, because the navigation that needed the room is
-    // gone there too.
-    ['phone', '.topbar-clock-date', 'display', { 'laptop 1280': undefined, 'tablet 768': 'none', 'phone 390 (modern)': 'block' }],
+    // The wordmark scales to the room the row has rather than switching between two sizes.
+    //
+    // Putting the wordmark and the controls in one group made the row's arithmetic a constraint
+    // instead of a coincidence, and for a band of widths it did not hold: at 430px the wordmark
+    // at `--step-1` and the controls together needed 436px of row in 430px of viewport, and a
+    // grid item's automatic minimum size is its min-content, so the wordmark overflowed its
+    // track instead of shrinking -- 8px past the left gutter, so the banner had one 16px edge and
+    // one 8px one. Between 401px and about 437px it was worse: the wordmark ran *underneath* the
+    // Balance control, by 25px at 401px. A wider "hide the word" breakpoint would have fixed both
+    // and cost a pop -- present at 17px at 440px, absent at 430px.
+    //
+    // The three values below are the three regimes, and each is one of the clamp's three answers,
+    // so this asserts the shape rather than a font size. 1280px is outside the phone block and
+    // takes the base `--step-1`. 390px is below the 400px block that drops the word altogether and
+    // sets `--step-0` for the mark, so the clamp is not what is answering there either. 430px is
+    // the clamp doing its own arithmetic, and it is asserted as the literal function because that
+    // is what the cascade reports: a `clamp()` does not survive to a used value here, and pinning
+    // the resolved length instead would make this line a tripwire on the `5.68` ratio for no
+    // extra coverage.
+    ['phone', '.brand', 'font-size', {
+        'phone 430 (large)': 'clamp(0.69rem, calc((100vw - 359px) / 6), var(--step-1))',
+        'phone 390 (modern)': 'var(--step-0)',
+        'laptop 1280': 'var(--step-1)'
+    }],
 
-    // The nav is gone across the whole phone band, not just the narrow end of it. This is the
-    // assertion that catches the auto-placement bug: with the clock in column 2 and the nav
-    // present, the nav lands in that same cell, clearing the clock by 0px at 520px.
-    ['phone', '.topbar > nav', 'display', { 'phone 390 (modern)': 'none', 'tablet 768': undefined, 'laptop 1280': undefined }],
+// The clock keeps its own full-width row on a phone rather than a column of its own. It used to
+// be hidden here, and before that stacked in column 2 beside the wordmark -- measured at 320px,
+// the wordmark ran x=12..141 and the clock x=77..153, overlapping it by 64px. Nothing overflowed
+// the viewport, so no width assertion in this file caught it: overlap does not scroll.
+['phone', '.topbar-clock', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'flex' }],
+// And that row has to span both columns, which is what buys it the width to hold the time and the
+// day count on one line at 320px.
+['phone', '.topbar-clock', 'grid-column', { 'phone 390 (modern)': '1 / -1', 'laptop 1280': undefined }],
+
+// Flush left inside that row, directly under the wordmark.
+  //
+  // This was `flex-end`, chosen so the clock's row and the account controls would share a right
+  // edge. That put the one item on the row which names a place -- the date -- on the opposite side
+  // of the screen from the wordmark it belongs to, so the two rows read as unrelated rather than
+  // as a caption for the thing above it. The desktop rule puts the clock at the left of the bar;
+  // `flex-start` here makes the phone agree with it.
+  //
+  // Asserted rather than assumed: the value is a property of the *style*, and "both rows share a
+  // left edge" is a property of the *layout* that only a browser can check --
+  // `smoke-header-cluster.js` measures the clock's left edge against the wordmark's.
+  ['phone', '.topbar-clock', 'justify-content', { 'phone 390 (modern)': 'flex-start', 'laptop 1280': undefined }],
+
+  // `justify-self: start` alongside it, and this is the box rather than the alignment. The row is
+  // `1 / -1` so the time and the date can share one line at 320px -- but the clock carries a fill
+  // now, so spanning the row makes the *fill* span it too: measured as a 370px-wide blue bar at
+  // 390px, which is a different object from the compact control at the left of the desktop bar.
+  // Shrink-wrapping keeps it a box and leaves the full-width track available to it, so the 320px
+  // case where the two parts genuinely need the room is unaffected.
+  ['phone', '.topbar-clock', 'justify-self', { 'phone 390 (modern)': 'start', 'laptop 1280': undefined }],
+
+// The date comes BACK on a phone, and this is the assertion that says so. It was hidden here in
+// favour of a month countdown, so the phone header read `12:13 AM | 29 days left this month` where
+// the desktop read `12:13 AM Fri, Oct 2, 2026` -- two different clocks in one header saying
+// different things. The clock has a full-width row to itself at this width, so there is room for
+// both parts and no reason to trade one away.
+['phone', '.topbar-clock-date', 'display', { 'laptop 1280': undefined, 'tablet 768': 'none', 'phone 390 (modern)': 'block' }],
+
+// The month countdown is gone from both. It was on the phone only, so the desktop row never had it
+// and the phone row was the only place in the app showing a second, different clock. Asserted as an
+// unresolved property: `undefined` means no rule names the class at all, which is the strongest
+// form of "it is not here" -- a rule with `display: none` would still be a rule for a thing that
+// does not exist.
+['phone', '.topbar-clock-days', 'display', { 'laptop 1280': undefined, 'phone 390 (modern)': undefined }],
+
+// The status indicator moves to row 3 because the clock took row 2. It is normally absent -- a
+// signed-out visitor has nothing to be live about -- so it costs the header a row only when it is
+// actually showing.
+['phone', '.topbar > .live-indicator', 'grid-row', { 'phone 390 (modern)': '3', 'laptop 1280': '2' }],
+
+    // There is no header nav on any page any more -- the links it held are in the account menu --
+    // so there is nothing to hide at 720px. Asserted as absent rather than as `display: none`
+    // because a rule that would hide it is a rule waiting for an element to come back.
 
     // A hidden live indicator must take no room. `.live-indicator { display: inline-flex }` beat
     // the `hidden` attribute's UA rule, so a dead 17px band sat under the header on every page

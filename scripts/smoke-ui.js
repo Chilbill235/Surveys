@@ -60,6 +60,38 @@ const notes = [];
  */
 const GATED_ROUTES = ['/offers', '/account', '/receipt/deposit/1'];
 
+/**
+ * The sign-in page, as one constant.
+ *
+ * The gate's whole job is to send a signed-out visitor to exactly this path, so the checks below
+ * compare against it rather than spelling `/u/login` out at each site. Six copies of the literal
+ * is six chances for the page to move and leave the assertion comparing the new address against
+ * the old one -- which fails on every run, and reads as a broken gate rather than a moved page.
+ */
+const LOGIN_PATH = '/u/login';
+
+/**
+ * A session token that the page will accept as a token.
+ *
+ * Shaped like a JWT -- three base64url segments, over twenty characters -- because that is what
+ * `getSessionTokenFrom` in `app.js` tests before it will send anything, and a string that is not
+ * shaped like one reads as "not signed in" rather than as an error. The earlier stub here was
+ * `test-token-not-verified`, which has no dots, so every signed-in page rendered its signed-out
+ * face: the account menu stayed `hidden`, its trigger measured 0x0, and the click that opens it
+ * died with "Node is either not clickable or not an Element" before a single assertion was
+ * reported.
+ *
+ * That failure is worth spelling out, because it was invisible in the worst way. Nothing in the
+ * run said "the stub is stale" -- the process reported a browser-level complaint from a few
+ * hundred lines below the cause, and the assertions above it, which had passed, were never
+ * printed because the throw skipped the summary entirely. A stub that stops matching what the
+ * page asks for does not fail as a stub; it fails as the page.
+ *
+ * The signature is not a real one and does not need to be: the API is intercepted below, so
+ * nothing ever verifies it. It only has to survive the client-side shape check.
+ */
+const STUB_TOKEN = 'test.token.not-verified-but-jwt-shaped';
+
 function check(passed, description, detail) {
     if (passed) notes.push(`  ok    ${description}`);
     else failures.push(`${description}${detail ? `\n          ${detail}` : ''}`);
@@ -99,10 +131,10 @@ function isOurOrigin(locationUrl) {
     try {
         // Only the pages a signed-out visitor can actually land on are measured for clean
         // loading. `/offers`, `/account` and the receipt page are gated, so a visit to any of
-        // them ends on `/login` -- measuring them here would silently be measuring the
+        // them ends on the sign-in page -- measuring them here would silently be measuring the
         // sign-in page instead, which is a different document, and would have reported a
         // clean console for pages nobody ever loaded. The gate sections below cover them.
-        const PAGES = ['/', '/login'];
+        const PAGES = ['/', LOGIN_PATH];
 
         for (const route of PAGES) {
             const page = await browser.newPage();
@@ -197,14 +229,6 @@ function isOurOrigin(locationUrl) {
                         request.respond({ status: 200, contentType: 'application/json', body: '[]' });
                         return;
                     }
-                    if (url.includes('/user/email-preferences')) {
-                        request.respond({
-                            status: 200,
-                            contentType: 'application/json',
-                            body: JSON.stringify({ moneyEmails: true })
-                        });
-                        return;
-                    }
                     // A realistic profile, because the catch-all below answers `{}` and the
                     // account page reads an empty object as "no name, no address" -- which
                     // paints the fallback "Your account" and no greeting, and would make a
@@ -235,7 +259,7 @@ function isOurOrigin(locationUrl) {
                 });
 
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate(() => sessionStorage.setItem('offerNetworkSessionToken', 'test-token-not-verified'));
+                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
                 await new Promise((r) => setTimeout(r, 500));
 
@@ -258,22 +282,23 @@ function isOurOrigin(locationUrl) {
                         return { present: false };
                     };
                     return {
-                    // The Deposit/Withdraw pair, whichever spelling the page uses.
+                    // The money controls, whichever spelling the page uses.
                     //
-                    // Three pages carry this pair and they spell it three ways: the account
-                    // page's balance card uses `account-deposit-btn`, the offers page's balance
-                    // card uses `offer-deposit-btn`, and nothing uses the old header ids any
-                    // more. All three spellings are tried rather than hard-coding one page's
-                    // markup, and the order matters only in that a page with two of them -- the
-                    // account page has the card pair and the action bar mirrors -- should report
-                    // the card, which is the primary.
+                    // These are now *one* control, `#header-wallet-btn`, that opens a wallet
+                    // dialog with Deposit and Withdraw as tabs in it. It used to be a pair --
+                    // `account-deposit-btn` on the account page's balance card,
+                    // `offer-deposit-btn` on the offers page's -- and this check still looked
+                    // for that pair, so it reported six failures on markup that had been
+                    // correct for some time: three ids that no page has carried since the
+                    // header redesign, on two routes.
                     //
-                    // This list is read as "any of these", and `firstPresent` is what
-                    // distinguishes that from the bug this replaced: a check that asserted one
-                    // hard-coded id reported a failure no markup change could satisfy, which
-                    // teaches people to ignore the check.
-                    deposit: firstPresent('account-deposit-btn', 'offer-deposit-btn', 'deposit-button'),
-                    withdraw: firstPresent('account-withdraw-btn', 'offer-withdraw-btn', 'withdraw-button'),
+                    // What is asserted is the thing the reader actually presses, plus the fact
+                    // that both ends are still reachable from it. A single button that opens a
+                    // dialog which has lost its Withdraw tab would satisfy a presence check on
+                    // its own, so the tabs are counted rather than assumed.
+                    wallet: firstPresent('header-wallet-btn', 'wallet-button', 'deposit-button'),
+                    walletTabs: [...document.querySelectorAll('[data-wallet-goto]')]
+                        .map((el) => el.dataset.walletGoto),
                         // The signed-out entry point is the header's "Connect account" button,
                         // `account-button` -- not a control in the balance card. Looking for an
                         // `account-connect-btn` that the page never had meant this check
@@ -293,14 +318,17 @@ function isOurOrigin(locationUrl) {
                 });
 
                 for (const [name, control] of Object.entries(controls)) {
-                    if (name === 'connectLabel' || name === 'connectVisible') continue;
+                    if (name === 'connectLabel' || name === 'connectVisible' || name === 'walletTabs') continue;
                     // A `null` control is a control this page does not have, not a missing one.
                     if (control === null) continue;
                     check(control.present, `${route}: the ${name} control exists`);
                 }
-                check(controls.deposit.disabled === false && controls.withdraw.disabled === false,
-                    `${route}: Deposit and Withdraw are enabled once signed in`,
+                check(controls.wallet.disabled === false,
+                    `${route}: the wallet is enabled once signed in`,
                     JSON.stringify(controls));
+                check(controls.walletTabs.includes('deposit') && controls.walletTabs.includes('withdraw'),
+                    `${route}: the wallet offers both Deposit and Withdraw`,
+                    JSON.stringify(controls.walletTabs));
 
                 // Exactly one sign-out control, and it is behind the account menu.
                 //
@@ -488,6 +516,21 @@ function isOurOrigin(locationUrl) {
                     await new Promise((r) => setTimeout(r, 400));
 
                     for (const dialog of DIALOGS) {
+                        // The floating help desk launcher carries a `data-helpdesk-trigger` of its
+                        // own, and it lives inside a panel that is `hidden` until the launcher button
+                        // is pressed -- so a bare `page.click('[data-helpdesk-trigger]')` can land on
+                        // a 0x0 node and fail with "not clickable", and on a page with no footer link
+                        // it lands on that one. The launcher button is pressed first, which is what a
+                        // reader does anyway, and it also proves the launcher's own two-step path
+                        // still reaches the dialog.
+                        if (dialog.name === 'help desk') {
+                            const launcher = await page.$('.helpdesk-launcher-button');
+                            if (launcher) {
+                                await launcher.click();
+                                await new Promise((r) => setTimeout(r, 250));
+                            }
+                        }
+
                         const hasTrigger = await page.$(dialog.trigger);
                         if (!hasTrigger) continue;
 
@@ -543,10 +586,10 @@ function isOurOrigin(locationUrl) {
                 // the browser ended up, and the signed-in half of each pair starts the live
                 // balance poll, which by design never lets the network go idle.
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
-                await page.waitForFunction(() => window.location.pathname === '/login', { timeout: 5000 }).catch(() => {});
+                await page.waitForFunction((path) => window.location.pathname === path, { timeout: 5000 }, LOGIN_PATH).catch(() => {});
 
                 const landed = new URL(page.url());
-                check(landed.pathname === '/login',
+                check(landed.pathname === LOGIN_PATH,
                     `${route}: a signed-out visitor is sent to sign in`,
                     `landed on ${landed.pathname}`);
                 check(landed.searchParams.get('next') === route,
@@ -561,7 +604,7 @@ function isOurOrigin(locationUrl) {
                     form: Boolean(document.getElementById('account-form')),
                     email: Boolean(document.getElementById('account-email')),
                     focused: document.activeElement?.id || null,
-                    // The whole reason `/login` is its own file. A dialog over the account
+                    // The whole reason the sign-in page is its own file. A dialog over the account
                     // page leaves the dashboard in the document behind the backdrop, where a
                     // visitor who dismisses it -- Escape, the close button, a click outside --
                     // is left standing on a private page with every control greyed out.
@@ -597,7 +640,7 @@ function isOurOrigin(locationUrl) {
                 await page.mouse.click(4, 4);
                 await new Promise((r) => setTimeout(r, 150));
                 const afterEscape = new URL(page.url());
-                check(afterEscape.pathname === '/login' && afterEscape.searchParams.get('next') === route,
+                check(afterEscape.pathname === LOGIN_PATH && afterEscape.searchParams.get('next') === route,
                     `${route}: Escape and a backdrop click do not dismiss the sign-in page`,
                     `landed on ${afterEscape.pathname}${afterEscape.search}`);
 
@@ -632,7 +675,7 @@ function isOurOrigin(locationUrl) {
                 // `about:blank`, which has no `sessionStorage` at all, and writing to it
                 // throws a SecurityError rather than returning anything.
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate(() => sessionStorage.setItem('offerNetworkSessionToken', 'test-token-not-verified'));
+                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
                 check(new URL(page.url()).pathname === route,
                     `${route}: a visitor with a session is not sent to sign in`,
@@ -658,7 +701,7 @@ function isOurOrigin(locationUrl) {
             try {
                 // The API is stubbed, and the reason is the same as in the signed-in section
                 // above: the only token available here is fake, a real API answers 401, and a
-                // 401 is a sign-out -- which bounces the visitor straight back to `/login`. The
+                // 401 is a sign-out -- which bounces the visitor straight back to sign in. The
                 // forwarding would be real and correct, and the assertion would be measuring a
                 // bounce caused by the stub's own fakery.
                 await page.setRequestInterception(true);
@@ -671,12 +714,12 @@ function isOurOrigin(locationUrl) {
                 });
 
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate(() => sessionStorage.setItem('offerNetworkSessionToken', 'test-token-not-verified'));
+                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
 
                 // Not awaited: the promise resolves once the *final* document has loaded, and
                 // the final document here is the one the redirect lands on, so awaiting it
                 // first would mean the poll below starts too late to see anything.
-                page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                page.goto(`${BASE}${LOGIN_PATH}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
 
                 // Polled from Node rather than with `page.waitForFunction`, which evaluates
                 // inside the page: the redirect destroys that execution context mid-wait and
@@ -689,7 +732,7 @@ function isOurOrigin(locationUrl) {
                     landedOn = new URL(page.url()).pathname;
                 }
                 check(landedOn === '/account',
-                    '/login: a visitor who already has a session is sent to their account',
+                    `${LOGIN_PATH}: a visitor who already has a session is sent to their account`,
                     `landed on ${landedOn}`);
             } finally {
                 await page.close();
@@ -713,6 +756,10 @@ function isOurOrigin(locationUrl) {
     process.exit(0);
 })().catch((err) => {
     console.error('smoke:ui could not run:', err.message);
+    // A stack trace, because the useful half of this failure is usually *where* it happened and
+    // the message alone reports a browser-level complaint from hundreds of lines below the
+    // cause. Set `SMOKE_UI_TRACE=1` when that matters more than the noise.
+    if (process.env.SMOKE_UI_TRACE) console.error(err.stack);
     if (/ECONNREFUSED|fetch failed/i.test(err.message)) {
         console.error(`Is the server running? Start it with "npm start" (expected at ${BASE}).`);
     }

@@ -144,7 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // a page whose token is spent.
             setTimeout(() => {
                 window.location.replace(
-                    payload.token ? ACCOUNT_PATH : `/login?next=${encodeURIComponent(ACCOUNT_PATH)}`
+                    payload.token ? ACCOUNT_PATH : `/u/login?next=${encodeURIComponent(ACCOUNT_PATH)}`
                 );
             }, 1600);
         } catch (error) {

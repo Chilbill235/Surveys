@@ -2,7 +2,6 @@ const pool = require('../config/db');
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
 const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
-const { COLUMN, isMoneyEmailEnabled } = require('./emailPreferences');
 
 /**
  * The two messages a deposit produces: the instructions to pay, and the receipt once it lands.
@@ -363,20 +362,20 @@ async function sendDepositFailedEmail({ to, amount, method, reason, expired }) {
  * rather than threaded through from a controller. A user with no address on file gets no
  * message, which is the same outcome as having no mail provider configured.
  *
- * The opt-out rides along on the same row rather than costing a second query: every one of
- * the three notification paths needs the address already, and a separate lookup per email
- * would triple the reads on the deposit callback, which is the hottest path in the app.
+ * The address rides along on the account row rather than costing a second query: every one of
+ * the three notification paths needs it already, and a separate lookup per email would triple
+ * the reads on the deposit callback, which is the hottest path in the app.
  */
 async function loadRecipient(userId) {
     const result = await pool.query(
-        `SELECT email, balance, ${COLUMN} FROM users WHERE id = $1`,
+        'SELECT email, balance FROM users WHERE id = $1',
         [userId]
     );
     const row = result.rows[0];
     if (!row) return null;
     const email = recipient(row.email);
     if (!email) return null;
-    return { email, balance: row.balance, moneyEmailsEnabled: isMoneyEmailEnabled(row[COLUMN]) };
+    return { email, balance: row.balance };
 }
 
 /**
@@ -393,10 +392,6 @@ async function notifyDepositInstructions({ userId, depositId, assetCode, network
         if (!target) {
             console.error(`Deposit ${depositId}: no email address on file, instructions not sent.`);
             return { sent: false, reason: 'no-recipient' };
-        }
-        if (!target.moneyEmailsEnabled) {
-            console.log(`Deposit ${depositId}: user has money email switched off, instructions not sent.`);
-            return { sent: false, reason: 'opted-out' };
         }
         return await sendDepositInstructionsEmail({
             to: target.email,
@@ -427,7 +422,7 @@ async function notifyDepositCredited({ depositId }) {
     try {
         const result = await pool.query(
             `SELECT d.id, d.provider, d.asset_code, d.network, d.amount, d.provider_payment_id,
-                    u.email, u.balance, u.${COLUMN}
+                    u.email, u.balance
              FROM deposits d
              JOIN users u ON u.id = d.user_id
              WHERE d.id = $1`,
@@ -442,10 +437,6 @@ async function notifyDepositCredited({ depositId }) {
         if (!email) {
             console.error(`Deposit ${depositId}: no email address on file, receipt not sent.`);
             return { sent: false, reason: 'no-recipient' };
-        }
-        if (!isMoneyEmailEnabled(deposit[COLUMN])) {
-            console.log(`Deposit ${depositId}: user has money email switched off, receipt not sent.`);
-            return { sent: false, reason: 'opted-out' };
         }
         return await sendDepositConfirmedEmail({
             to: email,
@@ -471,7 +462,7 @@ async function notifyDepositCredited({ depositId }) {
 async function notifyDepositFailed({ depositId, reason = null }) {
     try {
         const result = await pool.query(
-            `SELECT d.id, d.provider, d.asset_code, d.network, d.amount, d.status, u.email, u.${COLUMN}
+            `SELECT d.id, d.provider, d.asset_code, d.network, d.amount, d.status, u.email
              FROM deposits d
              JOIN users u ON u.id = d.user_id
              WHERE d.id = $1`,
@@ -486,10 +477,6 @@ async function notifyDepositFailed({ depositId, reason = null }) {
         if (!email) {
             console.error(`Deposit ${depositId}: no email address on file, failure notice not sent.`);
             return { sent: false, reason: 'no-recipient' };
-        }
-        if (!isMoneyEmailEnabled(deposit[COLUMN])) {
-            console.log(`Deposit ${depositId}: user has money email switched off, failure notice not sent.`);
-            return { sent: false, reason: 'opted-out' };
         }
         return await sendDepositFailedEmail({
             to: email,

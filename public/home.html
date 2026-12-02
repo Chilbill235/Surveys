@@ -30,7 +30,7 @@
     -->
     <link rel="preconnect" href="https://nowpayments.io" crossorigin>
 
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=20261201-17">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -55,11 +55,21 @@
         one, so the parts of it belonging to the offers list are simply not found here.
     -->
     <script src="/session-gate.js" defer></script>
-    <script src="/app.js" defer></script>
+    <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
+     the two execute in document order, so loading it first means `playNotificationSound` is
+     defined by the time anything can call it rather than after. The `typeof` guard in
+     `pushNotification` is what covers a page that loads one without the other. -->
+<script src="/sounds.js" defer></script>
+<script src="/currency-select.js" defer></script>
+<script src="/crypto-icons.js" defer></script>
+<script src="/dark-select.js" defer></script>
+<script src="/cashier-store.js" defer></script>
+<script src="/cashier-modal.js" defer></script>
+<script src="/app.js" defer></script>
     <script src="/home.js" defer></script>
 </head>
-    <body>
-        <a class="skip-link" href="#main">Skip to main content</a>
+    <body data-page="home">
+        
 
         <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
@@ -79,10 +89,19 @@
             without this file having to say so. Twelve copies of the same five lines would be
             twelve copies to keep in step, and the header would drift out of alignment the
             first time one of them was missed.
+
+            There is no navigation strip in this header, and there is no longer one anywhere.
+
+            It was two links on Offers and on the account page and one on this page -- a bare
+            "FAQ" pointing at an anchor twenty lines further down -- so every header in the site
+            had its own idea of what belongs there, and what belonged there was never anything a
+            reader could not get to from the menu they were already holding open. The account menu
+            now carries Offers, so the link is one press away on every page including the offers
+            list itself, and the banner above the fold is the brand and the money again.
+
+            The FAQ section itself is untouched at `#home-faq`. What went is the header's pointer
+            at it.
         -->
-        <nav class="home-nav" aria-label="Main navigation">
-            <a class="home-nav-link" href="#home-faq">FAQ</a>
-        </nav>
 
         <!--
             The account cluster, identical to the one on Offers and on the account page.
@@ -125,10 +144,9 @@
                             <p class="account-menu-header-email" id="account-menu-header-email"></p>
                         </div>
                     </div>
-                    <a class="account-menu-item" id="account-menu-profile" href="/account#profile-settings" role="menuitem">Profile &amp; settings</a>
-                    <a class="account-menu-item" id="account-menu-history" href="/account#history" role="menuitem">Transactions</a>
-                    <button type="button" class="account-menu-item" id="account-menu-deposit" role="menuitem">Add funds</button>
-                    <button type="button" class="account-menu-item" id="account-menu-withdraw" role="menuitem">Withdraw</button>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -142,8 +160,8 @@
                 <div class="notification-dropdown" id="notification-dropdown" hidden role="dialog" aria-labelledby="notification-title" aria-modal="false">
                     <div class="notification-header">
                         <h3 id="notification-title">Notifications</h3>
-                        <button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
-                          <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button>
+                        <div class="notification-header-actions"><button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
+                        <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button></div>
                     </div>
                     <div class="notification-list" id="notification-list">
                         <p class="notification-empty">No new notifications.</p>
@@ -194,11 +212,22 @@
                     Three lines of plain facts, not marketing claims. Each is a
                     policy the rest of the app enforces, so a user can check it.
                     A trust line that cannot be checked is worse than none.
+
+                    The fourth was "Crypto or PayPal", which was the only thing the
+                    "Built to pay you fairly" section below added that this list did not already
+                    say -- that section restated the first three in longer sentences and then had
+                    to be a whole screen of scrolling to say so. It is gone, and its one new
+                    fact moved here, where the reader who wanted it was already looking.
+
+                    Four rather than three is the widest this row has been, and it is the widest it
+                    needs to be: at 320px these wrap to two rows of two, which is the most they
+                    ever need to be, because the list stops at four.
                 -->
                 <ul class="home-hero-signals">
                     <li><span class="signal-check" aria-hidden="true">&#10003;</span> Free to join</li>
                     <li><span class="signal-check" aria-hidden="true">&#10003;</span> Payouts from $1.00</li>
                     <li><span class="signal-check" aria-hidden="true">&#10003;</span> No hidden fees</li>
+                    <li><span class="signal-check" aria-hidden="true">&#10003;</span> Crypto or PayPal</li>
                 </ul>
             </div>
 
@@ -242,39 +271,6 @@
                 <strong>$1.00</strong>
                 <span>Minimum withdrawal</span>
             </div>
-        </section>
-
-        <!--
-            Why-choose-us. Three points that a user actually cares about, each of
-            which maps to something the app does: crypto payouts (the withdrawal
-            service), no fees (no fee line is ever subtracted), and low minimum
-            (the form enforces $1).
-        -->
-        <section class="home-benefits" aria-labelledby="home-benefits-title">
-            <div class="home-section-heading">
-                <div>
-                    <p class="eyebrow">Why RewardZone</p>
-                    <h2 id="home-benefits-title" class="display">Built to pay you fairly</h2>
-                </div>
-            </div>
-
-            <ul class="home-benefit-list">
-                <li class="home-benefit">
-                    <span class="home-benefit-mark" aria-hidden="true">&#9679;</span>
-                    <h3>Paid from $1.00</h3>
-                    <p>Most platforms hold your balance until $10 or $25. Here the withdrawal form accepts anything from a single dollar.</p>
-                </li>
-                <li class="home-benefit">
-                    <span class="home-benefit-mark" aria-hidden="true">&#9679;</span>
-                    <h3>No fees taken</h3>
-                    <p>The amount a partner confirms is the amount added to your balance. Nothing is subtracted on the way in or out.</p>
-                </li>
-                <li class="home-benefit">
-                    <span class="home-benefit-mark" aria-hidden="true">&#9679;</span>
-                    <h3>Crypto, PayPal, and more</h3>
-                    <p>Withdraw in the currency that suits you. Crypto payouts go out automatically once a request is approved.</p>
-                </li>
-            </ul>
         </section>
 
         <section class="home-steps" id="home-steps" aria-labelledby="home-steps-title">
@@ -421,22 +417,54 @@
             </div>
         </section>
 
-        <section class="home-support" aria-labelledby="home-support-title">
-            <div class="home-support-copy">
-                <p class="eyebrow">Support us</p>
-                <h2 id="home-support-title" class="display">Keep RewardZone running</h2>
-                <p class="home-copy">
-                    RewardZone is free to join and free to use. Payouts, deposit processing and
-                    support all cost real money, and donations are what cover the difference.
-                    Every contribution goes towards keeping the platform open for everyone.
-                </p>
-                <p class="home-support-note">
-                    Donations are optional and earn no balance, cashback or offer access. They are
-                    a one-off crypto payment, handled entirely by our payment provider.
-                </p>
-            </div>
+        <!--
+            The donation section, collapsed.
 
-            <div class="home-support-widget">
+            It was the largest block on the page by a wide margin -- 1183px of a 5083px page on a
+            390px phone, 23% of everything between the top and the footer -- and it was the last
+            thing on it. A reader who came to find offers scrolled past the hero, the figures,
+            the steps, the catalog and the questions to reach a crypto payment form, and then
+            scrolled past that to reach the footer. On a 320px phone the whole page was 8.7
+            screens and the footer was the ninth.
+
+            The words were worth keeping; the form was not worth that much of the page. So the
+            claim and the summary stay visible and the widget is behind a `<details>`, which
+            means it costs one line until somebody opens it -- and costs nothing at all to open,
+            because the iframe is `loading="lazy"` and is not fetched until it is rendered.
+
+            The one thing that changed shape is `id`. It is on the `<details>` now rather than the
+            section, because a fragment target on a `<details>` is the only way "Keep RewardZone
+            running" can be linked to and land on something the reader can act on. A section
+            scrolls into view; a closed one does not. `home.js` opens it when the fragment points
+            at it, which is why the FAQ links in the footer of every page work.
+        -->
+        <section class="home-support" aria-labelledby="home-support-title">
+            <details class="home-support-disclosure" id="home-support">
+                <summary>
+                    <span class="home-support-summary-text">
+                        <span class="eyebrow">Support us</span>
+                        <span class="display" id="home-support-title">Keep RewardZone running</span>
+                    </span>
+                    <span class="home-support-summary-action" aria-hidden="true">
+                        <span class="home-support-summary-open">Open the donation form</span>
+                        <span class="home-support-summary-close">Close</span>
+                    </span>
+                </summary>
+
+                <div class="home-support-body">
+                    <div class="home-support-copy">
+                        <p class="home-copy">
+                            RewardZone is free to join and free to use. Payouts, deposit processing and
+                            support all cost real money, and donations are what cover the difference.
+                            Every contribution goes towards keeping the platform open for everyone.
+                        </p>
+                        <p class="home-support-note">
+                            Donations are optional and earn no balance, cashback or offer access. They are
+                            a one-off crypto payment, handled entirely by our payment provider.
+                        </p>
+                    </div>
+
+                    <div class="home-support-widget">
                 <!--
                     `allow-same-origin` is required, and removing it is what broke this widget.
 
@@ -470,20 +498,26 @@
                     sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
                     title="Donate to RewardZone with cryptocurrency"
                 ></iframe>
-            </div>
+                    </div>
 
-            <!--
-                Outside the black panel on purpose. This sentence is what someone reads when the
-                provider's script is blocked, an ad blocker is on, or the network is bad, so it
-                has to be on the light card where `--muted` is actually a legible colour -- inside
-                the panel that same grey was a dark grey on black, which is the one thing the
-                fallback cannot be.
-            -->
-            <p class="home-support-fallback">
-                If the donation form does not load,
-                <a href="/offers">browse the offer catalog</a> instead,
-                or reach out to us directly and we will take the donation another way.
-            </p>
+                    <!--
+                        Outside the black panel on purpose. This sentence is what someone reads when the
+                        provider's script is blocked, an ad blocker is on, or the network is bad, so it
+                        has to be on the light card where `--muted` is actually a legible colour -- inside
+                        the panel that same grey was a dark grey on black, which is the one thing the
+                        fallback cannot be.
+
+                        It is inside the disclosure rather than outside it, which it was: a fallback for
+                        a form that has not loaded cannot be a line the reader only sees once they have
+                        opened the thing that failed.
+                    -->
+                    <p class="home-support-fallback">
+                        If the donation form does not load,
+                        <a href="/offers">browse the offer catalog</a> instead,
+                        or reach out to us directly and we will take the donation another way.
+                    </p>
+                </div>
+            </details>
         </section>
     </main>
 
@@ -539,7 +573,7 @@
             <a href="/">Home</a>
             <a href="/offers">Offers</a>
             <a href="/account">Your account</a>
-            <a href="/login">Sign in</a>
+            <a href="/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
@@ -590,6 +624,66 @@
     </noscript>
 
     <!-- Contact support -->
+
+    <!-- Wallet Settings Dialog -->
+    <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
+        <form class="dialog-panel" id="wallet-settings">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Wallet</p>
+                    <h2 id="wallet-settings-title">Wallet settings</h2>
+                </div>
+                <button type="button" class="icon-button" id="wallet-settings-close" aria-label="Close wallet settings">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="wallet-setting-list">
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Hide empty balances</span>
+                        <span class="wallet-setting-note">Only show coins you hold something of.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-hide-zero">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Show USD value</span>
+                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Sounds</span>
+                        <span class="wallet-setting-note">Play a tone when money arrives or leaves.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-sounds">
+                </label>
+
+                <label class="wallet-setting">
+                    <span class="wallet-setting-text">
+                        <span class="wallet-setting-name">Require withdrawal code</span>
+                        <span class="wallet-setting-note">Require a 6-digit email code for every withdrawal.</span>
+                    </span>
+                    <input type="checkbox" class="wallet-switch" id="wallet-require-withdrawal-code">
+                </label>
+            </div>
+
+            <div class="dialog-actions">
+                <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>
+            </div>
+            <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
+    <!-- Contact support -->
+    
     <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">
         <div class="dialog-panel">
             <div class="dialog-heading">

@@ -223,22 +223,61 @@ function explorerCell(label, url) {
     return link;
 }
 
+/**
+ * How a payout method is named to the reader, and what its destination actually is.
+ *
+ * The destination matters as much as the method, because the two methods that are not crypto
+ * both take something that looks like an email. "Destination: someone@example.com" under
+ * "Method: Payment method" is a row that tells the reader nothing -- the literal string
+ * "Payment method" was being used as the label, so the receipt was describing itself rather
+ * than the withdrawal.
+ *
+ * `paypal` is spelled out rather than inferred from the shape of the address, because a
+ * Venmo username and a PayPal account are both bare words and an account that was meant for
+ * one and typed into the other is exactly the mistake a receipt exists to catch.
+ */
+const PAYOUT_METHODS = {
+    crypto: { label: null, destinationLabel: 'Wallet address' },
+    paypal: { label: 'PayPal', destinationLabel: 'PayPal account' },
+    venmo: { label: 'Venmo', destinationLabel: 'Venmo username' },
+    stripe: { label: 'Bank transfer', destinationLabel: 'Bank account' }
+};
+
+function describePayoutMethod(withdrawal) {
+    const key = String(withdrawal.payment_method || '').toLowerCase();
+    const known = PAYOUT_METHODS[key];
+
+    // Crypto carries the asset and network, which is more useful than the word "crypto" and is
+    // what the reader has to check before sending anything.
+    if (key === 'crypto') {
+        return `${withdrawal.asset_code || ''}${withdrawal.network ? ` on ${withdrawal.network}` : ''}`.trim()
+            || 'Crypto';
+    }
+    if (known) return known.label;
+
+    // An unrecognised method still gets a real row. Dropping it would leave a withdrawal whose
+    // receipt cannot say how it was meant to be paid, which is worse than an unfamiliar word.
+    return key ? key.charAt(0).toUpperCase() + key.slice(1) : 'Not recorded';
+}
+
+function destinationLabelFor(withdrawal) {
+    const key = String(withdrawal.payment_method || '').toLowerCase();
+    return PAYOUT_METHODS[key]?.destinationLabel || 'Destination';
+}
+
 function renderFacts(withdrawal) {
     const facts = document.getElementById('receipt-facts');
     if (!facts) return;
 
     const outcome = outcomeOf(withdrawal);
     const explorer = withdrawal.explorer || {};
-    const method = withdrawal.payment_method === 'crypto'
-        ? `${withdrawal.asset_code || ''}${withdrawal.network ? ` on ${withdrawal.network}` : ''}`.trim()
-        : 'Payment method';
 
     const rows = [
         ['Amount requested', `${formatMoney(withdrawal.amount)} USD`],
-        ['Method', method],
+        ['Method', describePayoutMethod(withdrawal)],
         ['Status', outcome.state === 'refunded' ? 'Refunded' : String(withdrawal.status || '')],
         ['Reference', `#${withdrawal.id}`],
-        ['Destination', withdrawal.payout_address || withdrawal.payment_address || ''],
+        [destinationLabelFor(withdrawal), withdrawal.payout_address || withdrawal.payment_address || ''],
         ['Sent', coin(withdrawal.payout_coin_amount, withdrawal.payout_currency || withdrawal.asset_code)],
         ['Network fee', coin(withdrawal.payout_fee_coin, withdrawal.payout_currency || withdrawal.asset_code)],
         ['Requested', formatDateTime(withdrawal.created_at)]
@@ -278,22 +317,18 @@ function renderFacts(withdrawal) {
     // page -- "verify it actually went" -- and burying them in a list of labels is how they
     // end up unused.
     //
-    // Transaction first, and the destination address only alongside it as a second, differently
-    // labelled thing. The address is what the user already has in the field above; the transaction
-    // is the one they do not, and it is the only one that says whether the money actually moved.
+    // Only the transaction link is shown. An address link answers "has anything arrived here"
+    // rather than "did my payment go through", and putting the two side by side is how a reader
+    // ends up checking an address and concluding their money is missing when it is sitting in a
+    // transaction they never opened.
     const txLink = explorerCell(
         explorer.transactionUrl ? `View transaction on ${explorer.explorerName}` : '',
         explorer.transactionUrl
     );
-    const addressLink = explorerCell(
-        explorer.addressUrl ? `View destination address on ${explorer.explorerName}` : '',
-        explorer.addressUrl
-    );
-    if (txLink || addressLink) {
+    if (txLink) {
         const links = document.createElement('div');
         links.className = 'receipt-links';
-        if (txLink) links.append(txLink);
-        if (addressLink) links.append(addressLink);
+        links.append(txLink);
         list.append(links);
     }
 
