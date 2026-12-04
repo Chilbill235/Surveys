@@ -13,10 +13,9 @@
      - .home-support-fallback a       the fallback text now carries a link
      - .home-offer.skeleton-card      the home placeholders share the catalog style
 
-   `.brand-mark` is styled for the animated GIF at /brand.gif, which every page uses. The home
-   page briefly carried an inline SVG letter instead, on the mistaken belief that the GIF 404s;
-   that markup is gone and this rule applies to the image again.
-   ========================================================================== */
+    `.brand-mark` is styled for the inline HB monogram SVG used across all pages.
+    The legacy animated `/brand.gif` is retained only for email templates.
+    ========================================================================== */
 
 /* 1. Tokens ---------------------------------------------------------------- */
 
@@ -35,6 +34,7 @@
 
     --heading: #131c4a;
     --accent: #2449d8;
+    --accent-strong: #16307a;
     --accent-foreground: #ffffff;
 
     --lime-400: #d4fb52;
@@ -87,6 +87,10 @@
     --shadow-md: 0 6px 16px rgb(19 28 74 / 0.09), 0 2px 4px rgb(19 28 74 / 0.05);
     --shadow-lg: 0 18px 44px rgb(19 28 74 / 0.14), 0 4px 10px rgb(19 28 74 / 0.06);
     --shadow-xl: 0 32px 80px rgb(13 18 44 / 0.28);
+
+    /* Login page background glows */
+    --login-glow-indigo: radial-gradient(40rem 26rem at 12% -6%, color-mix(in srgb, var(--indigo-700) 14%, transparent), transparent 62%);
+    --login-glow-lime: radial-gradient(34rem 24rem at 100% 108%, color-mix(in srgb, var(--lime-400) 10%, transparent), transparent 60%);
 
     --r-sm: 6px;
     --r-md: 10px;
@@ -194,6 +198,7 @@
 
         --heading: #f8fafc;
         --accent: #34d399;
+        --accent-strong: #10b981;
 
         --success: #34d399;
         --success-bg: #0c291e;
@@ -208,6 +213,9 @@
         --shadow-md: 0 6px 16px rgb(0 0 0 / 0.45), 0 2px 4px rgb(0 0 0 / 0.3);
         --shadow-lg: 0 18px 44px rgb(0 0 0 / 0.55), 0 4px 10px rgb(0 0 0 / 0.35);
         --shadow-xl: 0 32px 80px rgb(0 0 0 / 0.7);
+
+        --login-glow-indigo: radial-gradient(40rem 26rem at 12% -6%, color-mix(in srgb, var(--indigo-600) 22%, transparent), transparent 62%);
+        --login-glow-lime: radial-gradient(34rem 24rem at 100% 108%, color-mix(in srgb, var(--lime-400) 15%, transparent), transparent 60%);
     }
 }
 
@@ -232,6 +240,8 @@ body {
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    background: url('/hoodbits-page-backround.jpg') center / cover no-repeat fixed;
+    background-color: var(--bg);
 }
 
 [hidden] { display: none !important; }
@@ -317,8 +327,7 @@ body::before {
     background:
         radial-gradient(58rem 34rem at 12% -8%, color-mix(in srgb, var(--indigo-700) 16%, transparent), transparent 70%),
         radial-gradient(46rem 30rem at 92% 4%, color-mix(in srgb, var(--coral-500) 13%, transparent), transparent 68%),
-        radial-gradient(70rem 44rem at 50% 108%, color-mix(in srgb, var(--sky-500) 12%, transparent), transparent 72%),
-        var(--paper);
+        radial-gradient(70rem 44rem at 50% 108%, color-mix(in srgb, var(--sky-500) 12%, transparent), transparent 72%);
     content: '';
     pointer-events: none;
 }
@@ -342,8 +351,7 @@ body::after {
         background:
             radial-gradient(62rem 36rem at 14% -6%, rgb(16 185 129 / 0.14), transparent 68%),
             radial-gradient(50rem 32rem at 88% 6%, rgb(56 189 248 / 0.10), transparent 66%),
-            radial-gradient(72rem 44rem at 50% 108%, rgb(16 185 129 / 0.08), transparent 72%),
-            var(--paper);
+            radial-gradient(72rem 44rem at 50% 108%, rgb(16 185 129 / 0.08), transparent 72%);
     }
     body::after {
         background-image:
@@ -450,18 +458,28 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
      * gap everybody could. A fixed 20px, and the eye finishes on the edge. */
     padding: 12px 18px 12px 22px;
     color: #fff;
-    background: linear-gradient(135deg, var(--indigo-950, #0f172a) 0%, var(--indigo-900) 35%, var(--indigo-800) 70%, var(--indigo-700) 100%);
+    background: url('/hoodbits-topbanner-backround.jpg') center / cover no-repeat;
     border-bottom: 1px solid rgb(52 211 153 / 0.28);
     box-shadow: 0 8px 32px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.06) inset;
     isolation: isolate;
 }
+.topbar::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.65) 50%, rgb(0 0 0 / 0.45));
+    content: '';
+}
 @media (prefers-color-scheme: dark) {
     .topbar {
-        background: linear-gradient(180deg, var(--paper) 0%, var(--surface) 100%);
+        background: url('/hoodbits-topbanner-backround.jpg') center / cover no-repeat;
         border-bottom: 1px solid var(--line);
         box-shadow: 0 4px 20px rgb(0 0 0 / 0.45);
     }
     .topbar::after { display: none; }
+    .topbar::before {
+        background: linear-gradient(180deg, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.65) 50%, rgb(0 0 0 / 0.45));
+    }
 }
 
 /* Explicit placement for both cells. Auto-placement would put them in the right order today; it
@@ -488,16 +506,6 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
         margin-top: 0;
         z-index: 52;
     }
-}
-
-.topbar::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background: rgb(255 255 255 / 0.05);
-    content: '';
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    backdrop-filter: blur(12px) saturate(140%);
 }
 
 .topbar::after {
@@ -587,7 +595,7 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 
 /* The trademark symbol on the wordmark.
  *
- * Small, raised, and at a fraction of the wordmark's size, because that is how a â„¢ is set on
+ * Small, raised, and at a fraction of the wordmark's size, because that is how a Ã¢"ž¢ is set on
  * a logotype. At the wordmark's own size it competes with "rewardzone" and reads as part of
  * the name; full size and it looks like a typo. `aria-hidden` because the wordmark is already
  * inside a link labelled "RewardZone home", so a screen reader announcing the symbol adds
@@ -1844,7 +1852,18 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 
 /* 7. Home ------------------------------------------------------------------ */
 
-.home-shell { width: 100%; }
+.home-shell { 
+    width: 100%; 
+    background: rgba(15, 23, 42, 0.15);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 16px;
+    border: 1px solid rgba(52, 211, 153, 0.1);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    margin: 24px auto;
+    max-width: calc(var(--shell, 1200px) + 48px);
+    padding: 0 24px;
+}
 
 /* The hero is two columns: copy on the left, a decorative arrangement of reward chips on the
    right. The chips convey what the product looks like without adding a screenshot, and they can
@@ -2287,9 +2306,10 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 
 /* The signed-in account mark.
  *
- * The animated `brand.gif`, at the size of the bell, placed immediately before the sign-out
- * control so the pair reads as one identity: the mark is who you are, the button is what you
- * can do about it. `hidden` when signed out, so it takes no space and no tab stop then.
+ * The HB monogram SVG (or user's custom avatar), at the size of the bell, placed immediately
+ * before the sign-out control so the pair reads as one identity: the mark is who you are,
+ * the button is what you can do about it. `hidden` when signed out, so it takes no space
+ * and no tab stop then.
  */
 .account-avatar {
     flex: 0 0 auto;
@@ -2705,69 +2725,124 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 .login-page {
     display: grid;
     grid-template-rows: auto 1fr;
-    /* The page background rather than `--paper` alone, so the card has something to sit on
-     * that is not the same white as the card itself. `--paper` against `--surface` is a
-     * difference of about four percent, which on a wide screen reads as "the form floated
-     * in the middle of an empty page" rather than as a page. */
+    /* Dark casino-style background with indigo and lime radial glows */
     background:
-        radial-gradient(40rem 26rem at 12% -6%, color-mix(in srgb, var(--indigo-700) 14%, transparent), transparent 62%),
-        radial-gradient(34rem 24rem at 100% 108%, color-mix(in srgb, var(--lime-400) 10%, transparent), transparent 60%),
-        var(--paper);
+        var(--login-glow-indigo),
+        var(--login-glow-lime),
+        linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
     min-height: 100dvh;
+    position: relative;
+}
+.login-page::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+        radial-gradient(60rem 40rem at 50% -20%, color-mix(in srgb, var(--indigo-700) 8%, transparent), transparent 50%),
+        radial-gradient(40rem 30rem at 50% 120%, color-mix(in srgb, var(--lime-400) 4%, transparent), transparent 50%);
+    pointer-events: none;
+    z-index: -1;
+}
+@media (prefers-color-scheme: dark) {
+    .login-page::before {
+        background:
+            radial-gradient(60rem 40rem at 50% -20%, color-mix(in srgb, var(--indigo-600) 12%, transparent), transparent 50%),
+            radial-gradient(40rem 30rem at 50% 120%, color-mix(in srgb, var(--lime-400) 6%, transparent), transparent 50%);
+    }
 }
 
 .login-shell {
     display: grid;
     align-content: center;
     justify-items: stretch;
-    /* Vertical centring with a cap, so the card is centred on a tall desktop window and sits
-     * near the top on a short one, where centring would push the heading off the screen. */
-    width: min(440px, calc(100% - 32px));
-    margin: clamp(20px, 6vh, 72px) auto;
-    gap: 20px;
+    width: min(460px, calc(100% - 32px));
+    margin: clamp(24px, 6vh, 80px) auto;
+    gap: 24px;
+    padding: 40px 32px;
+    background: rgba(15, 23, 42, 0.2);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 20px;
+    border: 1px solid rgba(52, 211, 153, 0.15);
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .login-brand {
     justify-self: center;
-    /* Bigger than the header mark, because on this page the brand is the only decoration
-     * there is. */
+    display: flex;
+    align-items: center;
+    gap: 14px;
     font-size: var(--step-2);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--heading);
 }
-.login-brand .brand-mark { width: 48px; height: 48px; }
+.login-brand .brand-mark { width: 56px; height: 56px; filter: drop-shadow(0 8px 24px rgb(139 92 246 / 0.4)); }
+.login-brand .brand-light { color: var(--accent); }
+.login-brand .brand-tm { font-size: 0.55em; vertical-align: super; color: var(--muted); }
 
 .login-card {
     display: grid;
     gap: 0;
-    padding: clamp(22px, 5vw, 32px);
-    background: var(--surface);
+    padding: clamp(28px, 6vw, 36px);
+    background:
+        linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
     border: 1px solid var(--line);
-    /* A solid top edge, matching the account dialog this replaced, so the form is visibly the
-     * same product the visitor would have found behind the modal. */
-    border-top: 4px solid var(--indigo-700);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-lg);
+    border-top: 3px solid transparent;
+    border-image: linear-gradient(90deg, var(--indigo-700), var(--lime-400)) 1;
+    border-radius: var(--r-xl);
+    box-shadow:
+        var(--shadow-xl),
+        0 0 0 1px color-mix(in srgb, var(--indigo-700) 10%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--lime-400) 15%, transparent);
+    position: relative;
+    overflow: hidden;
 }
-/* `.form-control` already sets its own block margin via `.form-label`; inside the grid the
- * gaps come from the grid, so the label's own top margin would double the space. */
-.login-card > .form-label { margin-top: 14px; }
-.login-card > .form-label:first-of-type { margin-top: 14px; }
+.login-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--lime-400), transparent);
+    opacity: 0.6;
+}
+@media (prefers-color-scheme: dark) {
+    .login-card {
+        box-shadow:
+            var(--shadow-xl),
+            0 0 0 1px color-mix(in srgb, var(--indigo-600) 15%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--lime-400) 10%, transparent);
+    }
+}
 
-/* The mode switch. A segmented control rather than two full buttons: it is one thing with two
- * states, and the active state lifts out of the track instead of competing with the other half.
- * The track is tinted so it reads as a control rather than as two links side by side.
- */
+/* Form grid layout for proper spacing */
+.login-card > .auth-row,
+.login-card > .form-label {
+    margin-top: 0;
+}
+.login-card > .auth-row + .auth-row,
+.login-card > .form-label + .auth-row,
+.login-card > .auth-row + .form-label,
+.login-card > .form-label + .form-label {
+    margin-top: 20px;
+}
+
+/* The mode switch - segmented control */
 .auth-mode {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
-    margin: 0 0 22px;
-    padding: 5px;
-    background: color-mix(in srgb, var(--indigo-700) 8%, var(--surface-2));
+    margin: 0 0 28px;
+    padding: 4px;
+    background: color-mix(in srgb, var(--indigo-700) 10%, var(--surface-2));
     border: 1px solid var(--line);
     border-radius: var(--r-md);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 50%, transparent);
 }
 .auth-mode-button {
-    min-height: 46px;
+    min-height: 48px;
     border: 0;
     border-radius: var(--r-sm);
     color: var(--muted);
@@ -2776,54 +2851,289 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
     font-weight: 700;
     letter-spacing: 0.01em;
     transition: color 0.16s var(--ease), background-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+    position: relative;
+}
+.auth-mode-button::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--indigo-600), var(--lime-400));
+    transition: width 0.2s var(--ease), left 0.2s var(--ease);
+}
+.auth-mode-button:hover:not(.is-active) {
+    color: var(--ink-soft);
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
 }
 .auth-mode-button.is-active {
     color: var(--heading);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
 }
+.auth-mode-button.is-active::after {
+    width: 100%;
+    left: 0;
+}
 
-/* The register-only username row, given its own emphasis: it is the one field the reader cannot
- * change later, so it deserves the heading treatment rather than sitting level with the email. */
+/* Username row - emphasized for registration */
 .auth-row#account-username-row { margin-top: 0; }
 .auth-row#account-username-row .form-label { font-weight: 700; }
 
-/* The primary button on this page. Full width, tall, and tinted -- it is the only thing that
- * submits the form, and on a page with one job it should read as the one job. */
+/* Primary submit button */
 #connect-submit {
-    margin-top: 22px;
-    min-height: 52px;
+    margin-top: 28px;
+    min-height: 54px;
     font-size: var(--step-0);
     font-weight: 700;
     letter-spacing: 0.01em;
     color: #fff;
-    background: linear-gradient(180deg, var(--indigo-600), var(--indigo-700));
+    background: linear-gradient(135deg, var(--indigo-600), var(--indigo-700));
+    border: 0;
+    border-radius: var(--r-md);
+    box-shadow:
+        0 4px 14px color-mix(in srgb, var(--indigo-700) 35%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--lime-400) 20%, transparent);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+#connect-submit::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, var(--indigo-500), var(--indigo-600));
+    opacity: 0;
+    transition: opacity 0.2s var(--ease);
 }
 #connect-submit:hover:not(:disabled) {
-    filter: brightness(1.08);
-    color: #fff;
+    transform: translateY(-1px);
+    box-shadow:
+        0 6px 20px color-mix(in srgb, var(--indigo-700) 45%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--lime-400) 25%, transparent);
 }
+#connect-submit:hover:not(:disabled)::before {
+    opacity: 1;
+}
+#connect-submit:active:not(:disabled) {
+    transform: translateY(0);
+}
+#connect-submit:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+#connect-submit .btn-loader {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#connect-submit .spinner {
+    animation: spin 1s linear infinite;
+}
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+#connect-submit[disabled] .btn-text { display: none; }
+#connect-submit[disabled] .btn-loader { display: flex; }
 
+/* Forgot password link */
+#forgot-password-link {
+    margin-top: 16px;
+    font-weight: 600;
+    color: var(--accent);
+    text-underline-offset: 3px;
+}
+#forgot-password-link:hover { color: var(--indigo-600); }
+
+/* Passkey entry */
 .login-card[data-auth-mode="register"] .passkey-entry,
 .login-card[data-auth-mode="forgot"] .passkey-entry {
     display: none;
 }
-
-.login-card .auth-row {
-    margin-top: 14px;
+.passkey-entry {
+    margin-top: 22px;
+}
+.passkey-divider {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font-size: var(--step--2);
+}
+.passkey-divider::before,
+.passkey-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+}
+.passkey-button {
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+}
+.passkey-button:hover {
+    border-color: var(--indigo-700);
+    background: var(--surface-2);
+}
+.passkey-glyph {
+    width: 20px;
+    height: 20px;
+    background:
+        radial-gradient(circle at 30% 30%, var(--indigo-600), transparent 60%),
+        radial-gradient(circle at 70% 70%, var(--lime-400), transparent 60%);
+    border-radius: 4px;
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.5'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E");
+    mask-size: cover;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.5'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E");
+    -webkit-mask-size: cover;
+}
+.passkey-note {
+    margin: 10px 0 0;
+    text-align: center;
+    font-size: var(--step--2);
+    color: var(--faint);
 }
 
-/* The secondary controls under it. A footnote row rather than a button row: forgot password and
- * passkey sign-in are alternatives, not actions competing with the submit. */
-#forgot-password-link { font-weight: 600; }
-.passkey-entry { margin-top: 18px; }
-.passkey-button { min-height: 48px; }
+/* Referral section styling */
+.auth-referral {
+    margin-top: 16px !important;
+}
+.referral-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    background: color-mix(in srgb, var(--indigo-700) 6%, var(--surface-2));
+    border: 1px solid color-mix(in srgb, var(--indigo-700) 20%, var(--line));
+    border-radius: var(--r-md);
+    cursor: pointer;
+    transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+.referral-check:hover {
+    background: color-mix(in srgb, var(--indigo-700) 10%, var(--surface-2));
+    border-color: var(--indigo-700);
+}
+.referral-check .check-icon {
+    flex: 0 0 18px;
+    color: var(--accent);
+    stroke-width: 2.5;
+}
+.referral-check .check-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--heading);
+    font-size: var(--step--1);
+}
+.auth-referral-field {
+    margin-top: 12px;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    animation: slideDown 0.2s var(--ease);
+}
+@keyframes slideDown {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.auth-referral-field .form-label { margin-bottom: 8px; }
+.auth-referral-field .form-control { min-height: 46px; }
 
-/* The confirmation screen. A separate visual block rather than a field that appears in place:
- * the reader has left the form behind and should not have to scroll past it to type a code. */
+/* Terms checkbox */
+.terms-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 16px;
+    background: color-mix(in srgb, var(--lime-400) 6%, var(--surface-2));
+    border: 1px solid color-mix(in srgb, var(--lime-400) 20%, var(--line));
+    border-radius: var(--r-md);
+    cursor: pointer;
+}
+.terms-check .check-icon {
+    flex: 0 0 18px;
+    color: var(--lime-400);
+    stroke-width: 3;
+}
+.terms-check .check-label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--step--1);
+    line-height: 1.5;
+    color: var(--ink-soft);
+}
+.terms-check .check-label a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.terms-check .check-label a:hover { color: var(--indigo-600); }
+.terms-check input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+
+/* Password field with toggle */
+.auth-password {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+}
+.auth-password .form-control {
+    padding-right: 52px;
+    flex: 1;
+}
+.auth-password-toggle {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    border-radius: var(--r-sm);
+    transition: color 0.16s var(--ease), background-color 0.16s var(--ease);
+}
+.auth-password-toggle:hover {
+    color: var(--heading);
+    background: color-mix(in srgb, var(--indigo-700) 10%, transparent);
+}
+.auth-password-toggle[aria-pressed="true"] {
+    color: var(--accent);
+}
+
+/* Field hints */
+.field-hint {
+    margin: 6px 0 0;
+    font-size: var(--step--2);
+    color: var(--faint);
+}
+.field-hint[id="password-hint"] {
+    display: none;
+}
+.form-control:focus + .field-hint[id="password-hint"],
+.form-control:not(:placeholder-shown) + .field-hint[id="password-hint"] {
+    display: block;
+}
+
+/* Verification step */
 .verify-step {
-    margin-top: 22px;
-    padding: 22px 24px;
+    margin-top: 24px;
+    padding: 24px;
     border: 1px solid var(--line);
     border-radius: var(--r-md);
     background:
@@ -2831,6 +3141,7 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
         var(--surface-2);
     display: grid;
     gap: 16px;
+    animation: slideDown 0.25s var(--ease);
 }
 .verify-title { margin: 0; font-size: var(--step-1); font-weight: 700; color: var(--heading); }
 .verify-copy { margin: 0; font-size: var(--step--1); color: var(--ink-soft); line-height: 1.55; }
@@ -2838,22 +3149,46 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 .verify-code { font-size: var(--step-1); letter-spacing: 0.22em; text-align: center; }
 .verify-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 
-.login-card > .form-label:first-of-type { margin-top: 14px; }
-
-.login-heading { margin-bottom: 20px; }
+/* Login heading */
+.login-heading { margin-bottom: 24px; text-align: center; }
 .login-heading h1 {
-    margin: 0 0 8px;
+    margin: 0 0 10px;
     color: var(--heading);
     font-family: var(--font-display);
     font-size: var(--step-3);
     line-height: 1.2;
+    background: linear-gradient(135deg, var(--heading), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
 }
 .login-heading .body-text { margin: 0; font-size: var(--step--1); line-height: 1.55; }
 .login-heading .is-muted { color: var(--muted); }
 
-/* The link out of the form, and the reason it is styled as a footnote: it is the only
- * control on the page that leads somewhere the visitor was not trying to go, and giving it
- * the same weight as the submit would invite the click. */
+/* Eyebrow */
+.eyebrow {
+    display: inline-block;
+    margin: 0 0 10px;
+    padding: 4px 12px;
+    color: var(--accent);
+    font-size: var(--step--2);
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-radius: var(--r-pill);
+    border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* Form message */
+.form-message {
+    min-height: 20px;
+    margin: 8px 0 0;
+    font-size: var(--step--1);
+    color: var(--danger);
+}
+
+/* Footer link */
 .login-foot {
     margin: 0;
     color: var(--muted);
@@ -2862,34 +3197,43 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 }
 .login-foot a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
 
+/* Responsive */
 @media (max-width: 600px) {
     .login-page .login-brand > span { display: inline; }
     .login-page .login-shell { padding-bottom: 72px; }
+    .login-brand { font-size: var(--step-1); }
+    .login-brand .brand-mark { width: 48px; height: 48px; }
 }
-
 @media (max-width: 420px) {
     .login-shell { width: calc(100% - 24px); margin-block: 16px; }
-    .login-brand { font-size: var(--step-1); }
+    .login-card { padding: 24px; border-radius: var(--r-lg); }
+    .auth-mode-button { min-height: 44px; font-size: var(--step--1); }
+    #connect-submit { min-height: 50px; }
 }
 
-/* The sign-in page has no header, so the toast region's default offset from the top of the
- * window -- clear of the fixed topbar -- lands it in the wrong place: a failed sign-in or a
- * magic-link error appeared 80px down a page that has nothing at the top to clear. It is
- * pinned to the same inset the mobile layout uses, which is the one place a toast can be
- * without a header to sit under. */
+/* Toast region positioning for login page */
 .login-page .toast-region {
     top: max(16px, env(safe-area-inset-top));
     right: 16px;
     left: 16px;
     width: auto;
-    max-width: 420px;
+    max-width: 460px;
     margin-inline: auto;
     z-index: 1100;
 }
 
 /* 8. Catalog --------------------------------------------------------------- */
 
-.page-shell { width: min(var(--shell), calc(100% - 48px)); margin: 0 auto; }
+.page-shell { 
+    width: min(var(--shell), calc(100% - 48px)); 
+    margin: 0 auto; 
+    background: rgba(15, 23, 42, 0.15);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 16px;
+    border: 1px solid rgba(52, 211, 153, 0.1);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
 
 .catalog-heading {
     display: grid;
@@ -6492,7 +6836,7 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     font-weight: 600;
 }
 .activity-more-link::after {
-    content: '→';
+    content: '†’';
     font-size: 1.1em;
     line-height: 1;
     transition: transform 140ms var(--ease);
@@ -7670,8 +8014,8 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
  */
 @media (max-width: 480px) {
     .brand { gap: 0; }
-    /* The wordmark's own wrapper span, hiding the word with the ™ nested inside it.
-     * `not(.brand-tm)` is belt-and-braces: if a future edit unwraps the ™ into its own child of
+    /* The wordmark's own wrapper span, hiding the word with the „¢ nested inside it.
+     * `not(.brand-tm)` is belt-and-braces: if a future edit unwraps the „¢ into its own child of
      * `.brand`, this still hides the word rather than leaving a lone trademark mark on screen. */
     .brand > span:not(.brand-tm) { display: none; }
 }
@@ -7770,7 +8114,7 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     .home-mobile-account { display: inline-flex; }
 }
 
-/* 7b. Hero â€” copy, live strip, and the floating chips -------------------- */
+/* 7b. Hero Ã¢‚¬" copy, live strip, and the floating chips -------------------- */
 
 /* Two columns: copy left, chips right. The hero is not centred, and the reason is in the
  * markup comment above it. A centred hero leaves no column for the live strip, and putting
@@ -7946,7 +8290,7 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     .home-hero-visual { display: none; }
 }
 
-/* 7d. Steps â€” the meta line under each step ------------------------------- */
+/* 7d. Steps Ã¢‚¬" the meta line under each step ------------------------------- */
 
 /* The "how long does it take" line was the first thing every user asked about
    and nothing on the page answered. Small, muted, right-aligned under the
@@ -12262,6 +12606,724 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     .account-level-earn-list { grid-template-columns: 1fr; }
 }
 
+/* =================================================
+   New Account Page Styles (2026 redesign)
+   ================================================= */
+
+/* Profile Header Card */
+.profile-header-card {
+    position: relative;
+    padding: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    margin-bottom: 24px;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+}
+
+.profile-hero-cover {
+    height: 108px;
+    background:
+        radial-gradient(28rem 14rem at 82% -30%, rgb(52 211 153 / 0.35), transparent 60%),
+        radial-gradient(22rem 12rem at 8% 120%, rgb(49 86 230 / 0.28), transparent 60%),
+        linear-gradient(120deg, var(--indigo-800) 0%, var(--indigo-600) 55%, var(--accent) 100%);
+}
+
+.profile-hero-body {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: end;
+    gap: 24px;
+    padding: 0 24px 24px;
+    margin-top: -48px;
+}
+
+.profile-avatar-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.profile-avatar-ring {
+    padding: 4px;
+    border-radius: 28px;
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+}
+
+.profile-avatar {
+    width: 96px;
+    height: 96px;
+    border-radius: var(--r-lg);
+    border: 2px solid var(--line);
+    display: block;
+}
+
+.profile-avatar-edit {
+    font-size: var(--step--1);
+    padding: 6px 12px;
+    white-space: nowrap;
+}
+
+.profile-info-section {
+    min-width: 0;
+    padding-bottom: 4px;
+}
+
+.profile-name-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 0 0 4px;
+}
+
+.profile-name-row .section-title {
+    font-size: var(--step-3);
+    line-height: 1.1;
+}
+
+.profile-username {
+    color: var(--muted);
+    font-size: var(--step-0);
+    font-weight: 500;
+}
+
+.profile-joined {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step--1);
+}
+
+.profile-hero-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: stretch;
+    padding-bottom: 4px;
+}
+
+.profile-vip-btn {
+    background: linear-gradient(135deg, var(--indigo-600), var(--accent));
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 8px 20px rgb(49 86 230 / 0.28);
+}
+
+.profile-vip-btn:hover {
+    filter: brightness(1.05);
+    box-shadow: 0 10px 26px rgb(49 86 230 / 0.38);
+}
+
+.profile-vip-ico {
+    color: var(--lime-400);
+}
+
+.profile-edit-btn {
+    padding: 10px 16px;
+}
+
+/* Profile Level Card */
+.profile-level-card {
+    --level-accent: var(--accent);
+    margin-bottom: 24px;
+}
+
+.profile-level-card .account-level-card {
+    position: relative;
+    background:
+        radial-gradient(30rem 16rem at 88% -20%, color-mix(in srgb, var(--level-accent) 22%, transparent), transparent 60%),
+        linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    padding: 24px;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+}
+
+.profile-level-card .account-level-medallion {
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--level-accent), var(--indigo-800));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--level-accent) 40%, transparent);
+    border: 2px solid color-mix(in srgb, var(--level-accent) 60%, #fff);
+}
+
+.profile-level-card .account-level-emoji {
+    font-size: 1.75rem;
+    line-height: 1;
+}
+
+.profile-level-card .account-level-number {
+    font-size: 1.5rem;
+    font-weight: 900;
+    color: #fff;
+    font-family: var(--font-display);
+}
+
+.profile-level-card .account-level-heading {
+    min-width: 0;
+}
+
+.profile-level-card .account-level-title {
+    margin: 0 0 2px;
+    font-size: var(--step-2);
+}
+
+.profile-level-card .account-level-sub {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step-0);
+}
+
+.profile-level-card .account-level-xp-chip {
+    background: var(--indigo-600);
+    color: #fff;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: var(--step--1);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.profile-level-card .account-level-progress {
+    margin-top: 20px;
+}
+
+.profile-level-card .account-level-progress-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: var(--step--1);
+    color: var(--muted);
+}
+
+.profile-level-card .account-level-progress-percent {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.profile-level-card .account-level-bar {
+    height: 10px;
+    background: var(--surface-3);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.profile-level-card .account-level-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+    border-radius: 999px;
+    transition: width 300ms var(--ease);
+    width: 0%;
+}
+
+.profile-level-card .account-level-next-level {
+    margin: 8px 0 0;
+    text-align: right;
+    font-size: var(--step--1);
+    color: var(--muted);
+}
+
+.profile-level-card .account-level-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+
+.profile-level-card .account-level-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px;
+    background: var(--surface-2);
+    border-radius: var(--r-md);
+}
+
+.profile-level-card .account-level-stat dt {
+    color: var(--muted);
+    font-size: var(--step--2);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.profile-level-card .account-level-stat dd {
+    color: var(--heading);
+    font-size: var(--step-1);
+    font-weight: 800;
+    font-family: var(--font-display);
+    margin: 0;
+}
+
+.profile-level-card .account-level-next {
+    margin-top: 16px;
+    padding: 12px 16px;
+    background: linear-gradient(90deg, var(--indigo-600), var(--indigo-800));
+    border-radius: var(--r-md);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #fff;
+}
+
+.profile-level-card .account-level-next-icon {
+    font-size: 1.25rem;
+}
+
+/* Profile Stats Grid */
+.profile-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.stat-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    transition: transform 150ms var(--ease), box-shadow 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.stat-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: var(--stat-accent, var(--accent));
+    opacity: 0.9;
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-md);
+}
+
+.stat-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--stat-accent, var(--accent)) 16%, var(--surface));
+    border-radius: var(--r-md);
+    font-size: 1.5rem;
+}
+
+.stat-content {
+    min-width: 0;
+}
+
+.stat-label {
+    margin: 0 0 2px;
+    color: var(--muted);
+    font-size: var(--step--1);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.stat-value {
+    margin: 0;
+    color: var(--heading);
+    font-size: var(--step-2);
+    font-weight: 800;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+}
+
+.profile-stats-grid .stat-card:nth-child(1) { --stat-accent: var(--indigo-600); }
+.profile-stats-grid .stat-card:nth-child(2) { --stat-accent: #10b981; }
+.profile-stats-grid .stat-card:nth-child(3) { --stat-accent: #f59e0b; }
+.profile-stats-grid .stat-card:nth-child(4) { --stat-accent: #ec4899; }
+.profile-stats-grid .stat-card:nth-child(5) { --stat-accent: #22c55e; }
+.profile-stats-grid .stat-card:nth-child(6) { --stat-accent: #ef4444; }
+
+/* Games Breakdown Table */
+.profile-games-breakdown {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    padding: 24px;
+}
+
+.profile-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+
+.profile-section-head .eyebrow {
+    margin: 0;
+}
+
+.profile-section-head .section-title {
+    margin: 0;
+    font-size: var(--step-1);
+}
+
+.games-table-wrapper {
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+}
+
+.games-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--step-0);
+}
+
+.games-table th,
+.games-table td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.games-table th {
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--step--1);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+
+.games-table td {
+    color: var(--heading);
+    background: var(--surface);
+}
+
+.games-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.games-table tbody tr:hover td {
+    background: var(--surface-2);
+}
+
+.games-table .game-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 140px;
+}
+
+.games-table .game-icon {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-2);
+    border-radius: var(--r-sm);
+    font-size: 1.1rem;
+}
+
+.games-table .game-name {
+    font-weight: 600;
+}
+
+.games-table .stat-number {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.games-table .share-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 160px;
+}
+
+.games-table .share-bar-fill {
+    flex: 1;
+    height: 6px;
+    background: var(--surface-3);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.games-table .share-bar-fill-inner {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+    border-radius: 999px;
+}
+
+.games-table .share-bar-text {
+    font-size: var(--step--1);
+    color: var(--muted);
+    white-space: nowrap;
+    min-width: 48px;
+    text-align: right;
+}
+
+.games-table-empty td {
+    text-align: center;
+    color: var(--muted);
+    padding: 40px 20px !important;
+}
+
+/* History Sub-tabs */
+.history-header {
+    margin-bottom: 20px;
+}
+
+.history-header .display {
+    margin: 4px 0 0;
+}
+
+.history-header .history-intro {
+    margin: 4px 0 0;
+    color: var(--muted);
+}
+
+.history-sub-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 20px;
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.history-sub-tabs::-webkit-scrollbar { display: none; }
+
+.history-sub-tab {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 16px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: var(--step-0);
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 150ms var(--ease);
+}
+
+.history-sub-tab:hover { color: var(--heading); background: var(--surface-2); }
+.history-sub-tab.is-active {
+    color: var(--heading);
+    background: var(--indigo-050);
+    box-shadow: 0 -2px 8px rgb(15 23 42 / 0.04);
+}
+.history-sub-tab.is-active:hover { background: var(--indigo-100); }
+.history-sub-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: var(--r-md);
+}
+
+.history-panel { display: block; }
+.history-panel[hidden] { display: none; }
+
+/* History Tables */
+.history-table-wrapper {
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface);
+}
+
+.history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--step-0);
+}
+
+.history-table th,
+.history-table td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.history-table th {
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--step--1);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+
+.history-table td {
+    color: var(--heading);
+    background: var(--surface);
+}
+
+.history-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.history-table tbody tr:hover td {
+    background: var(--surface-2);
+}
+
+.history-empty-row td {
+    text-align: center;
+    color: var(--muted);
+    padding: 40px 20px !important;
+}
+
+/* Bet result badges */
+.bet-result {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: var(--step--1);
+    font-weight: 700;
+    white-space: nowrap;
+}
+.bet-result.is-win {
+    background: rgb(34 197 94 / 0.16);
+    color: var(--success);
+}
+.bet-result.is-loss {
+    background: rgb(239 68 68 / 0.12);
+    color: var(--danger);
+}
+.bet-result.is-push {
+    background: var(--surface-3);
+    color: var(--muted);
+}
+
+/* Transaction status badges */
+.tx-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: var(--step--1);
+    font-weight: 700;
+    white-space: nowrap;
+}
+.tx-status.credited,
+.tx-status.confirmed,
+.tx-status.completed {
+    background: rgb(34 197 94 / 0.16);
+    color: var(--success);
+}
+.tx-status.pending {
+    background: rgb(234 179 8 / 0.16);
+    color: var(--warning);
+}
+.tx-status.failed,
+.tx-status.cancelled {
+    background: rgb(239 68 68 / 0.12);
+    color: var(--danger);
+}
+
+/* Transaction hash link */
+.tx-hash {
+    font-family: var(--font-mono);
+    font-size: var(--step--1);
+    color: var(--accent);
+    text-decoration: none;
+    max-width: 180px;
+    display: inline-block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tx-hash:hover { text-decoration: underline; }
+
+/* Pagination */
+.history-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 16px;
+    padding: 12px 0;
+}
+
+.history-page-btn {
+    padding: 8px 16px;
+}
+
+.history-page-status {
+    color: var(--muted);
+    font-size: var(--step-0);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Responsive */
+@media (max-width: 720px) {
+    .profile-hero-body {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: center;
+        margin-top: -40px;
+    }
+    .profile-info-section {
+        padding-bottom: 0;
+    }
+    .profile-name-row {
+        justify-content: center;
+    }
+    .profile-hero-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        width: 100%;
+    }
+    .profile-level-card .account-level-stats {
+        grid-template-columns: 1fr;
+    }
+    .profile-stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .stat-card {
+        flex-direction: column;
+        text-align: center;
+        gap: 8px;
+    }
+    .games-table th:nth-child(3),
+    .games-table td:nth-child(3),
+    .games-table th:nth-child(4),
+    .games-table td:nth-child(4) {
+        display: none;
+    }
+}
+
 .affiliate-stat-value.is-accent {
     color: var(--accent);
     font-weight: 800;
@@ -14164,6 +15226,12 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     width: min(var(--shell, 1200px), calc(100% - 48px));
     margin: 0 auto;
     padding: 28px 0 64px;
+    background: rgba(15, 23, 42, 0.15);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 16px;
+    border: 1px solid rgba(52, 211, 153, 0.1);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .casino-lobby { display: flex; flex-direction: column; gap: 28px; }
@@ -14204,13 +15272,15 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
 .casino-hero-art svg { width: 100%; height: auto; display: block; }
 
 .casino-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 18px;
     scroll-margin-top: 90px;
 }
 .casino-tile {
     position: relative;
+    flex: 0 1 200px;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -14274,6 +15344,526 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
 }
 .casino-tile:hover .casino-tile-play { opacity: 1; transform: translateY(0); }
 
+.casino-tile-info {
+    justify-content: center;
+    align-items: flex-start;
+    gap: 8px;
+    background:
+        radial-gradient(24rem 14rem at 85% 10%, rgb(139 92 246 / 0.35), transparent 60%),
+        linear-gradient(135deg, #0e131b, #1c1236 60%, #121822);
+    border-color: rgb(139 92 246 / 0.32);
+    cursor: default;
+}
+.casino-tile-info-badge {
+    padding: 3px 9px; border-radius: 999px;
+    background: rgb(0 0 0 / 0.4); color: #34d399;
+    font-size: 0.62rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.casino-tile-info-title { font-size: var(--step-1); font-weight: 900; color: #f8fafc; }
+.casino-tile-info-sub { color: #cbd5e1; font-size: var(--step--1); }
+
+/* Provably Fair info section - full width below game grid */
+.casino-fair {
+    margin-top: 16px;
+    border-radius: 16px;
+    background:
+        radial-gradient(28rem 16rem at 50% 0%, rgb(52 211 153 / 0.18), transparent 55%),
+        linear-gradient(135deg, #0b1512, #0e1c15 55%, #122318);
+    border: 1px solid rgb(52 211 153 / 0.28);
+    overflow: hidden;
+}
+.casino-fair-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 20px 28px;
+}
+.casino-fair-icon {
+    flex: 0 0 auto;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #34d399, #059669);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    font-weight: 900;
+    color: #052e16;
+    box-shadow: 0 4px 20px rgb(52 211 153 / 0.35);
+}
+.casino-fair-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.casino-fair-text strong {
+    display: block;
+    font-size: var(--step-1);
+    font-weight: 900;
+    color: #f8fafc;
+    letter-spacing: -0.01em;
+}
+.casino-fair-text span {
+    display: block;
+    margin-top: 2px;
+    font-size: var(--step--1);
+    color: #94a3b8;
+    font-weight: 500;
+}
+.casino-fair-link {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+    border-radius: 10px;
+    background: rgba(52, 211, 153, 0.12);
+    border: 1px solid rgb(52 211 153 / 0.3);
+    color: #34d399;
+    font-weight: 700;
+    font-size: var(--step--1);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.12s var(--ease);
+}
+.casino-fair-link:hover {
+    background: rgba(52, 211, 153, 0.22);
+    border-color: #34d399;
+    transform: translateY(-1px);
+}
+.casino-fair-link:focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+    .casino-fair-content {
+        flex-wrap: wrap;
+        padding: 18px 20px;
+        gap: 16px;
+    }
+    .casino-fair-link {
+        width: 100%;
+        justify-content: center;
+        margin-top: 4px;
+    }
+}
+
+/* ============================================================
+   Casino Homepage (Landing Page)
+   ============================================================ */
+
+/* Hero section */
+.casino-hero-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    padding: clamp(48px, 8vw, 80px) clamp(24px, 5vw, 60px);
+    border-radius: 24px;
+    border: 1px solid var(--line, var(--border));
+    background:
+        radial-gradient(50rem 25rem at 85% 10%, rgb(139 92 246 / 0.28), transparent 55%),
+        radial-gradient(30rem 20rem at 10% 90%, rgb(16 185 129 / 0.18), transparent 55%),
+        linear-gradient(135deg, #0b0f14 0%, #121822 50%, #0e1c15 100%);
+    box-shadow:
+        0 24px 60px rgb(0 0 0 / 0.45),
+        inset 0 1px 0 rgb(255 255 255 / 0.05);
+    overflow: hidden;
+}
+.casino-hero-content {
+    flex: 1 1 auto;
+    max-width: 700px;
+}
+.casino-hero-eyebrow {
+    display: block;
+    color: #34d399;
+    font-size: var(--step--2);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+}
+.casino-hero-title {
+    margin: 0 0 16px;
+    color: #f8fafc;
+    font-family: var(--font-display, inherit);
+    font-size: clamp(2.25rem, 5vw, 4rem);
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+}
+.casino-hero-desc {
+    margin: 0 0 28px;
+    color: #94a3b8;
+    font-size: clamp(1rem, 1.5vw, 1.125rem);
+    line-height: 1.6;
+    max-width: 56ch;
+}
+.casino-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.casino-hero-art {
+    flex: 0 0 auto;
+    width: clamp(160px, 22vw, 280px);
+    filter: drop-shadow(0 20px 50px rgb(52 211 153 / 0.45));
+}
+.casino-hero-art svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+/* Stats bar */
+.casino-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 24px auto 40px;
+    overflow: hidden;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+}
+.casino-stat {
+    display: grid;
+    place-items: center;
+    gap: 6px;
+    padding: 24px 20px;
+    background: var(--surface);
+    text-align: center;
+    transition: background 0.18s var(--ease);
+}
+.casino-stat:hover {
+    background: var(--surface-2);
+}
+.casino-stat strong {
+    color: #34d399;
+    font-family: var(--font-numeric);
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    font-weight: 800;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.casino-stat span {
+    color: var(--muted);
+    font-size: var(--step--1);
+    font-weight: 500;
+}
+
+/* Preview grid */
+.casino-preview {
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 0 auto 48px;
+}
+.casino-section-heading {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 24px;
+}
+.casino-section-heading .eyebrow {
+    margin-bottom: 8px;
+}
+.casino-section-heading h2 {
+    margin: 0;
+    color: var(--heading);
+    font-size: var(--step-3);
+    position: relative;
+}
+.casino-section-heading h2::after {
+    content: '';
+    position: absolute;
+    bottom: -6px;
+    left: 0;
+    width: 42px;
+    height: 2px;
+    background: linear-gradient(90deg, #34d399, transparent);
+}
+.casino-text-link {
+    align-self: flex-end;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #34d399;
+    font-weight: 700;
+    font-size: var(--step--1);
+    text-decoration: none;
+    transition: gap 0.18s var(--ease), opacity 0.18s var(--ease);
+}
+.casino-text-link:hover {
+    gap: 10px;
+}
+.casino-preview-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+}
+.casino-preview-skeleton {
+    flex: 0 1 200px;
+    min-height: 210px;
+    border-radius: 16px;
+    border: 1px solid rgb(255 255 255 / 0.08);
+    background:
+        linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.5s infinite;
+}
+@keyframes skeleton-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+/* How it works */
+.casino-how {
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 0 auto 56px;
+    padding: 0 0 40px;
+}
+.casino-step-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 20px;
+    margin: 28px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.casino-step {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 28px 24px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-xs);
+    transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+.casino-step:hover {
+    transform: translateY(-4px);
+    border-color: rgb(52 211 153 / 0.5);
+    box-shadow: var(--shadow-md);
+}
+.casino-step-number {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    color: #04120c;
+    background: linear-gradient(135deg, #34d399, #10b981);
+    box-shadow: 0 4px 16px rgb(16 185 129 / 0.35);
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: var(--step-0);
+}
+.casino-step h3 {
+    margin: 4px 0 0;
+    color: var(--heading);
+    font-size: var(--step-0);
+}
+.casino-step p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step--1);
+    line-height: 1.6;
+}
+
+/* Provably Fair home section */
+.casino-fair-home {
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 0 auto 56px;
+    border-radius: 20px;
+    border: 1px solid rgb(52 211 153 / 0.25);
+    background:
+        radial-gradient(30rem 18rem at 50% 0%, rgb(52 211 153 / 0.15), transparent 55%),
+        linear-gradient(135deg, #0b1512 0%, #0e1c15 55%, #122318 100%);
+    overflow: hidden;
+}
+.casino-fair-home-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+    padding: clamp(28px, 4vw, 40px) clamp(28px, 5vw, 48px);
+}
+.casino-fair-home-icon {
+    flex: 0 0 auto;
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #34d399, #059669);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    font-weight: 900;
+    color: #052e16;
+    box-shadow: 0 8px 32px rgb(52 211 153 / 0.45);
+}
+.casino-fair-home-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.casino-fair-home-text h2 {
+    margin: 0 0 10px;
+    color: #f8fafc;
+    font-family: var(--font-display, inherit);
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+}
+.casino-fair-home-text p {
+    margin: 0;
+    color: #94a3b8;
+    font-size: clamp(0.95rem, 1.2vw, 1.05rem);
+    line-height: 1.7;
+}
+.casino-fair-home-text strong {
+    color: #34d399;
+}
+.casino-fair-home-link {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 12px;
+    background: rgba(52, 211, 153, 0.12);
+    border: 1px solid rgb(52 211 153 / 0.3);
+    color: #34d399;
+    font-weight: 700;
+    font-size: var(--step--1);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.12s var(--ease);
+}
+.casino-fair-home-link:hover {
+    background: rgba(52, 211, 153, 0.22);
+    border-color: #34d399;
+    transform: translateY(-1px);
+}
+.casino-fair-home-link:focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+}
+
+/* FAQ */
+.casino-faq {
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 0 auto 64px;
+    padding-bottom: 32px;
+}
+.casino-faq-list {
+    display: grid;
+    gap: 12px;
+    margin-top: 28px;
+}
+.casino-faq-item {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    overflow: hidden;
+}
+.casino-faq-item summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px;
+    cursor: pointer;
+    list-style: none;
+    color: var(--heading);
+    font-weight: 700;
+    font-size: var(--step-0);
+    transition: background 0.15s var(--ease);
+}
+.casino-faq-item summary::-webkit-details-marker {
+    display: none;
+}
+.casino-faq-item summary::after {
+    content: '';
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/contain no-repeat;
+    transition: transform 0.2s var(--ease);
+}
+.casino-faq-item[open] summary::after {
+    transform: rotate(180deg);
+}
+.casino-faq-item summary:hover {
+    background: var(--surface-2);
+}
+.casino-faq-item summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.casino-faq-item p {
+    margin: 0;
+    padding: 0 24px 20px;
+    color: var(--muted);
+    font-size: var(--step--1);
+    line-height: 1.7;
+}
+
+/* Responsive */
+@media (max-width: 720px) {
+    .casino-hero-section {
+        flex-direction: column;
+        text-align: center;
+        padding: clamp(40px, 10vw, 60px) clamp(20px, 5vw, 40px);
+    }
+    .casino-hero-content {
+        max-width: 100%;
+    }
+    .casino-hero-desc {
+        max-width: 100%;
+    }
+    .casino-hero-actions {
+        justify-content: center;
+    }
+    .casino-hero-art {
+        width: clamp(140px, 35vw, 200px);
+        margin-top: 20px;
+    }
+    .casino-stats {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .casino-section-heading {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .casino-text-link {
+        align-self: flex-start;
+    }
+    .casino-fair-home-content {
+        flex-direction: column;
+        text-align: center;
+        gap: 20px;
+    }
+    .casino-fair-home-link {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
+@media (max-width: 520px) {
+    .casino-stats {
+        grid-template-columns: 1fr;
+    }
+    .casino-step {
+        padding: 22px 18px;
+    }
+}
+
 /* single game page */
 .casino-game-page { display: flex; flex-direction: column; gap: 22px; }
 .casino-game-top {
@@ -14298,6 +15888,43 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
 .casino-game-balance { text-align: right; }
 .casino-game-balance span { display: block; color: var(--muted); font-size: var(--step--2); }
 .casino-game-balance strong { font-size: var(--step-1); font-variant-numeric: tabular-nums; }
+
+.casino-roundbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 4px 0 16px;
+    padding: 10px 16px;
+    border: 1px solid var(--line, var(--border));
+    border-radius: 14px;
+    background: var(--surface, var(--card));
+}
+.casino-round-num { font-weight: 700; color: var(--muted); font-size: var(--step--1); white-space: nowrap; }
+.casino-round-num strong { color: var(--fg, var(--foreground)); font-variant-numeric: tabular-nums; }
+.casino-round-hint { color: var(--muted); font-size: var(--step--2); }
+.casino-countdown {
+    margin-left: auto;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #34d399;
+    min-width: 92px;
+    text-align: right;
+}
+.casino-round-track {
+    flex: 1 1 auto;
+    height: 8px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+    overflow: hidden;
+}
+.casino-round-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #34d399, #22d3ee);
+    transition: width 0.1s linear;
+}
+.casino-play:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .casino-stage {
     border: 1px solid var(--line, var(--border));
@@ -14425,12 +16052,12 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     .casino-shell { width: calc(100% - 28px); }
     .casino-hero { padding: 28px 22px; }
     .casino-hero-art { display: none; }
-    .casino-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-    .casino-tile { min-height: 178px; padding: 14px; }
+    .casino-grid { gap: 12px; }
+    .casino-tile { flex: 0 1 150px; min-height: 178px; padding: 14px; }
     .casino-tile-art svg { width: 104px; height: 104px; }
     .casino-game-balance { width: 100%; text-align: left; }
 }
-/* RewardZone Originals — extra game visuals */
+/* RewardZone Originals "” extra game visuals */
 .casino-keno { display: flex; flex-direction: column; gap: 8px; }
 .casino-keno-grid {
     display: grid;
@@ -14502,3 +16129,1213 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
 .casino-rps-side strong { font-size: 3rem; line-height: 1; }
 
 .casino-result.is-push strong { color: #38bdf8; }
+/* RewardZone Originals "” AAA controls & animations */
+.casino-slider-row { display: flex; align-items: center; gap: 14px; }
+.casino-slider { flex: 1 1 auto; accent-color: var(--accent); height: 6px; }
+.casino-slider-val {
+    flex: 0 0 auto; min-width: 84px; text-align: center;
+    padding: 8px 12px; border-radius: 10px;
+    background: var(--surface-3, var(--card)); border: 1px solid var(--border);
+    font-weight: 900; font-variant-numeric: tabular-nums; color: var(--accent);
+}
+
+.casino-seg { display: flex; gap: 10px; flex-wrap: wrap; }
+.casino-seg-btn {
+    flex: 1 1 120px;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 14px 12px;
+    border: 1px solid var(--border); border-radius: 14px;
+    background: var(--surface-2, var(--card)); color: var(--heading, inherit);
+    font-weight: 800; cursor: pointer;
+    transition: border-color .16s var(--ease), background-color .16s var(--ease), transform .12s var(--ease);
+}
+.casino-seg-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); transform: translateY(-1px); }
+.casino-seg-btn.is-on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.casino-seg-icon { font-size: 1.6rem; line-height: 1; }
+
+/* roulette betting board */
+.casino-roulette-board { display: flex; flex-direction: column; gap: 8px; }
+.casino-rb-zero {
+    padding: 10px; border: 1px solid #10b981; border-radius: 8px;
+    background: #10b981; color: #04130d; font-weight: 900; cursor: pointer;
+}
+.casino-rb-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
+.casino-rb-cell {
+    padding: 8px 0; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 0.72rem; font-weight: 800; cursor: pointer; color: #f8fafc;
+}
+.casino-rb-cell.is-red { background: #dc2626; border-color: #b91c1c; }
+.casino-rb-cell.is-black { background: #0b1020; border-color: #1e293b; }
+.casino-rb-cell.is-on, .casino-rb-zero.is-on, .casino-rb-out.is-on { outline: 2px solid #fbbf24; outline-offset: -2px; }
+.casino-rb-outside { display: flex; gap: 6px; flex-wrap: wrap; }
+.casino-rb-out {
+    flex: 1 1 60px; padding: 9px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-2, var(--card)); color: var(--heading, inherit);
+    font-weight: 800; font-size: 0.72rem; cursor: pointer;
+}
+
+.casino-keno-head { display: flex; align-items: center; justify-content: space-between; }
+.casino-keno-count { color: var(--accent); font-weight: 800; font-size: var(--step--2); }
+
+/* dice */
+.casino-dice-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 420px; }
+.casino-die3d {
+    width: 84px; height: 84px; display: flex; align-items: center; justify-content: center;
+    font-size: 3rem; border-radius: 16px;
+    background: linear-gradient(145deg, #f8fafc, #cbd5e1);
+    box-shadow: 0 10px 24px rgb(0 0 0 / .4), inset 0 2px 4px rgb(255 255 255 / .6);
+}
+.casino-die3d.is-rolling { animation: casino-tumble .5s linear infinite; }
+@keyframes casino-tumble { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.1); } 100% { transform: rotate(360deg) scale(1); } }
+.casino-bar { position: relative; width: 100%; height: 12px; border-radius: 999px; background: var(--surface-3, #1e293b); overflow: hidden; }
+.casino-bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #ef4444, #f59e0b); transition: width .3s var(--ease); }
+.casino-bar-fill.is-win { background: linear-gradient(90deg, #10b981, #34d399); }
+.casino-bar-marker { position: absolute; top: -3px; bottom: -3px; width: 3px; background: #f8fafc; border-radius: 2px; }
+
+/* limbo */
+.casino-limbo { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 420px; }
+.casino-limbo-track { position: relative; width: 100%; height: 160px; border-radius: 14px; background: linear-gradient(180deg, #0b1020, #1c1236); overflow: hidden; }
+.casino-rocket { position: absolute; left: 50%; bottom: 10%; transform: translateX(-50%); font-size: 2.4rem; transition: bottom 1.2s cubic-bezier(.2,.8,.2,1); }
+.casino-rocket.is-crashed { animation: casino-boom .4s ease; }
+@keyframes casino-boom { 0% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.6) rotate(20deg); opacity: .6; } 100% { transform: translateX(-50%) scale(1); } }
+
+/* slot machine */
+.slot-machine {
+    position: relative;
+    display: flex; gap: 10px; padding: 18px;
+    border-radius: 18px;
+    background: linear-gradient(180deg, #0b1020, #141b2e);
+    border: 1px solid #1e293b;
+    box-shadow: inset 0 2px 10px rgb(0 0 0 / .6), 0 18px 40px rgb(0 0 0 / .5);
+}
+.slot-machine.is-win { box-shadow: inset 0 2px 10px rgb(0 0 0 / .6), 0 0 0 2px #10b981, 0 0 40px rgb(16 185 129 / .5); }
+.slot-reel {
+    position: relative; width: 96px; height: 88px; overflow: hidden;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #1e293b, #f8fafc 20%, #f8fafc 80%, #1e293b);
+    box-shadow: inset 0 0 12px rgb(0 0 0 / .5);
+}
+.slot-reel::before, .slot-reel::after {
+    content: ''; position: absolute; left: 0; right: 0; height: 16px; z-index: 2; pointer-events: none;
+}
+.slot-reel::before { top: 0; background: linear-gradient(180deg, rgb(0 0 0 / .55), transparent); }
+.slot-reel::after { bottom: 0; background: linear-gradient(0deg, rgb(0 0 0 / .55), transparent); }
+.slot-strip { will-change: transform; }
+.slot-reel.is-spinning .slot-strip { filter: blur(7px); }
+.slot-reel.is-stopped { animation: slot-land .28s cubic-bezier(.2,1.4,.4,1); }
+@keyframes slot-land { 0% { transform: translateY(-6px); } 60% { transform: translateY(3px); } 100% { transform: translateY(0); } }
+.slot-cell { display: flex; align-items: center; justify-content: center; font-size: 2.6rem; }
+.slot-payline {
+    position: absolute; left: 8px; right: 8px; top: 50%; height: 2px; transform: translateY(-50%);
+    background: #ef4444; opacity: 0; z-index: 3; box-shadow: 0 0 10px #ef4444;
+}
+.slot-machine.is-win .slot-payline { opacity: 1; }
+
+/* roulette / wheel */
+.casino-roulette { position: relative; display: flex; align-items: center; justify-content: center; width: 220px; height: 220px; }
+.roulette-wheel { width: 184px; height: 184px; transition: transform 3.1s cubic-bezier(.15,.85,.2,1); }
+.casino-wheel-pointer {
+    position: absolute; top: -4px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; z-index: 3;
+    border-left: 8px solid transparent; border-right: 8px solid transparent;
+    border-top: 15px solid #fbbf24;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.5));
+}
+.casino-ball {
+    position: absolute; left: 50%; top: 50%; width: 12px; height: 12px;
+    margin: -6px 0 0 -6px; border-radius: 50%; z-index: 2;
+    background: #f8fafc; box-shadow: 0 0 8px #fff;
+    transform-origin: center;
+    transform: rotate(var(--ball-angle, 0deg)) translateY(-84px);
+    transition: transform 3.1s cubic-bezier(.15,.85,.2,1);
+}
+.casino-roulette .casino-big { position: absolute; bottom: -6px; }
+
+/* cards */
+.casino-card-col.is-flip .casino-card { animation: card-flip .5s ease; }
+@keyframes card-flip { 0% { transform: rotateY(90deg); } 100% { transform: rotateY(0); } }
+
+/* sic bo tumble */
+.casino-die.is-tumble { animation: die-tumble .3s linear infinite; }
+@keyframes die-tumble { 0% { transform: rotate(0); } 100% { transform: rotate(360deg); } }
+.casino-die.is-win { color: #10b981; }
+
+/* rps winner */
+.casino-rps-side.is-winner strong { color: #10b981; transform: scale(1.15); }
+
+/* Live Bets */
+.casino-live-bets { display: flex; flex-direction: column; gap: 14px; }
+.casino-live-bets-header { display: flex; flex-direction: column; gap: 10px; }
+.casino-live-bets-title { color: var(--muted); font-size: var(--step--2); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.casino-live-bets-tabs { display: flex; gap: 6px; flex-wrap: wrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.casino-live-tab {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2, var(--card));
+    color: var(--muted);
+    font-size: var(--step--2);
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color .16s var(--ease), background-color .16s var(--ease), color .16s var(--ease);
+    white-space: nowrap;
+}
+.casino-live-tab:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: var(--heading, inherit); }
+.casino-live-tab.is-active,
+.casino-live-tab[aria-selected="true"] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.casino-live-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.casino-live-bets-table-wrapper { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.casino-live-bets-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.casino-live-bets-table th,
+.casino-live-bets-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+.casino-live-bets-table thead th {
+    background: var(--surface-2, var(--card));
+    color: var(--muted);
+    font-size: var(--step--2);
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.casino-live-bets-table tbody tr:last-child td { border-bottom: none; }
+.casino-live-bets-table tbody tr:hover td { background: var(--surface-2, var(--card)); }
+
+.casino-live-game { display: flex; align-items: center; gap: 8px; }
+.casino-live-game-icon { font-size: 1.1rem; line-height: 1; }
+.casino-live-player { color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.casino-live-bet { font-weight: 700; color: var(--heading, inherit); text-align: right; }
+.casino-live-multiplier { font-weight: 800; text-align: right; }
+.casino-live-multiplier.is-win { color: #10b981; }
+.casino-live-multiplier.is-loss { color: #ef4444; }
+.casino-live-payout { font-weight: 800; text-align: right; color: var(--heading, inherit); }
+.casino-live-payout.is-win { color: #10b981; }
+
+.casino-live-betnum { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; text-align: right; min-width: 56px; }
+
+@media (max-width: 640px) {
+    .casino-live-bets-tabs { gap: 4px; }
+    .casino-live-tab { padding: 6px 10px; font-size: var(--step--3); }
+    .casino-live-bets-table th,
+    .casino-live-bets-table td { padding: 10px 12px; font-size: var(--step--2); }
+    .casino-live-player { max-width: 100px; }
+}
+
+/* balance bump + play loading + celebrate */
+.casino-game-balance strong.is-bump { animation: bal-bump .3s ease; }
+@keyframes bal-bump { 0% { transform: scale(1); } 50% { transform: scale(1.12); color: #34d399; } 100% { transform: scale(1); } }
+.casino-play.is-loading { pointer-events: none; opacity: .7; }
+.casino-result.is-celebrate strong { animation: cel .5s ease; }
+@keyframes cel { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+
+@media (max-width: 640px) {
+    .slot-reel { width: 74px; height: 76px; }
+    .slot-cell { font-size: 2.1rem; }
+    .casino-rb-grid { grid-template-columns: repeat(6, 1fr); }
+    .casino-seg-btn { flex: 1 1 90px; }
+}
+
+/* ============================================================
+   Fairness Page (Provably Fair)
+   ============================================================ */
+
+.fairness-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    padding: clamp(48px, 8vw, 80px) clamp(24px, 5vw, 60px);
+    border-radius: 24px;
+    border: 1px solid var(--line, var(--border));
+    background:
+        radial-gradient(50rem 25rem at 85% 10%, rgb(139 92 246 / 0.28), transparent 55%),
+        radial-gradient(30rem 20rem at 10% 90%, rgb(16 185 129 / 0.18), transparent 55%),
+        linear-gradient(135deg, #0b0f14 0%, #121822 50%, #0e1c15 100%);
+    box-shadow:
+        0 24px 60px rgb(0 0 0 / 0.45),
+        inset 0 1px 0 rgb(255 255 255 / 0.05);
+    overflow: hidden;
+}
+
+.fairness-hero-content {
+    flex: 1 1 auto;
+    max-width: 700px;
+}
+
+.fairness-hero .eyebrow {
+    display: block;
+    color: #34d399;
+    font-size: var(--step--2);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+}
+
+.fairness-hero h1 {
+    margin: 0 0 16px;
+    color: #f8fafc;
+    font-family: var(--font-display, inherit);
+    font-size: clamp(2.25rem, 5vw, 4rem);
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+}
+
+.fairness-lead {
+    margin: 0;
+    color: #94a3b8;
+    font-size: clamp(1rem, 1.5vw, 1.125rem);
+    line-height: 1.6;
+    max-width: 56ch;
+}
+
+.fairness-hero-visual {
+    flex: 0 0 auto;
+    width: clamp(160px, 22vw, 280px);
+}
+
+.fairness-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    filter: drop-shadow(0 20px 50px rgb(52 211 153 / 0.45));
+}
+
+.fairness-section {
+    width: min(var(--shell, 1200px), calc(100% - 48px));
+    margin: 0 auto 48px;
+    padding-bottom: 32px;
+}
+
+.fairness-section h2 {
+    margin: 0 0 28px;
+    color: var(--heading);
+    font-size: var(--step-3);
+    position: relative;
+}
+
+.fairness-section h2::after {
+    content: '';
+    position: absolute;
+    bottom: -6px;
+    left: 0;
+    width: 42px;
+    height: 2px;
+    background: linear-gradient(90deg, #34d399, transparent);
+}
+
+.fairness-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px;
+}
+
+.fairness-step {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 28px 24px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-xs);
+    transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.fairness-step:hover {
+    transform: translateY(-4px);
+    border-color: rgb(52 211 153 / 0.5);
+    box-shadow: var(--shadow-md);
+}
+
+.fairness-step-number {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    color: #04120c;
+    background: linear-gradient(135deg, #34d399, #10b981);
+    box-shadow: 0 4px 16px rgb(16 185 129 / 0.35);
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: var(--step-0);
+}
+
+.fairness-step h3 {
+    margin: 4px 0 0;
+    color: var(--heading);
+    font-size: var(--step-0);
+}
+
+.fairness-step p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step--1);
+    line-height: 1.6;
+}
+
+.fairness-step code {
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    color: var(--accent);
+}
+
+.fairness-verifier {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 28px 24px;
+}
+
+.verifier-inputs {
+    display: grid;
+    gap: 16px;
+    max-width: 720px;
+}
+
+.verifier-field {
+    display: grid;
+    gap: 6px;
+}
+
+.verifier-field-with-btn {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+}
+
+.verifier-field-with-btn input {
+    flex: 1;
+    min-width: 0;
+}
+
+.verifier-field-with-btn .button {
+    flex-shrink: 0;
+    height: 48px;
+    padding: 0 16px;
+}
+
+.verifier-field label {
+    color: var(--heading);
+    font-size: var(--step--1);
+    font-weight: 700;
+}
+
+.verifier-field input,
+.verifier-field select {
+    height: 48px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    padding: 11px 13px;
+    color: var(--ink);
+    background: var(--surface);
+    outline: none;
+    transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease), background-color 0.16s var(--ease);
+}
+
+.verifier-field input:focus,
+.verifier-field select:focus {
+    border-color: var(--coral-500);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral-500) / 0.28);
+}
+
+.verifier-field input::placeholder {
+    color: var(--faint);
+}
+
+.verifier-field select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    padding-right: 40px;
+    cursor: pointer;
+    background-image: var(--chevron-image);
+    background-repeat: no-repeat;
+    background-position: right 15px center;
+    background-size: 12px 8px;
+}
+
+#verify-btn {
+    width: fit-content;
+    margin-top: 8px;
+}
+
+.verifier-result {
+    margin-top: 24px;
+    padding: 20px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+
+.verifier-result h3 {
+    margin: 0 0 16px;
+    color: var(--heading);
+    font-size: var(--step-1);
+}
+
+.verifier-result-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.verifier-result-row:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.verifier-label {
+    color: var(--muted);
+    font-size: var(--step--1);
+    font-weight: 600;
+}
+
+.verifier-value {
+    color: var(--heading);
+    font-family: var(--font-mono);
+    font-size: var(--step--1);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+    text-align: right;
+    max-width: 60%;
+}
+
+.verifier-verdict {
+    margin: 16px 0 0;
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-size: var(--step--1);
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.verifier-verdict.is-success {
+    background: color-mix(in srgb, var(--success) 14%, transparent);
+    color: var(--success);
+    border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.verifier-verdict.is-error {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
+    border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.verifier-verdict.is-info {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.fairness-games-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    margin-top: 28px;
+}
+
+.fairness-game-card {
+    display: grid;
+    gap: 10px;
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-xs);
+    transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.fairness-game-card:hover {
+    transform: translateY(-4px);
+    border-color: rgb(52 211 153 / 0.5);
+    box-shadow: var(--shadow-md);
+}
+
+.fairness-game-card h3 {
+    margin: 0;
+    color: var(--heading);
+    font-size: var(--step-1);
+    font-weight: 800;
+}
+
+.fairness-game-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step--1);
+    line-height: 1.6;
+}
+
+.fairness-game-card code {
+    display: block;
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    color: var(--accent);
+    font-size: var(--step--2);
+    font-family: var(--font-mono);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.fairness-edge {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+}
+
+.fairness-edge p {
+    margin: 0 0 12px;
+    color: var(--ink-soft);
+    font-size: var(--step-0);
+    line-height: 1.7;
+}
+
+.fairness-edge p:last-child {
+    margin-bottom: 0;
+}
+
+.fairness-edge strong {
+    color: var(--heading);
+}
+
+.edge-formula {
+    margin-top: 16px !important;
+    padding: 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    text-align: center;
+}
+
+.edge-formula code {
+    color: #34d399;
+    font-size: var(--step-1);
+    font-family: var(--font-mono);
+    font-weight: 700;
+}
+
+/* ========================================================================
+   Referral Page Styles
+   ======================================================================== */
+
+.referral-dashboard {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 24px 16px;
+}
+
+.referral-header {
+    text-align: center;
+    margin-bottom: 32px;
+}
+
+.referral-header .eyebrow {
+    justify-content: center;
+}
+
+.referral-tagline {
+    margin: 12px auto 0;
+    max-width: 600px;
+    color: var(--muted);
+    font-size: var(--step-0);
+    line-height: 1.6;
+}
+
+.referral-section {
+    margin-bottom: 32px;
+}
+
+.referral-section .section-title {
+    margin: 0 0 16px;
+    font-size: var(--step-1);
+}
+
+.referral-link-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    padding: 24px;
+}
+
+.referral-link-input-group {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.referral-link-input {
+    flex: 1;
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--heading);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+    font-size: var(--step-0);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+}
+
+.referral-link-input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.referral-code-edit-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.referral-code-display {
+    display: inline-flex;
+    align-items: center;
+    flex: 1;
+    min-width: 200px;
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    gap: 8px;
+}
+
+.referral-code-prefix {
+    color: var(--muted);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+    font-size: var(--step-0);
+    font-weight: 600;
+}
+
+.referral-code-input {
+    flex: 1;
+    min-width: 120px;
+    border: none;
+    background: transparent;
+    color: var(--heading);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+    font-size: var(--step-0);
+    font-weight: 700;
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    outline: none;
+}
+
+.referral-code-input::placeholder {
+    color: var(--muted);
+}
+
+.referral-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.referral-stat-card {
+    background:
+        radial-gradient(900px 220px at 80% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%),
+        linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line);
+}
+
+.referral-earnings-card {
+    background:
+        radial-gradient(900px 220px at 80% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%),
+        linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    padding: 24px;
+    text-align: center;
+}
+
+.earnings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.earnings-header .eyebrow {
+    margin: 0;
+}
+
+.earnings-header .section-title {
+    margin: 4px 0 0;
+}
+
+.earnings-value {
+    font-size: var(--step-4);
+    font-weight: 800;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    color: var(--heading);
+}
+
+.earnings-rate {
+    margin: 8px 0 20px;
+    color: var(--muted);
+    font-size: var(--step-0);
+}
+
+.claim-btn {
+    padding: 14px 32px;
+    font-size: var(--step-0);
+    font-weight: 700;
+}
+
+.claim-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+.referrals-count {
+    padding: 6px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-full);
+    font-size: var(--step--1);
+    font-weight: 700;
+    color: var(--muted);
+}
+
+.referrals-table-wrapper {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+}
+
+.referrals-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.referrals-table th,
+.referrals-table td {
+    padding: 14px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+}
+
+.referrals-table th {
+    background: var(--surface-2);
+    font-size: var(--step--1);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+}
+
+.referrals-table tr:last-child td {
+    border-bottom: none;
+}
+
+.referrals-table td:first-child {
+    font-weight: 600;
+    color: var(--heading);
+}
+
+.referrals-table .status-verified {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.referrals-table .status-pending {
+    color: var(--warning);
+    font-weight: 600;
+}
+
+.referrals-table .numeric {
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.referrals-empty {
+    text-align: center;
+    color: var(--muted) !important;
+    padding: 40px 20px !important;
+}
+
+.faq-list {
+    display: grid;
+    gap: 12px;
+}
+
+.faq-item {
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    overflow: hidden;
+}
+
+.faq-question {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    background: none;
+    border: none;
+    color: var(--heading);
+    font-size: var(--step-0);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background 150ms var(--ease);
+}
+
+.faq-question:hover {
+    background: var(--surface-2);
+}
+
+.faq-question:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.faq-question[aria-expanded="true"] {
+    background: var(--surface-2);
+}
+
+.faq-question::after {
+    content: "";
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/contain no-repeat;
+    transition: transform 200ms var(--ease);
+}
+
+.faq-question[aria-expanded="true"]::after {
+    transform: rotate(180deg);
+}
+
+.faq-answer {
+    padding: 0 20px 16px;
+    color: var(--muted);
+    font-size: var(--step-0);
+    line-height: 1.6;
+    overflow: hidden;
+    max-height: 0;
+    opacity: 0;
+    transition: max-height 300ms var(--ease), opacity 200ms var(--ease), padding 300ms var(--ease);
+}
+
+.faq-answer:not([hidden]) {
+    max-height: 500px;
+    opacity: 1;
+    padding: 0 20px 16px;
+}
+
+.faq-answer code {
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: var(--r-sm);
+    font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+    font-size: 0.9em;
+    color: var(--accent);
+}
+
+.faq-answer strong {
+    color: var(--heading);
+}
+
+.copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    white-space: nowrap;
+    transition: all 150ms var(--ease);
+}
+
+.copy-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.copy-btn:hover {
+    transform: scale(1.02);
+}
+
+.copy-btn:active {
+    transform: scale(0.98);
+}
+
+.copy-btn.copied {
+    background: var(--success);
+    color: var(--success-foreground);
+    border-color: var(--success);
+}
+
+.copy-btn.copied svg {
+    stroke: currentColor;
+}
+
+@media (max-width: 720px) {
+    .referral-dashboard {
+        padding: 16px 12px;
+    }
+
+    .referral-link-input-group {
+        flex-direction: column;
+    }
+
+    .referral-link-input {
+        width: 100%;
+    }
+
+    .referral-code-edit-group {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .referral-code-display {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .referral-stats-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .referral-earnings-card {
+        padding: 20px 16px;
+    }
+
+    .earnings-value {
+        font-size: var(--step-3);
+    }
+
+    .referrals-table th,
+    .referrals-table td {
+        padding: 12px 10px;
+        font-size: var(--step--1);
+    }
+}
+
+@media (max-width: 720px) {
+    .fairness-hero {
+        flex-direction: column;
+        text-align: center;
+        padding: clamp(40px, 10vw, 60px) clamp(20px, 5vw, 40px);
+    }
+    .fairness-hero-content {
+        max-width: 100%;
+    }
+    .fairness-lead {
+        max-width: 100%;
+    }
+    .fairness-hero-actions {
+        justify-content: center;
+    }
+    .fairness-hero-art {
+        width: clamp(140px, 35vw, 200px);
+        margin-top: 20px;
+    }
+    .fairness-steps {
+        grid-template-columns: 1fr;
+    }
+    .fairness-games-grid {
+        grid-template-columns: 1fr;
+    }
+    .verifier-value {
+        max-width: 100%;
+        text-align: left;
+        margin-top: 4px;
+    }
+    .verifier-result-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+}
+
+/* The row a notification's record hash named. A deep link that scrolls to a row in a table of
+   identical rows has not told the reader which one it meant; the tint does. */
+.history-table tbody tr.is-highlighted td {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+
+.history-table tbody tr.is-highlighted td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* ------------------------------------------------ auto roulette (live rounds) */
+.casino-ar .ar-visual {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 320px;
+}
+.casino-ar .ar-phase {
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: var(--step--1);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+    color: var(--muted);
+}
+.casino-ar .ar-phase.is-betting {
+    background: color-mix(in srgb, #10b981 20%, var(--surface));
+    color: #10b981;
+}
+.casino-ar .ar-phase.is-spinning {
+    background: color-mix(in srgb, #f59e0b 20%, var(--surface));
+    color: #f59e0b;
+}
+.casino-ar .ar-countdown {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    color: var(--heading);
+    min-width: 8ch;
+    text-align: right;
+}
+.casino-ar .ar-countdown.is-urgent {
+    color: #ef4444;
+    animation: ar-pulse 0.8s ease-in-out infinite;
+}
+@keyframes ar-pulse {
+    50% { opacity: 0.45; }
+}
+.casino-ar .ar-players {
+    color: var(--muted);
+    font-size: var(--step--1);
+}
+.casino-ar .ar-result {
+    position: absolute;
+    bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+}
+.casino-ar .ar-result-num {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 900;
+    color: #fff;
+    background: #0b1020;
+}
+.casino-ar .ar-result.is-red .ar-result-num { background: #dc2626; }
+.casino-ar .ar-result.is-black .ar-result-num { background: #0b1020; }
+.casino-ar .ar-result.is-green .ar-result-num { background: #10b981; }
+.casino-ar .ar-result-color {
+    text-transform: capitalize;
+    font-weight: 700;
+    color: var(--muted);
+}
+.casino-ar .ar-recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    padding: 8px 4px;
+}
+.casino-ar .ar-recent-chip {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #fff;
+    background: #0b1020;
+}
+.casino-ar .ar-recent-chip.is-red { background: #dc2626; }
+.casino-ar .ar-recent-chip.is-green { background: #10b981; }
+@media (max-width: 720px) {
+    .casino-ar .ar-visual { min-height: 240px; }
+}
+
+/* ---------------------------------------------- rock paper scissors (rainbet) */
+.casino-rps-anim {
+    position: relative;
+}
+.casino-rps-anim .casino-rps-choice {
+    transition: transform 0.25s var(--ease, ease);
+}
+.casino-rps-anim .casino-rps-choice.is-shooting {
+    animation: rps-shoot 0.45s ease-in-out infinite;
+}
+@keyframes rps-shoot {
+    50% { transform: translateY(-8px) scale(1.05); }
+}
+.casino-rps-anim .casino-rps-choice.is-reveal {
+    animation: rps-pop 0.4s var(--ease, ease);
+}
+@keyframes rps-pop {
+    0% { transform: scale(0.4); opacity: 0; }
+    60% { transform: scale(1.15); }
+    100% { transform: scale(1); opacity: 1; }
+}
+.casino-rps-anim .casino-rps-choice.is-win {
+    box-shadow: 0 0 0 3px #10b981, 0 0 28px rgb(16 185 129 / 0.5);
+}
+.casino-rps-countdown {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-weight: 900;
+    font-size: var(--step-2);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+}
+.casino-rps-countdown.is-pop {
+    animation: rps-pop 0.2s var(--ease, ease);
+}

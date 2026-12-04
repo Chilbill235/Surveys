@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const pool = require('../config/db');
 
 /**
- * RewardZone Originals — crypto-casino game engine.
+ * RewardZone Originals " crypto-casino game engine.
  *
  * Every game is provably fair: the outcome is derived from an HMAC of a per-round
  * server seed and a nonce, so any round can be replayed and verified after the fact.
@@ -39,6 +39,17 @@ function fairFloat(serverSeed, nonce) {
     return parseInt(hmac.slice(0, 8), 16) / 0x100000000;
 }
 
+/**
+ * The commitment shown to the player before a round.
+ *
+ * A hash of the server seed, not the seed. The player can keep the hash while the bet is
+ * open; when the seed is revealed afterwards, hashing it again must produce this exact
+ * value. That is what makes it impossible to pick a favourable seed after seeing the bet.
+ */
+function seedHash(serverSeed) {
+    return crypto.createHash('sha256').update(String(serverSeed)).digest('hex');
+}
+
 function fairStream(serverSeed, nonce, count) {
     const out = [];
     for (let i = 0; i < count; i += 1) out.push(fairFloat(serverSeed, `${nonce}:${i}`));
@@ -67,7 +78,7 @@ function choose(n, k) {
 
 // ------------------------------------------------------------------ card shoe
 
-const SUITS = ['♠', '♥', '♦', '♣'];
+const SUITS = ['\u{2660}', '\u{2665}', '\u{2666}', '\u{2663}'];
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 
 /** A fresh shoe of `decks` standard 52-card decks, drawn deterministically by floats. */
@@ -118,25 +129,30 @@ function playCoinflip(fair, params) {
 }
 
 function playLimbo(fair, params) {
-    const target = Number(params.target);
-    if (!Number.isFinite(target) || target < 1.01 || target > 100000) return { error: 'Target must be between 1.01 and 100000.' };
+    const raw = Number(params.target);
+    if (!Number.isFinite(raw) || raw < 1.01 || raw > 100000) return { error: 'Target must be between 1.01 and 100000.' };
+    // Round first: the rounded target is what is stored in `detail`, so the verifier can
+    // reproduce the win/loss from the stored round alone.
+    const target = round(raw);
     const win = fair < EDGE_KEEP / target;
-    const multiplier = round(target);
+    const multiplier = target;
     return { win, target: multiplier, multiplier, payout: win ? multiplier : 0 };
 }
 
 function crashPoint(fair) {
-    // 1% of rounds crash instantly at 1.00×; the rest follow a house-edged curve.
+    // 1% of rounds crash instantly at 1.00x; the rest follow a house-edged curve.
     if (fair < 0.01) return 1.0;
     return Math.max(1.0, round(EDGE_KEEP / (1 - fair)));
 }
 
 function playCrash(fair, params) {
-    const auto = Number(params.autoCashout);
-    if (!Number.isFinite(auto) || auto < 1.01 || auto > 100000) return { error: 'Auto-cashout must be between 1.01 and 100000.' };
+    const raw = Number(params.autoCashout);
+    if (!Number.isFinite(raw) || raw < 1.01 || raw > 100000) return { error: 'Auto-cashout must be between 1.01 and 100000.' };
+    // The rounded cashout is the stored value, so use it for the decision as well.
+    const auto = round(raw);
     const crash = crashPoint(fair);
     const win = auto <= crash;
-    const multiplier = round(auto);
+    const multiplier = auto;
     return { win, crash, auto: multiplier, multiplier, payout: win ? multiplier : 0 };
 }
 
@@ -162,10 +178,11 @@ function playPlinko(fair, params, nonce, serverSeed) {
     const multiplier = table[bucket];
     // Every bucket pays its multiplier (center can be a partial loss, as in real plinko).
     const win = multiplier > 1;
-    return { win, rows, bucket, multiplier, payout: multiplier };
+    const push = multiplier === 1;
+    return { win, push, rows, bucket, multiplier, payout: multiplier };
 }
 
-const SLOT_SYMBOLS = ['🍒', '🍋', '🍊', '🍉', '⭐', '7️⃣', '💎'];
+const SLOT_SYMBOLS = ['\u{1F352}', '\u{1F34B}', '\u{1F34A}', '\u{1F349}', '\u{2B50}', '7\u{FE0F}\u{20E3}', '\u{1F48E}'];
 const SLOT_WEIGHTS = [24, 22, 20, 16, 10, 5, 3];
 function pickWeighted(f) {
     let r = f * 100;
@@ -175,7 +192,7 @@ function pickWeighted(f) {
     }
     return SLOT_SYMBOLS.length - 1;
 }
-// Base three-of-a-kind pays (index-aligned to SLOT_SYMBOLS); pairs pay 1.5×.
+// Base three-of-a-kind pays (index-aligned to SLOT_SYMBOLS); pairs pay 1.5x.
 const SLOT_TRIPLE_BASE = [5, 5, 5, 8, 10, 20, 50];
 const SLOT_TRIPLE = (() => {
     // Probability of each exact triple and of "any pair" under the weighted reels.
@@ -191,7 +208,7 @@ const SLOT_TRIPLE = (() => {
             }
         }
     }
-    // Pairs pay a fixed 1.5×; scale the three-of-a-kind pays so the TOTAL RTP is 99%.
+    // Pairs pay a fixed 1.5x; scale the three-of-a-kind pays so the TOTAL RTP is 99%.
     const pairReturn = pairProb * 1.5;
     const tripleEV = tripleProb.reduce((s, p, i) => s + p * SLOT_TRIPLE_BASE[i], 0);
     const scale = tripleEV > 0 ? (EDGE_KEEP - pairReturn) / tripleEV : 1;
@@ -335,11 +352,17 @@ function playSicBo(fair, params, nonce, serverSeed) {
         const face = Number(bet.slice(7));
         if (!Number.isInteger(face) || face < 1 || face > 6) return { error: 'Single must be 1-6.' };
         const hits = dice.filter((d) => d === face).length;
-        // Pays 1:1 / 2:1 / 3:1 for one/two/three of a kind.
+        // Traditional pays: 1 hit = 1:1 (2x), 2 hits = 2:1 (3x), 3 hits = 3:1 (4x)
         const pay = hits === 3 ? 4 : hits === 2 ? 3 : hits === 1 ? 2 : 0;
-        const pWin = (1 - Math.pow(5 / 6, 3));
+        const p1 = 75 / 216; // exactly 1 hit
+        const p2 = 15 / 216; // exactly 2 hits
+        const p3 = 1 / 216;  // exactly 3 hits
+        // Base EV with traditional pays: p1*2 + p2*3 + p3*4 = 199/216
+        const baseEV = (p1 * 2 + p2 * 3 + p3 * 4);
+        // Scale to 99% RTP
+        const scale = EDGE_KEEP / baseEV;
         win = hits > 0;
-        multiplier = round((pay * EDGE_KEEP) / (pWin * 1)); // approximate 1% edge on the single bet
+        multiplier = round(pay * scale);
         return { win, bet, dice, sum, hits, multiplier, payout: win ? multiplier : 0 };
     } else {
         return { error: 'Unknown sic bo bet.' };
@@ -400,7 +423,7 @@ function playBaccarat(fair, params, nonce, serverSeed) {
     };
 }
 
-// Rock Paper Scissors: win pays 1.97×, tie refunds the stake, loss loses it.
+// Rock Paper Scissors: win pays 1.97x, tie refunds the stake, loss loses it.
 function playRps(fair, params) {
     const pick = String(params.pick || '').toLowerCase();
     if (!['rock', 'paper', 'scissors'].includes(pick)) return { error: 'Choose rock, paper or scissors.' };
@@ -422,42 +445,84 @@ function playRps(fair, params) {
 
 // ------------------------------------------------------------------ play
 
-async function playGame(userId, { game, bet, params = {} }) {
+async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }) {
     const config = GAMES[game];
     if (!config) return { error: 'Unknown game.' };
     const wager = Number(bet);
     if (!Number.isFinite(wager) || wager < config.min || wager > config.max) {
         return { error: `Bet must be between $${config.min} and $${config.max}.` };
     }
-
-    const serverSeed = crypto.randomBytes(32).toString('hex');
-    const nonce = crypto.randomBytes(8).toString('hex');
-    const fair = fairFloat(serverSeed, nonce);
-
-    let result;
-    if (game === 'dice') result = playDice(fair, params);
-    else if (game === 'coinflip') result = playCoinflip(fair, params);
-    else if (game === 'limbo') result = playLimbo(fair, params);
-    else if (game === 'crash') result = playCrash(fair, params);
-    else if (game === 'plinko') result = playPlinko(fair, params, nonce, serverSeed);
-    else if (game === 'slots') result = playSlots(fair, params, nonce, serverSeed);
-    else if (game === 'roulette') result = playRoulette(fair, params);
-    else if (game === 'wheel') result = playWheel(fair);
-    else if (game === 'keno') result = playKeno(fair, params, nonce, serverSeed);
-    else if (game === 'dragon_tiger') result = playDragonTiger(fair, params, nonce, serverSeed);
-    else if (game === 'sic_bo') result = playSicBo(fair, params, nonce, serverSeed);
-    else if (game === 'baccarat') result = playBaccarat(fair, params, nonce, serverSeed);
-    else if (game === 'rps') result = playRps(fair, params);
-    else return { error: 'Unknown game.' };
-
-    if (result.error) return result;
-
-    const payout = round(wager * result.payout);
-    const net = round(payout - wager);
+    const hasCommit = commitId !== undefined && commitId !== null && commitId !== '';
+    const commitNumber = hasCommit ? Number(commitId) : null;
+    if (hasCommit && (!Number.isInteger(commitNumber) || commitNumber <= 0)) {
+        return { error: 'Invalid seed commitment.' };
+    }
 
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+
+        let serverSeed;
+        let nonce;
+        let finalClientSeed;
+        let serverSeedHash;
+        let usedCommitId = null;
+
+        if (hasCommit) {
+            // Lock the commitment for the duration of the bet so a second request cannot
+            // spend the same seed. The row is only usable once, and only by its owner.
+            const committed = await client.query(
+                `SELECT id, server_seed, server_seed_hash, client_seed, nonce
+                   FROM casino_seed_commits
+                  WHERE id = $1 AND user_id = $2 AND used_bet_number IS NULL
+                  FOR UPDATE`,
+                [commitNumber, userId]
+            );
+            if (!committed.rows.length) {
+                await client.query('ROLLBACK');
+                return { error: 'That seed commitment is no longer available. Please try again.', code: 'seed_commit_spent' };
+            }
+            const row = committed.rows[0];
+            serverSeed = row.server_seed;
+            nonce = row.nonce;
+            finalClientSeed = row.client_seed;
+            serverSeedHash = row.server_seed_hash;
+            usedCommitId = Number(row.id);
+        } else {
+            serverSeed = crypto.randomBytes(32).toString('hex');
+            nonce = crypto.randomBytes(8).toString('hex');
+            finalClientSeed = clientSeed && typeof clientSeed === 'string' && clientSeed.length > 0
+                ? clientSeed
+                : crypto.randomBytes(16).toString('hex');
+            serverSeedHash = seedHash(serverSeed);
+        }
+
+        const fair = fairFloat(serverSeed, nonce);
+
+        let result;
+        if (game === 'dice') result = playDice(fair, params);
+        else if (game === 'coinflip') result = playCoinflip(fair, params);
+        else if (game === 'limbo') result = playLimbo(fair, params);
+        else if (game === 'crash') result = playCrash(fair, params);
+        else if (game === 'plinko') result = playPlinko(fair, params, nonce, serverSeed);
+        else if (game === 'slots') result = playSlots(fair, params, nonce, serverSeed);
+        else if (game === 'roulette') result = playRoulette(fair, params);
+        else if (game === 'wheel') result = playWheel(fair);
+        else if (game === 'keno') result = playKeno(fair, params, nonce, serverSeed);
+        else if (game === 'dragon_tiger') result = playDragonTiger(fair, params, nonce, serverSeed);
+        else if (game === 'sic_bo') result = playSicBo(fair, params, nonce, serverSeed);
+        else if (game === 'baccarat') result = playBaccarat(fair, params, nonce, serverSeed);
+        else if (game === 'rps') result = playRps(fair, params);
+        else result = { error: 'Unknown game.' };
+
+        if (result.error) {
+            await client.query('ROLLBACK');
+            return result;
+        }
+
+        const payout = round(wager * result.payout);
+        const net = round(payout - wager);
+
         const debit = await client.query(
             'UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1 RETURNING balance',
             [wager, userId]
@@ -474,11 +539,25 @@ async function playGame(userId, { game, bet, params = {} }) {
             );
             balance = Number(credit.rows[0].balance);
         }
-        await client.query(
-            `INSERT INTO casino_bets (user_id, game, bet, payout, multiplier, win, detail)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [userId, game, wager, payout, result.multiplier, result.win, JSON.stringify(result)]
+        const insertResult = await client.query(
+            `INSERT INTO casino_bets
+                (user_id, game, bet, payout, multiplier, win, detail, server_seed, server_seed_hash, client_seed, nonce)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+             RETURNING bet_number`,
+            [userId, game, wager, payout, result.multiplier, result.win, JSON.stringify(result),
+                serverSeed, serverSeedHash, finalClientSeed, nonce]
         );
+        const betNumber = insertResult.rows[0].bet_number;
+
+        if (usedCommitId) {
+            await client.query(
+                `UPDATE casino_seed_commits
+                    SET used_bet_number = $1, revealed_at = NOW()
+                  WHERE id = $2`,
+                [betNumber, usedCommitId]
+            );
+        }
+
         await client.query('COMMIT');
         return {
             game,
@@ -490,7 +569,14 @@ async function playGame(userId, { game, bet, params = {} }) {
             multiplier: result.multiplier,
             balance: round(balance),
             result,
-            verification: { serverSeed, nonce }
+            verification: {
+                serverSeed,
+                serverSeedHash,
+                clientSeed: finalClientSeed,
+                nonce,
+                betNumber,
+                commitId: usedCommitId
+            }
         };
     } catch (err) {
         await client.query('ROLLBACK');
@@ -500,21 +586,108 @@ async function playGame(userId, { game, bet, params = {} }) {
     }
 }
 
-async function history(userId, limit = 20) {
-    const rows = await pool.query(
-        `SELECT game, bet, payout, multiplier, win, created_at
-           FROM casino_bets WHERE user_id = $1
-          ORDER BY created_at DESC LIMIT $2`,
-        [userId, Math.min(Number(limit) || 20, 100)]
+/**
+ * Creates the next round's seed commitment.
+ *
+ * The server seed never leaves this process until the bet that uses the commitment has
+ * settled. The caller gets its hash, which is what the player sees (and can keep) before
+ * wagering.
+ */
+async function createCommit(userId, clientSeed) {
+    const serverSeed = crypto.randomBytes(32).toString('hex');
+    const serverSeedHash = seedHash(serverSeed);
+    const nonce = crypto.randomBytes(8).toString('hex');
+    const finalClientSeed = clientSeed && typeof clientSeed === 'string' && clientSeed.length > 0
+        ? clientSeed
+        : crypto.randomBytes(16).toString('hex');
+
+    // Abandoned commitments (a tab closed before playing) are harmless, but they should not
+    // accumulate forever. One day is long enough for a player to come back to an open tab.
+    await pool.query(
+        `DELETE FROM casino_seed_commits
+          WHERE user_id = $1 AND used_bet_number IS NULL
+            AND created_at < NOW() - INTERVAL '1 day'`,
+        [userId]
     );
-    return rows.rows.map((r) => ({
-        game: r.game,
-        bet: Number(r.bet),
-        payout: Number(r.payout),
-        multiplier: Number(r.multiplier),
-        win: r.win,
-        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at
-    }));
+
+    const result = await pool.query(
+        `INSERT INTO casino_seed_commits (user_id, server_seed, server_seed_hash, client_seed, nonce)
+         VALUES ($1,$2,$3,$4,$5)
+         RETURNING id, server_seed_hash, client_seed, nonce`,
+        [userId, serverSeed, serverSeedHash, finalClientSeed, nonce]
+    );
+    const row = result.rows[0];
+    return {
+        commitId: Number(row.id),
+        serverSeedHash: row.server_seed_hash,
+        clientSeed: row.client_seed,
+        nonce: row.nonce
+    };
 }
 
-module.exports = { playGame, history, GAMES };
+/**
+ * One settled round, including the seeds needed to verify it.
+ *
+ * Restricted to the owner: the client seed and stake are personal, and the fairness page
+ * is signed in. Anyone can still verify a round whose seeds they were given.
+ */
+async function betByNumber(userId, betNumber) {
+    const result = await pool.query(
+        `SELECT game, bet, payout, multiplier, win, detail, created_at,
+                server_seed, server_seed_hash, client_seed, nonce, bet_number
+           FROM casino_bets
+          WHERE bet_number = $1 AND user_id = $2`,
+        [betNumber, userId]
+    );
+    if (!result.rows.length) return null;
+    const row = result.rows[0];
+    return {
+        game: row.game,
+        bet: Number(row.bet),
+        payout: Number(row.payout),
+        multiplier: Number(row.multiplier),
+        win: row.win,
+        detail: row.detail,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+        serverSeed: row.server_seed,
+        serverSeedHash: row.server_seed_hash,
+        clientSeed: row.client_seed,
+        nonce: row.nonce,
+        betNumber: row.bet_number
+    };
+}
+
+async function history(userId, limit = 20, offset = 0) {
+    const safeLimit = Math.min(Number(limit) || 20, 100);
+    const safeOffset = Math.max(Number(offset) || 0, 0);
+
+    const [rows, countResult] = await Promise.all([
+        pool.query(
+            `SELECT game, bet, payout, multiplier, win, created_at, bet_number, detail, server_seed_hash
+               FROM casino_bets WHERE user_id = $1
+              ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
+            [userId, safeLimit, safeOffset]
+        ),
+        pool.query(
+            `SELECT COUNT(*) as total FROM casino_bets WHERE user_id = $1`,
+            [userId]
+        )
+    ]);
+
+    return {
+        history: rows.rows.map((r) => ({
+            game: r.game,
+            bet: Number(r.bet),
+            payout: Number(r.payout),
+            multiplier: Number(r.multiplier),
+            win: r.win,
+            betNumber: r.bet_number,
+            detail: r.detail,
+            serverSeedHash: r.server_seed_hash,
+            createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at
+        })),
+        total: Number(countResult.rows[0].total)
+    };
+}
+
+module.exports = { playGame, createCommit, betByNumber, history, GAMES };

@@ -166,12 +166,12 @@ function isWithdrawalCreationPath(path) {
  * Placed after `requireAuth`, so req.user.id is available.
  *
  * Rules:
- * - 'banned'              â†’ respond 403 for any request (site access denied).
- * - 'frozen'              â†’ block all mutating methods (POST/PUT/PATCH/DELETE),
+ * - 'banned'              †’ respond 403 for any request (site access denied).
+ * - 'frozen'              †’ block all mutating methods (POST/PUT/PATCH/DELETE),
  *                            except withdrawal creation when the user has a
  *                            positive balance.
- * - 'under_investigation' â†’ same as frozen.
- * - 'active'              â†’ allow everything.
+ * - 'under_investigation' †’ same as frozen.
+ * - 'active'              †’ allow everything.
  *
  * Read-only GET requests are always allowed for restricted users so they can
  * view the site; they just cannot perform actions.
@@ -199,7 +199,7 @@ async function checkAccountStatus(req, res, next) {
     }
 
     const isRestricted = status === 'frozen' || status === 'under_investigation';
-    if (!isRestricted) return next(); // active â†’ allow everything
+    if (!isRestricted) return next(); // active †’ allow everything
 
     // Read-only requests are always allowed for restricted users.
     const method = (req.method || '').toUpperCase();

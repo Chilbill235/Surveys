@@ -21,7 +21,7 @@
 const SESSION_KEY = 'offerNetworkSessionToken';
 // Cleared alongside the token on the reset page. `app.js` writes it at sign-in and reads it
 // to pre-fill the contact form, so a stale copy would outlive the session the reset revoked.
-const EMAIL_KEY = 'rewardZoneEmail';
+const EMAIL_KEY = 'hoodbitsEmail';
 const ACCOUNT_PATH = '/account';
 
 function readResetToken() {
@@ -146,7 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // `loginUrlFor` is the session gate's own builder, so the parameter name and the
                 // return-path validation live in one place. The literal fallback is only for the
                 // case where the gate script did not load; it uses the same canonical parameter.
-                const loginUrl = window.RewardZoneSession?.loginUrlFor?.(ACCOUNT_PATH)
+                const loginUrl = window.HoodbitsSession?.loginUrlFor?.(ACCOUNT_PATH)
                     || `/identity/u/login?ReturnUrl=${encodeURIComponent(ACCOUNT_PATH)}`;
                 window.location.replace(payload.token ? ACCOUNT_PATH : loginUrl);
             }, 1600);

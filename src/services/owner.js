@@ -106,7 +106,7 @@ async function createPromoCode({
 }) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code || !PROMO_CODE_PATTERN.test(code)) {
-        return { ok: false, status: 400, error: 'Code must be 2â€“64 characters using Aâ€“Z, 0â€“9, _ or -.' };
+        return { ok: false, status: 400, error: 'Code must be 2"“64 characters using A"“Z, 0"“9, _ or -.' };
     }
 
     const amount = Number(rawAmount);
@@ -263,7 +263,7 @@ async function adjustUserBalance({ ownerId, targetUserId, amount: rawAmount, rea
     }
     const amount = Number(rawAmount);
     if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 10000) {
-        return { ok: false, status: 400, error: 'Adjustment amount must be non-zero and within Â±$10,000.00.' };
+        return { ok: false, status: 400, error: 'Adjustment amount must be non-zero and within ±$10,000.00.' };
     }
     const rounded = Math.round(amount * 100) / 100;
     const desc = String(reason || '').trim().slice(0, 140)

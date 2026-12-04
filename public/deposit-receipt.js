@@ -25,7 +25,7 @@ const sessionKey = 'offerNetworkSessionToken';
  * has since been revoked.
  */
 function requireSession() {
-    if (window.RewardZoneSession && !window.RewardZoneSession.enforce()) return false;
+    if (window.HoodbitsSession && !window.HoodbitsSession.enforce()) return false;
     return Boolean(sessionStorage.getItem(sessionKey));
 }
 const terminalStatuses = new Set(['confirmed', 'paid', 'failed', 'expired', 'cancelled', 'refunded']);
@@ -292,8 +292,8 @@ async function load(showFooter) {
             // state the gate refuses. Sending the visitor to sign in and back to this receipt
             // is the useful answer; a panel telling them it expired leaves them holding a
             // link they cannot open.
-            if (window.RewardZoneSession) {
-                window.RewardZoneSession.goToLogin(window.RewardZoneSession.currentReturnPath());
+            if (window.HoodbitsSession) {
+                window.HoodbitsSession.goToLogin(window.HoodbitsSession.currentReturnPath());
                 return;
             }
             setMessage('Session expired', 'Sign in again to view this deposit.', 'pending');

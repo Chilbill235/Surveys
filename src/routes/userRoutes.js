@@ -19,6 +19,7 @@ const withdrawalResolution = require('../services/withdrawalResolution');
 const { explorerLinks } = require('../services/explorerLinks');
 const { checkAccountStatus } = require('../services/accountStatus');
 const casinoService = require('../services/casino');
+const autoRouletteService = require('../services/autoRoulette');
 const accountStatusService = require('../services/accountStatus');
 
 /**
@@ -1440,6 +1441,8 @@ registerMethod(/^\/api\/user\/balance\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/account-status\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/coins\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/referrals\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/referral-data\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/referral-code\/update\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/tips\/?$/, ['GET', 'POST']);
 registerMethod(/^\/api\/user\/tips\/recipient\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/redeem\/?$/, ['POST']);
@@ -1522,6 +1525,125 @@ router.post('/referral-code', checkSiteFeature('referrals'), async (req, res) =>
         return res.json({ success: true, message: 'Referral code added successfully.' });
     } catch (error) {
         return sendDatabaseFailure(res, 'Referral Code Error', error);
+    }
+});
+
+/**
+ * Get full referral data for the referral page.
+ * Returns the user's referral code, earnings summary, and referred users with stats.
+ */
+router.get('/referral-data', async (req, res) => {
+    try {
+        const userId = req.user.id;
+
+        // Get user's referral code and earnings
+        const userResult = await pool.query(
+            `SELECT referral_code, referral_earnings
+             FROM users
+             WHERE id = $1`,
+            [userId]
+        );
+        const user = userResult.rows[0];
+        const referralCode = user?.referral_code || null;
+        const totalEarned = Number(user?.referral_earnings || 0);
+
+        // Get affiliate summary
+        const summary = await affiliatePayouts.getAffiliateSummary(userId);
+
+        // Get referred users with their wagering stats
+        const referralsResult = await pool.query(
+            `SELECT u.id, u.username, u.display_name, u.created_at, u.email_verified_at,
+                    COALESCE(cb_stats.total_wagered, 0) as total_wagered,
+                    COALESCE(cb_stats.total_earned, 0) as total_earned
+             FROM users u
+             LEFT JOIN LATERAL (
+                 SELECT
+                     SUM(bet) as total_wagered,
+                     SUM(CASE WHEN win THEN payout - bet ELSE 0 END) as total_earned
+                 FROM casino_bets
+                 WHERE user_id = u.id
+             ) cb_stats ON true
+             WHERE u.referred_by = $1
+             ORDER BY u.created_at DESC
+             LIMIT 100`,
+            [userId]
+        );
+
+        const referrals = referralsResult.rows.map(row => ({
+            id: row.id,
+            username: row.username,
+            displayName: row.display_name || null,
+            emailVerified: Boolean(row.email_verified_at),
+            joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+            totalWagered: Number(row.total_wagered || 0),
+            totalEarned: Number(row.total_earned || 0)
+        }));
+
+        const friendsCount = referrals.length;
+        const theirBets = referrals.reduce((sum, r) => sum + r.totalWagered, 0);
+        const referralEarnings = summary?.totalEarned || totalEarned;
+        const ratePerDollar = 0.001; // 0.1%
+
+        return res.json({
+            referralCode,
+            referralLink: referralCode ? `/r/${referralCode}` : null,
+            totalEarned: referralEarnings,
+            friendsCount,
+            theirBets,
+            ratePerDollar,
+            referrals,
+            canCustomizeCode: true // User can edit their code
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Referral Data Error', error);
+    }
+});
+
+/**
+ * Update the user's referral code.
+ * The code must be 6-16 alphanumeric characters and unique.
+ */
+router.post('/referral-code/update', checkSiteFeature('referrals'), async (req, res) => {
+    try {
+        const code = (req.body.referralCode ?? '').trim().toUpperCase();
+        const userId = req.user.id;
+
+        if (!code) {
+            return res.status(400).json({ error: 'Referral code is required.' });
+        }
+
+        // Validate format: 6-16 alphanumeric characters
+        if (!/^[A-Za-z0-9]{6,16}$/.test(code)) {
+            return res.status(400).json({ error: 'Code must be 6-16 alphanumeric characters.' });
+        }
+
+        // Check if code is already taken (case-insensitive)
+        const existing = await pool.query(
+            `SELECT id FROM users WHERE LOWER(referral_code) = LOWER($1) AND id <> $2`,
+            [code, userId]
+        );
+        if (existing.rows.length > 0) {
+            return res.status(400).json({ error: 'This code is already taken.' });
+        }
+
+        // Update the referral code
+        const result = await pool.query(
+            `UPDATE users SET referral_code = $1 WHERE id = $2 RETURNING referral_code`,
+            [code, userId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+
+        return res.json({
+            success: true,
+            referralCode: result.rows[0].referral_code,
+            referralLink: `/r/${result.rows[0].referral_code}`,
+            message: 'Referral code updated successfully.'
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Referral Code Update Error', error);
     }
 });
 
@@ -1822,27 +1944,159 @@ router.post('/casino/play', async (req, res) => {
         const result = await casinoService.playGame(req.user.id, {
             game: req.body?.game,
             bet: req.body?.bet,
-            params: req.body?.params || {}
+            params: req.body?.params || {},
+            clientSeed: req.body?.clientSeed,
+            commitId: req.body?.commitId
         });
-        if (result.error) return res.status(400).json({ error: result.error });
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
         return res.json(result);
     } catch (error) {
         return sendDatabaseFailure(res, 'Casino Play Error', error);
     }
 });
 
+// Creates the next round's commitment. The response carries the hash the player sees
+// before wagering; the seed itself stays on the server until the bet settles.
+router.post('/casino/commit', async (req, res) => {
+    try {
+        const commit = await casinoService.createCommit(req.user.id, req.body?.clientSeed);
+        return res.json(commit);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Casino Commit Error', error);
+    }
+});
+
 router.get('/casino/history', async (req, res) => {
     try {
-        const rows = await casinoService.history(req.user.id, req.query?.limit);
-        return res.json({ history: rows });
+        const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit) || 20));
+        const offset = Math.max(0, parseInt(req.query?.offset) || 0);
+        const result = await casinoService.history(req.user.id, limit, offset);
+        return res.json(result);
     } catch (error) {
         return sendDatabaseFailure(res, 'Casino History Error', error);
     }
 });
 
+router.get('/casino/live-bets', async (req, res) => {
+    try {
+        const tab = String(req.query?.tab || 'all-bets').toLowerCase();
+        const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit) || 20));
+
+        // Base query: recent casino bets with user info
+        let whereClause = '';
+        const params = [limit];
+        let paramIndex = 2;
+
+        switch (tab) {
+            case 'high-wins':
+                whereClause = 'AND cb.multiplier >= 50';
+                break;
+            case 'lucky-wins':
+                whereClause = 'AND cb.multiplier >= 100';
+                break;
+            case 'my-bets':
+                whereClause = 'AND cb.user_id = $' + paramIndex;
+                params.push(req.user.id);
+                paramIndex++;
+                break;
+            case 'all-trades':
+            case 'my-trades':
+                // For trades, filter to crash/limbo games which are "trade-like"
+                whereClause = "AND cb.game IN ('crash', 'limbo')";
+                if (tab === 'my-trades') {
+                    whereClause += ' AND cb.user_id = $' + paramIndex;
+                    params.push(req.user.id);
+                    paramIndex++;
+                }
+                break;
+            default: // all-bets
+                // No additional filter
+                break;
+        }
+
+        const query = `
+            SELECT cb.game, cb.bet, cb.multiplier, cb.payout, cb.win, cb.created_at,
+                   cb.bet_number,
+                   u.username, u.display_name
+            FROM casino_bets cb
+            JOIN users u ON u.id = cb.user_id
+            WHERE 1=1 ${whereClause}
+            ORDER BY cb.created_at DESC
+            LIMIT $1
+        `;
+
+        const result = await pool.query(query, params);
+        const bets = result.rows.map(row => ({
+            game: row.game,
+            player: row.display_name || row.username,
+            bet: Number(row.bet),
+            multiplier: Number(row.multiplier),
+            payout: Number(row.payout),
+            win: row.win,
+            betNumber: row.bet_number,
+            createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at
+        }));
+
+        return res.json({ bets, tab });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Live Bets Error', error);
+    }
+});
+
+router.get('/casino/bet/:betNumber', async (req, res) => {
+    try {
+        const betNumber = parseInt(req.params.betNumber, 10);
+        if (!Number.isInteger(betNumber) || betNumber < 0) {
+            return res.status(400).json({ error: 'Invalid bet number.' });
+        }
+        const bet = await casinoService.betByNumber(req.user.id, betNumber);
+        if (!bet) {
+            return res.status(404).json({ error: 'Bet not found on this account.' });
+        }
+        return res.json({ bet });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Bet Lookup Error', error);
+    }
+});
+
 registerMethod(/^\/api\/user\/casino\/games\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/casino\/play\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/casino\/commit\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/casino\/history\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/live-bets\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/bet\/:betNumber\/?$/, ['GET']);
+
+// ---------------------------------------------------------------------------
+// Auto Roulette — shared, round-based table (15s betting window, then spin)
+// ---------------------------------------------------------------------------
+
+router.get('/casino/auto-roulette', async (req, res) => {
+    try {
+        const state = await autoRouletteService.getState(req.user.id);
+        return res.json(state);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Auto Roulette State Error', error);
+    }
+});
+
+router.post('/casino/auto-roulette/bet', async (req, res) => {
+    try {
+        const result = await autoRouletteService.placeBet(req.user.id, {
+            amount: req.body?.amount,
+            pick: req.body?.pick,
+            value: req.body?.value
+        });
+        if (result.error) {
+            return res.status(result.code === 'betting_closed' ? 409 : 400).json({ error: result.error, code: result.code });
+        }
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Auto Roulette Bet Error', error);
+    }
+});
+
+registerMethod(/^\/api\/user\/casino\/auto-roulette\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/auto-roulette\/bet\/?$/, ['POST']);
 
 
 // ---------------------------------------------------------------------------
@@ -1893,9 +2147,218 @@ router.get('/xp/history', async (req, res) => {
     }
 });
 
+// User stats endpoint - for profile page
+router.get('/stats', async (req, res) => {
+    try {
+        const pool = require('../config/db');
+        const userId = req.user.id;
+
+        // Get user join date
+        const userRes = await pool.query(
+            'SELECT created_at, username, display_name FROM users WHERE id = $1',
+            [userId]
+        );
+        if (!userRes.rows.length) {
+            return res.status(404).json({ error: 'Account not found.' });
+        }
+        const user = userRes.rows[0];
+
+        // Get casino bet stats
+        const statsRes = await pool.query(
+            `SELECT 
+                COUNT(*) as total_bets,
+                SUM(bet) as total_wagered,
+                MAX(CASE WHEN win THEN payout ELSE 0 END) as highest_win,
+                SUM(CASE WHEN win THEN payout - bet ELSE 0 END) as total_profit,
+                COUNT(CASE WHEN win THEN 1 END) as wins,
+                COUNT(CASE WHEN NOT win THEN 1 END) as losses
+             FROM casino_bets WHERE user_id = $1`,
+            [userId]
+        );
+        const stats = statsRes.rows[0];
+
+        // Get by-game breakdown
+        const gameStatsRes = await pool.query(
+            `SELECT 
+                game,
+                COUNT(*) as bets,
+                SUM(bet) as wagered,
+                MAX(CASE WHEN win THEN payout ELSE 0 END) as highest_win,
+                SUM(CASE WHEN win THEN payout - bet ELSE 0 END) as profit
+             FROM casino_bets WHERE user_id = $1
+             GROUP BY game
+             ORDER BY wagered DESC`,
+            [userId]
+        );
+
+        // Get rakeback earned (from rewards/level system)
+        // Rakeback is calculated from wagered amount * 1% * tier multiplier
+        const levelInfo = await require('../services/levels').getUserLevelInfo(userId);
+        const rakebackMultiplier = levelInfo?.tierConfig?.rakebackMultiplier || 1.0;
+        const rakebackEarned = (Number(stats.total_wagered) || 0) * 0.01 * rakebackMultiplier;
+
+        // Format by-game data
+        const byGame = gameStatsRes.rows.map(row => ({
+            game: row.game,
+            bets: parseInt(row.bets),
+            wagered: Number(row.wagered) || 0,
+            highestWin: Number(row.highest_win) || 0,
+            profit: Number(row.profit) || 0,
+            share: stats.total_wagered ? ((Number(row.wagered) || 0) / Number(stats.total_wagered)) * 100 : 0
+        }));
+
+        return res.json({
+            username: user.username,
+            displayName: user.display_name,
+            joinedAt: user.created_at,
+            totalBets: parseInt(stats.total_bets) || 0,
+            totalWagered: Number(stats.total_wagered) || 0,
+            highestWin: Number(stats.highest_win) || 0,
+            totalProfit: Number(stats.total_profit) || 0,
+            wins: parseInt(stats.wins) || 0,
+            losses: parseInt(stats.losses) || 0,
+            rakebackEarned: rakebackEarned,
+            byGame
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'User Stats Error', error);
+    }
+});
+
+// User transactions endpoint - unified history with sub-tabs
+router.get('/transactions', async (req, res) => {
+    try {
+        const pool = require('../config/db');
+        const userId = req.user.id;
+        const tab = String(req.query?.tab || 'all').toLowerCase(); // all, bets, trades, deposits, withdrawals, tips
+        const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit) || 20));
+        const offset = Math.max(0, parseInt(req.query?.offset) || 0);
+
+        // Build queries per tab
+        let countQuery = '';
+        let dataQuery = '';
+        const params = [userId];
+
+        switch (tab) {
+            case 'deposits':
+                countQuery = `SELECT COUNT(*) FROM deposits WHERE user_id = $1`;
+                dataQuery = `
+                    SELECT id, 'deposit' as type, amount, asset_code as currency, network, status, 
+                           provider_payment_id as tx_hash, deposit_address as address, 
+                           '' as description, created_at
+                    FROM deposits
+                    WHERE user_id = $1
+                    ORDER BY created_at DESC
+                    LIMIT $2 OFFSET $3
+                `;
+                break;
+            case 'withdrawals':
+                countQuery = `SELECT COUNT(*) FROM withdrawals WHERE user_id = $1`;
+                dataQuery = `
+                    SELECT id, 'withdrawal' as type, amount, asset_code as currency, network, status,
+                           provider_reference as tx_hash, payment_address as address,
+                           failure_reason as description, created_at
+                    FROM withdrawals
+                    WHERE user_id = $1
+                    ORDER BY created_at DESC
+                    LIMIT $2 OFFSET $3
+                `;
+                break;
+            case 'tips':
+                countQuery = `SELECT COUNT(*) FROM balance_transactions WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')`;
+                dataQuery = `
+                    SELECT id, transaction_type as type, amount, 'USD' as currency, 
+                           'completed' as status, source_id as tx_hash, '' as address,
+                           description, created_at
+                    FROM balance_transactions
+                    WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')
+                    ORDER BY created_at DESC
+                    LIMIT $2 OFFSET $3
+                `;
+                break;
+            case 'bets':
+            case 'trades':
+                // These are casino bets - handled separately via /api/user/casino/history
+                return res.json({ transactions: [], total: 0, tab, limit, offset });
+            default: // all
+                countQuery = `
+                    SELECT (
+                        (SELECT COUNT(*) FROM deposits WHERE user_id = $1) +
+                        (SELECT COUNT(*) FROM withdrawals WHERE user_id = $1) +
+                        (SELECT COUNT(*) FROM balance_transactions WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received'))
+                    ) as total
+                `;
+                dataQuery = `
+                    (
+                        SELECT id, 'deposit' as type, amount, asset_code as currency, network, status,
+                               provider_payment_id as tx_hash, deposit_address as address,
+                               '' as description, created_at
+                        FROM deposits
+                        WHERE user_id = $1
+                    )
+                    UNION ALL
+                    (
+                        SELECT id, 'withdrawal' as type, amount, asset_code as currency, network, status,
+                               provider_reference as tx_hash, payment_address as address,
+                               failure_reason as description, created_at
+                        FROM withdrawals
+                        WHERE user_id = $1
+                    )
+                    UNION ALL
+                    (
+                        SELECT id, transaction_type as type, amount, 'USD' as currency, NULL as network,
+                               'completed' as status, source_id as tx_hash, '' as address,
+                               description, created_at
+                        FROM balance_transactions
+                        WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')
+                    )
+                    ORDER BY created_at DESC
+                    LIMIT $2 OFFSET $3
+                `;
+                break;
+        }
+
+        // Get total count
+        const countRes = await pool.query(countQuery, params);
+        const total = parseInt(countRes.rows[0].total || countRes.rows[0].count || '0');
+
+        // Get transactions
+        params.push(limit, offset);
+        const result = await pool.query(dataQuery, params);
+
+        const transactions = result.rows.map(row => ({
+            id: row.id,
+            type: row.type,
+            amount: Number(row.amount),
+            currency: row.currency,
+            network: row.network || null,
+            status: row.status,
+            txHash: row.tx_hash,
+            address: row.address,
+            description: row.description,
+            createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+            // The same explorer object the receipt endpoints return, built by the same service.
+            // The list has a transaction hash but no way to know which chain a multi-chain ticker
+            // (USDT, USDC) is on; the row's network is what resolves it.
+            explorer: explorerLinks({
+                assetCode: row.currency,
+                network: row.network,
+                transactionReference: row.tx_hash,
+                address: row.address
+            })
+        }));
+
+        return res.json({ transactions, total, tab, limit, offset });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Transactions Error', error);
+    }
+});
+
 registerMethod(/^\/api\/user\/rewards\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/rewards\/claim\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/level\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/xp\/history\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/stats\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/transactions\/?$/, ['GET']);
 
 module.exports = router;

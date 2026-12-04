@@ -67,7 +67,7 @@ const demoClickId = params.get('click_id') || '';
  * Where the participant is returned to after completion.
  *
  * Always the offer wall by default rather than a value from the query string: an open redirect
- * built from a URL parameter is a way to make this page's "return to RewardZone" link land
+ * built from a URL parameter is a way to make this page's "return to Hoodbits" link land
  * somewhere else wearing its name. The server may override it with the offer's own
  * `completion_url`, which is part of the offer rather than of this page.
  */

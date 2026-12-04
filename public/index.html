@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,9 +6,11 @@
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Play provably-fair crypto casino games and cash out instantly.">
-    <title>Casino | RewardZone</title>
-    <link rel="stylesheet" href="/style.css?v=20261201-17">
+    <title>Casino | Hoodbits</title>
+    <link rel="stylesheet" href="/style.css?v=20261204-05">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261204-01">
     <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
+<link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -30,16 +32,42 @@
 <script src="/dark-select.js" defer></script>
 <script src="/cashier-modal.js" defer></script>
 <script src="/app.js" defer></script>
-<script src="/casino.js" defer></script>
+<script src="/fairness-core.js" defer></script>
+<script src="/casino.js?v=20261204-01" defer></script>
 <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
 </head>
-<body class="has-action-bar" data-page="casino">
+<body class="has-action-bar" data-page="casino" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
-        <a class="brand" href="/casino/originals" aria-label="RewardZone home">
-            <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
-            <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        <a class="brand" href="/casino/originals" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36">
+                <defs>
+                    <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                    <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
+                        <stop offset="1" stop-color="#059669" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <!-- Outer glow -->
+                <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
+                <!-- Main badge background -->
+                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
+                <!-- Inner highlight -->
+                <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
+                <!-- "HB" monogram -->
+                <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                <!-- Accent dots -->
+                <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
+                <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
+                <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
+                <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
+            </svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
         <div class="account-tools">
@@ -47,7 +75,17 @@
                   order as the account page's header, deliberately: the two pages share this
                   cluster's markup so a visitor who signs out of one and back into the other
                   finds the controls in the same place. -->
-             <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
+             <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
+                 <defs>
+                     <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
+                         <stop offset="0" stop-color="#4ade80"/>
+                         <stop offset="0.5" stop-color="#10b981"/>
+                         <stop offset="1" stop-color="#059669"/>
+                     </linearGradient>
+                 </defs>
+                 <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/>
+                 <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+             </svg>
              <!--
                   The balance cluster, identical to the one on the account page and on the home
                   page. Same reasoning, same markup, so the money controls are in the same place
@@ -106,22 +144,42 @@
                   signing in on Offers showed no name or picture at all -- the profile was
                   only ever read on the account page. -->
              <div class="account-menu" id="account-menu" hidden>
-                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
-                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
-                     <img class="account-menu-avatar" id="account-menu-avatar" src="/brand.gif" alt="" width="38" height="38">
-                     <span class="account-menu-identity">
-                         <span class="account-menu-name" id="account-menu-name">Your account</span>
-                         <span class="account-menu-email" id="account-menu-email"></span>
-                     </span>
-                     <span class="account-menu-caret" aria-hidden="true"></span>
-                 </button>
+                  <button type="button" class="account-menu-trigger" id="account-menu-trigger"
+                          aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
+                      <svg class="account-menu-avatar" id="account-menu-avatar" viewBox="0 0 120 120" width="38" height="38" aria-hidden="true">
+                          <defs>
+                              <linearGradient id="hb-grad-md" x1="0" y1="0" x2="1" y2="1">
+                                  <stop offset="0" stop-color="#4ade80"/>
+                                  <stop offset="0.5" stop-color="#10b981"/>
+                                  <stop offset="1" stop-color="#059669"/>
+                              </linearGradient>
+                          </defs>
+                          <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-md)" stroke="#064e3b" stroke-width="1.5"/>
+                          <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                      </svg>
+                      <span class="account-menu-identity">
+                          <span class="account-menu-name" id="account-menu-name">Your account</span>
+                          <span class="account-menu-email" id="account-menu-email"></span>
+                      </span>
+                      <span class="account-menu-caret" aria-hidden="true"></span>
+                  </button>
                  <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
                     <div class="account-menu-header">
                         <div class="account-menu-header-top">
-                            <div class="account-menu-avatar-wrap">
-                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
-                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
-                            </div>
+                             <div class="account-menu-avatar-wrap">
+                                 <svg class="account-menu-avatar-lg" id="account-menu-avatar-lg" viewBox="0 0 120 120" width="48" height="48" aria-hidden="true">
+                                     <defs>
+                                         <linearGradient id="hb-grad-lg" x1="0" y1="0" x2="1" y2="1">
+                                             <stop offset="0" stop-color="#4ade80"/>
+                                             <stop offset="0.5" stop-color="#10b981"/>
+                                             <stop offset="1" stop-color="#059669"/>
+                                         </linearGradient>
+                                     </defs>
+                                     <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-lg)" stroke="#064e3b" stroke-width="1.5"/>
+                                     <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                                 </svg>
+                                 <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                             </div>
                             <div class="account-menu-header-text">
                                 <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
                                 <p class="account-menu-header-email" id="account-menu-header-email"></p>
@@ -141,8 +199,9 @@
                             </div>
                         </div>
                     </div>
-<a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
-                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
+                    <a class="account-menu-item" id="account-menu-settings" href="/account/settings" role="menuitem">Settings</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
                     <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
                      <div class="account-menu-divider" role="separator"></div>
                      <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
@@ -207,10 +266,10 @@
         <div class="site-footer-brand">
             <span class="site-footer-meta">
                 <span class="footer-mark" aria-hidden="true"></span>
-                RewardZone&trade;
+                Hoodbits&trade;
             </span>
             <p class="site-footer-tagline">Free to join. Payouts from $1.00. No fees.</p>
-            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> RewardZone. All rights reserved.</p>
+            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> Hoodbits. All rights reserved.</p>
         </div>
 
         <nav class="site-footer-group" aria-label="Menu">
@@ -353,11 +412,23 @@
     </label>
 </div>
 
-            <label class="form-label" for="account-email">Email</label>
-            <input class="form-control" id="account-email" type="email" maxlength="254" autocomplete="email" required>
+            <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
+            <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
+                   maxlength="254" spellcheck="false" autocapitalize="off"
+                   placeholder="you@example.com or yourusername" required>
 
             <label class="form-label" for="account-password" id="account-password-label">Password</label>
-            <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
+            <!-- The password box, with a reveal control inside it. -->
+            <div class="auth-password">
+                <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
+                <button class="auth-password-toggle" id="account-password-toggle" type="button"
+                        aria-pressed="false" aria-controls="account-password" aria-label="Show password">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </button>
+            </div>
             <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
 
             <p id="account-message" class="form-message" role="status"></p>
@@ -544,7 +615,7 @@
                             </div>
                             <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
                                 <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" src="" alt="" aria-hidden="true">
-                                <span class="cashier-conversion-label">≈</span>
+                                <span class="cashier-conversion-label">‰ˆ</span>
                                 <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
                             </div>
                             <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
@@ -759,3 +830,5 @@
     </dialog>
 </body>
 </html>
+
+

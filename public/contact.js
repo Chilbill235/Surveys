@@ -8,7 +8,7 @@
 (function () {
     'use strict';
 
-    const STORAGE_KEY = 'rewardZoneContactDraft';
+    const STORAGE_KEY = 'hoodbitsContactDraft';
     const contactDialog = typeof document !== 'undefined' ? document.getElementById('contact-dialog') : null;
 
     function serialize(form) {
@@ -238,7 +238,7 @@
                 // would pre-fill the form for a visitor who has since signed in as somebody
                 // else, and support would reply to the wrong person.
                 let email = '';
-                try { email = sessionStorage.getItem('rewardZoneEmail') || ''; } catch {
+                try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
                     // Storage unavailable; the field stays blank and the visitor types it.
                 }
                 const emailInput = contactDialog.querySelector('#contact-email');

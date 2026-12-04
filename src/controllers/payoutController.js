@@ -833,9 +833,9 @@ async function requestWithdrawal(req, res) {
     const { paymentMethod, sourceAsset, paymentAddress, assetCode, network, destinationTag, amount, destination } = validated.data;
 
     // Only require a confirmation code when the user has withdrawal codes enabled. Users who
-    // disabled them (settings â†’ Require withdrawal code) can withdraw without the email code.
+    // disabled them (settings †’ Require withdrawal code) can withdraw without the email code.
     // When codes are required but none was submitted yet, tell the client to show the code panel
-    // instead of rejecting outright â€” that way the flow is: submit form â†’ get code â†’ resubmit.
+    // instead of rejecting outright "” that way the flow is: submit form †’ get code †’ resubmit.
     const codeRequired = await withdrawalCode.isWithdrawalCodeRequiredForUser(userId);
     const submittedCode = String(req.body.code || '').trim();
 
@@ -853,7 +853,7 @@ async function requestWithdrawal(req, res) {
 
     // Skip the code verification entirely when codes are not required for this user.
     if (!codeRequired) {
-        // No code to consume â€” proceed directly to idempotency and balance check.
+        // No code to consume "” proceed directly to idempotency and balance check.
     } else {
         try {
             const verdict = await withdrawalCode.consumeWithdrawalCode({

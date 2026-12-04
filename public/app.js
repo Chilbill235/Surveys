@@ -1,4 +1,4 @@
-/* RewardZone offers page.
+/* Hoodbits offers page.
  *
  * Design notes worth keeping:
  *  - `offerState` and the payment state below are the only mutable module state.
@@ -19,7 +19,7 @@ const accountTokenKey = 'offerNetworkSessionToken';
  * local storage outlives the sign-out, so a shared machine would offer the previous user's
  * address to whoever opened the contact form next, and a reply would go to them.
  */
-const accountEmailKey = 'rewardZoneEmail';
+const accountEmailKey = 'hoodbitsEmail';
 
 /**
  * The session token, or `null` if there is not a usable one.
@@ -363,38 +363,39 @@ const NOTIFICATION_TARGETS = {
     // on the server has to be added here, and `notificationContract.test.js` reads the server's
     // list and fails on the first one that is missing.
     //
-    // Deposits and withdrawals point at the transactions section, which is where the record is.
-    // The stages -- pending, processing, paid, cancelled -- all land on the same page rather than
+    // Deposits and withdrawals point at their own history list, which is where the record is.
+    // The stages -- pending, processing, paid, cancelled -- all land on the same list rather than
     // each inventing an anchor, because the list is filtered by state there and a link that has to
     // guess the filter is a link that lands on the wrong list. A notice that carries a record id
     // is narrowed to that one row by `notificationTarget` below.
-    // A category with no record id can only ever name a list, so it points at the account page
-    // rather than a section of it. `notificationTarget` below narrows any of these to a single
-    // history row the moment the notice carries a record id, which is the common case.
-    deposit: { href: '/account', label: 'View transactions' },
-    'deposit_pending': { href: '/account', label: 'View transactions' },
-    'deposit_processing': { href: '/account', label: 'View transactions' },
-    'deposit_failed': { href: '/account', label: 'View transactions' },
-    'deposit_cancelled': { href: '/account', label: 'View transactions' },
-    withdrawal: { href: '/account', label: 'View transactions' },
-    'withdrawal_requested': { href: '/account', label: 'View transactions' },
-    'withdrawal_processing': { href: '/account', label: 'View transactions' },
-    'withdrawal_sending': { href: '/account', label: 'View transactions' },
-    'withdrawal_confirming': { href: '/account', label: 'View transactions' },
-    'withdrawal_paid': { href: '/account', label: 'View transactions' },
-    'withdrawal_failed': { href: '/account', label: 'View transactions' },
-    'withdrawal_cancelled': { href: '/account', label: 'View transactions' },
-    reward: { href: '/account', label: 'View transactions' },
-    // A referral points at the Affiliates tab rather than the account list. The notice is about
+    // A category with no record id can only ever name a list, so it points at the history sub-tab
+    // that holds it. `notificationTarget` below narrows any of these to a single history row the
+    // moment the notice carries a record id, which is the common case.
+    deposit: { href: '/account/history/deposits', label: 'View deposits' },
+    'deposit_pending': { href: '/account/history/deposits', label: 'View deposits' },
+    'deposit_processing': { href: '/account/history/deposits', label: 'View deposits' },
+    'deposit_failed': { href: '/account/history/deposits', label: 'View deposits' },
+    'deposit_cancelled': { href: '/account/history/deposits', label: 'View deposits' },
+    withdrawal: { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_requested': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_processing': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_sending': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_confirming': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_paid': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_failed': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    'withdrawal_cancelled': { href: '/account/history/withdrawals', label: 'View withdrawals' },
+    // Rewards are credited to the balance rather than listed in their own table, so the notice
+    // opens the history section instead of a list that would not contain the reward.
+    reward: { href: '/account/history', label: 'View history' },
+    // A referral points at the Referral page rather than the account list. The notice is about
     // this account's earnings and the people it brought, and the account list is a list of money
     // movements -- a referral is not one, so a link there lands the reader on a page with nothing
-    // matching what they were just told. `?tab=` is the parameter the tab strip uses, so the
-    // destination is a place rather than a full URL.
-    'referral': { href: '/account?tab=affiliates', label: 'View referrals' },
+    // matching what they were just told.
+    'referral': { href: '/referral', label: 'View referrals' },
     // A tip points at the account's own transactions. The notice is about money arriving, and the
     // ledger is where money arriving is recorded -- the tip panel is a convenience view over the
     // same fact, and a notice pointing at it would open on a page the reader did not ask for.
-    'tip_received': { href: '/account/transactions', label: 'View transactions' },
+    'tip_received': { href: '/account/history/tips', label: 'View tips' },
     survey: { href: '/offers', label: 'Browse offers' },
     magic: { href: '/offers', label: 'Sign in' }
 };
@@ -429,7 +430,7 @@ function notificationTarget({ category, href, recordId, depositId, withdrawalId 
     // had, and the record is then one link away rather than zero.
     const record = depositId ?? withdrawalId ?? recordId;
     if (category === 'deposit' && record) {
-        return { href: `/account#${historyRowId('deposit', record)}`, label: 'View in history' };
+        return { href: `/account/history/deposits#${historyRowId('deposit', record)}`, label: 'View in history' };
     }
     // A deposit that failed or expired writes no ledger row, so there is no history row to scroll
     // to and the same link would land on a page with nothing on it. The receipt is the one place
@@ -450,7 +451,7 @@ function notificationTarget({ category, href, recordId, depositId, withdrawalId 
         || category === 'withdrawal_confirming'
         || category === 'withdrawal_paid'
         || category === 'withdrawal_failed')) {
-        return { href: `/account#${historyRowId('withdrawal', record)}`, label: 'View in history' };
+        return { href: `/account/history/withdrawals#${historyRowId('withdrawal', record)}`, label: 'View in history' };
     }
     // Deposit pending/processing stages link to the deposit receipt (no history row until credited)
     if (record && (category === 'deposit_pending' || category === 'deposit_processing')) {
@@ -982,6 +983,15 @@ function followNotificationTarget(href) {
  * Fire and forget, like every other notification write here. The entry is already in the local
  * store and already rendered, so a failed write costs persistence and nothing else; blocking the
  * render on a round trip would make the bell slower, which is the opposite of the point.
+ *
+ * The one thing that is not fire-and-forget is the id. A locally-created entry has a
+ * client-side id (a timestamp plus a random suffix) that the server never issues, so a
+ * dismiss or "mark read" on it -- both of which only send ids matching `/^\d+$/` to the
+ * server -- silently did nothing durable. On the next load `hydrateNotifications` brought
+ * the same row back from the database, which is the "it shows again after a reload" bug.
+ * Adopting the server's id the moment the write returns is what makes a dismiss or a read
+ * stick: the entry in the store and the row in the database become the same id, so the
+ * delete and the read target a row that exists.
  */
 function persistNotification(entry) {
     const token = getSessionToken();
@@ -1011,13 +1021,49 @@ function persistNotification(entry) {
     }).then(async (response) => {
         // 409 is the server saying it already has this one, which is the expected outcome when the
         // webhook and this tab both noticed the same event. Not an error worth surfacing.
-        if (response.ok || response.status === 409) return;
+        if (response.ok || response.status === 409) {
+            // The server's row, whether it just created it (201) or already had it (200/409).
+            // Adopting its id ties the local entry to the durable row so a later dismiss or
+            // read reaches the database instead of dying on a client-side id.
+            const saved = await response.json().catch(() => null);
+            if (saved && saved.id !== null && saved.id !== undefined) {
+                adoptNotificationId(entry.id, saved);
+            }
+            return;
+        }
         if (response.status === 401) return;
         const body = await response.json().catch(() => ({}));
         console.warn('Could not save notification to the server:', body.error || response.status);
     }).catch(() => {
         // Offline, or the tab was closed mid-request. The local copy stands.
     });
+}
+
+/**
+ * Points a locally-created store entry at the server's row.
+ *
+ * Matches on the client-side id the entry was pushed with, then rewrites that entry to
+ * carry the server's id and read-state. Without this the bell and the database hold two
+ * rows for one event with different ids, and only the database one survives a reload.
+ */
+function adoptNotificationId(localId, saved) {
+    let changed = false;
+    notificationStore = notificationStore.map((item) => {
+        if (String(item.id) !== String(localId)) return item;
+        changed = true;
+        return {
+            ...item,
+            id: String(saved.id),
+            read: Boolean(saved.read),
+            readAt: saved.readAt ?? item.readAt ?? null,
+            timestamp: saved.timestamp ?? item.timestamp,
+            v: NOTIFICATION_SHAPE_VERSION
+        };
+    });
+    if (!changed) return;
+    saveNotifications(notificationStore);
+    renderNotificationBell();
+    if (notificationDropdown && !notificationDropdown.hidden) renderNotificationList();
 }
 
 function pushNotification({ title, message, tone = 'info', href = null, category = null, depositId = null, withdrawalId = null }) {
@@ -1090,6 +1136,20 @@ function pushNotification({ title, message, tone = 'info', href = null, category
     // Every caller that raises a notification is a caller that can forget the sound: there were
     // four, and the one that gets forgotten is the one nobody notices until a reader says
     // deposits stopped making a noise. One place, so it cannot be left out.
+    //
+    // Throttled, because a burst of events -- several deposits confirming together, or a
+    // withdrawal that was returned and then failed -- used to fire a chord of overlapping
+    // chimes. The toasts are staggered through the queue; the sound is one chime for the
+    // burst, and the next event a beat later is heard on its own.
+    playNotificationSoundThrottled();
+}
+
+let lastNotificationSoundAt = 0;
+const NOTIFICATION_SOUND_THROTTLE_MS = 900;
+function playNotificationSoundThrottled() {
+    const now = Date.now();
+    if (now - lastNotificationSoundAt < NOTIFICATION_SOUND_THROTTLE_MS) return;
+    lastNotificationSoundAt = now;
     playNotificationSound();
 }
 
@@ -1505,7 +1565,7 @@ function notifyDepositConfirmed(item) {
     const message = `${formatBalance(item.amount)} ${item.currency_code || 'USD'} added to your balance.`;
     // The record, not a pre-resolved url: the bell resolves it through the same
     // `notificationTarget` the toast does, so there is one rule and not two copies of it.
-    showToast(title, message, { tone: 'success', category: 'deposit', depositId: item.id ?? null });
+    queueToast({ title, message, tone: 'success', category: 'deposit', depositId: item.id ?? null });
     pushNotification({
         title,
         message,
@@ -1541,7 +1601,7 @@ function notifyDepositRejected(item) {
         ? null
         : `/receipt/deposit/${encodeURIComponent(item.id)}`;
     const depositId = item.id ?? null;
-    showToast(title, message, { tone: 'error', category: 'deposit_failed', href, depositId });
+    queueToast({ title, message, tone: 'error', category: 'deposit_failed', href, depositId });
     // `deposit_failed`, not `deposit`, for the same reason the withdrawals are split by stage: the
     // dedup index is (user, category, record id), so a rejected deposit sharing the credited
     // deposit's category would be swallowed by whichever was written first. The server records
@@ -1574,7 +1634,7 @@ function notifyWithdrawalSubmitted(result) {
     // before this notification is ever built. That row is also the honest answer to the question
     // this notice raises: where is my money right now.
     const withdrawalId = result?.withdrawalId ?? null;
-    showToast(title, message, { tone: 'info', category: 'withdrawal_requested', withdrawalId });
+    queueToast({ title, message, tone: 'info', category: 'withdrawal_requested', withdrawalId });
     // The category is the stage, not the kind, and it has to match what the server writes for the
     // same event. A client `withdrawal` and a server `withdrawal_requested` are two rows in the
     // dedup index rather than one, so the reader is told they requested a withdrawal twice.
@@ -1587,7 +1647,7 @@ function notifyWithdrawalPaid(item) {
     // The withdrawal id, so both halves land on this payout's own receipt. A user who has been
     // told their money was sent and then dropped on the account list is being asked to search
     // for the one row it was in -- at the exact moment they most want to check it arrived.
-    showToast(title, message, { tone: 'success', category: 'withdrawal_paid', withdrawalId: item.id ?? null });
+    queueToast({ title, message, tone: 'success', category: 'withdrawal_paid', withdrawalId: item.id ?? null });
     pushNotification({ title, message, tone: 'success', category: 'withdrawal_paid', withdrawalId: item.id ?? null });
 }
 
@@ -1601,7 +1661,7 @@ function notifyWithdrawalFailed(item) {
     // says the thing they can act on: whether the money is back.
     const message = withdrawalFailureText(item)
         || 'We were not able to send this withdrawal. Any amount taken from your balance has been returned.';
-    showToast(title, message, { tone: 'error', category: 'withdrawal_failed', withdrawalId: item.id ?? null });
+    queueToast({ title, message, tone: 'error', category: 'withdrawal_failed', withdrawalId: item.id ?? null });
     pushNotification({ title, message, tone: 'error', category: 'withdrawal_failed', withdrawalId: item.id ?? null });
 }
 
@@ -1818,13 +1878,13 @@ let magicLinkPending = false;
  * 401 and each raise a "session expired" toast on the way out. The API is still the
  * authority; this only avoids doing work for someone who cannot use the results.
  */
-const mayUseThisPage = window.RewardZoneSession ? window.RewardZoneSession.enforce() : true;
+const mayUseThisPage = window.HoodbitsSession ? window.HoodbitsSession.enforce() : true;
 
 // The sign-in page has no page content behind it, so there is nothing to hide and no dialog
 // to dismiss. This only covers the Back button: history can hold a gated page from before
 // the session existed, and walking back onto one would put the visitor on a private page
 // without a session.
-if (window.RewardZoneSession) window.RewardZoneSession.watchForPrivateHistory();
+if (window.HoodbitsSession) window.HoodbitsSession.watchForPrivateHistory();
 
 /**
  * Fetch the page a link points at while the pointer is still travelling towards it.
@@ -1965,6 +2025,12 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Referral page initialization
+    const isReferralPage = pathname === '/referral' || pathname.startsWith('/referral/');
+    if (isReferralPage && getSessionToken()) {
+        initReferralPage();
+    }
+
     // The cashier tab bar. One unified dialog with tabs for Deposit/Withdraw/Tip/Redeem/Coin.
     document.querySelectorAll('.cashier-tab[data-cashier-tab]').forEach((button) => {
         button.addEventListener('click', () => {
@@ -2019,8 +2085,8 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         closeAccountMenu();
         signOut({ leave: true });
     });
-    // The two in-page links scroll rather than navigate, so closing the menu has to wait for
-    // the scroll to start or the anchor jump is cancelled by the panel being removed.
+    // The two links now name a path on the account page (`/account/profile`,
+    // `/account/history`) rather than an in-page fragment, so the menu closes on the way out.
     for (const id of ['account-menu-profile', 'account-menu-history']) {
         document.getElementById(id)?.addEventListener('click', () => {
             setTimeout(closeAccountMenu, 0);
@@ -2031,6 +2097,14 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('account-revoke-sessions-btn')?.addEventListener('click', revokeAllSessions);
     document.getElementById('profile-save')?.addEventListener('click', saveProfile);
     document.getElementById('profile-edit-open')?.addEventListener('click', openProfileDialog);
+    document.getElementById('profile-vip-btn')?.addEventListener('click', () => {
+        const trigger = document.getElementById('rewards-trigger');
+        if (trigger) {
+            trigger.click();
+        } else {
+            window.location.href = '/account#rewards';
+        }
+    });
     document.getElementById('profile-dialog-close')?.addEventListener('click', closeProfileDialog);
     // "Sign out" here only closes this browser tab, because the token lives in sessionStorage. On
     // a shared or borrowed device the previous user reopens the page and is still signed in, and
@@ -2221,7 +2295,7 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // and focusing a password box over the top of it asks someone who is already signed in
     // to sign in again.
     if (!getSessionToken() && !magicLinkPending) {
-        if (window.RewardZoneSession?.isLoginPath()) {
+        if (window.HoodbitsSession?.isLoginPath()) {
             // Default to sign in, unless a link explicitly asked for the create-account tab. A
             // shared referral link arrives with `?mode=register`, and the switch above has already
             // made it; this must not quietly switch it back, or the link lands on "Sign in" with
@@ -2688,7 +2762,7 @@ function announceLedgerRefund(entry, amount) {
             withdrawalId: match[1]
         }
         : { tone: 'info', category: 'reward' };
-    showToast(title, message, options);
+    queueToast({ title, message, ...options });
     // The bell entry carries the id rather than a resolved link, so `notificationTarget` can
     // rebuild the destination from the row that is actually there. See `pushNotification`.
     pushNotification({
@@ -2829,7 +2903,7 @@ function applyLiveUpdate(payload) {
                 const msg = Number.isFinite(amt) && amt > 0
                     ? `${formatBalance(amt)} (${coin}) is confirming on chain.`
                     : `Your ${coin} deposit was detected and is confirming.`;
-                showToast('Deposit detected', msg, { tone: 'info', category: 'deposit', depositId: item.id });
+                queueToast({ title: 'Deposit detected', message: msg, tone: 'info', category: 'deposit', depositId: item.id });
             }
         }
 
@@ -3214,7 +3288,7 @@ function paintLiveIndicator() {
         indicator.classList.remove('is-waiting');
         if (stateEl) stateEl.textContent = 'Offline';
         if (ageEl) ageEl.textContent = '';
-        if (syncTrackEl) syncTrackEl.textContent = 'Browser offline · Waiting for network';
+        if (syncTrackEl) syncTrackEl.textContent = 'Browser offline — Waiting for network';
         if (footEl) footEl.textContent = 'Reconnect to resume live updates';
     } else if (failing) {
         indicator.classList.add('is-stale');
@@ -3223,8 +3297,8 @@ function paintLiveIndicator() {
         if (ageEl) ageEl.textContent = ageText;
         if (syncTrackEl) {
             syncTrackEl.textContent = secondsAgo !== null
-                ? `Connection lost · Last synced ${ageText}`
-                : 'Connection lost · Retrying';
+                ? `Connection lost — Last synced ${ageText}`
+                : 'Connection lost — Retrying';
         }
         if (footEl) footEl.textContent = 'Retrying automatically';
     } else {
@@ -3235,19 +3309,19 @@ function paintLiveIndicator() {
             const amt = Number(confirmingDeposit.usd_amount ?? confirmingDeposit.amount_usd ?? confirmingDeposit.amount);
             const coin = String(confirmingDeposit.pay_currency || confirmingDeposit.asset_code || '').toUpperCase();
             const label = Number.isFinite(amt) && amt > 0 ? `${formatBalance(amt)}${coin ? ` ${coin}` : ''}` : (coin || 'Crypto');
-            if (stateEl) stateEl.textContent = `Confirming deposit · ${label}`;
+            if (stateEl) stateEl.textContent = `Confirming deposit — ${label}`;
         } else if (pendingDeposits.length > 0) {
-            if (stateEl) stateEl.textContent = pendingDeposits.length === 1 ? 'Deposit incoming · Waiting' : `${pendingDeposits.length} deposits incoming`;
+            if (stateEl) stateEl.textContent = pendingDeposits.length === 1 ? 'Deposit incoming — Waiting' : `${pendingDeposits.length} deposits incoming`;
         } else if (pendingWithdrawals.length > 0) {
             const firstW = pendingWithdrawals[0];
             const amt = Number(firstW.amount);
-            if (stateEl) stateEl.textContent = Number.isFinite(amt) && amt > 0 ? `Payout processing · ${formatBalance(amt)}` : 'Payout processing';
+            if (stateEl) stateEl.textContent = Number.isFinite(amt) && amt > 0 ? `Payout processing — ${formatBalance(amt)}` : 'Payout processing';
         } else {
             if (stateEl) stateEl.textContent = 'Live';
         }
 
         if (ageEl) ageEl.textContent = ageText;
-        if (syncTrackEl) syncTrackEl.textContent = ageText ? `Connected · Synced ${ageText}` : 'Connected · Syncing';
+        if (syncTrackEl) syncTrackEl.textContent = ageText ? `Connected — Synced ${ageText}` : 'Connected — Syncing';
         if (footEl) footEl.textContent = waiting ? 'Fast polling every 3s while pending' : 'Auto-updates every 8s';
     }
 
@@ -3514,7 +3588,7 @@ function signOut({ leave = false } = {}) {
     }
     lastRenderedCoins = null;
     walletSettingsLoadedToken = '';
-    try { window.localStorage.removeItem('rewardzone:wallet-settings'); } catch {}
+    try { window.localStorage.removeItem('hoodbits:wallet-settings'); } catch {}
     syncAccountControls();
     renderProfileEditor();
 
@@ -3523,7 +3597,7 @@ function signOut({ leave = false } = {}) {
     // on the next reload. So a deliberate sign-out leaves the private area, rather than
     // stranding them on it. `handleUnauthorized` passes `leave: false` because it sends them
     // to sign in itself, which is the better answer for an expired session.
-    if (leave && document.body?.dataset.requiresSession === 'true' && window.RewardZoneSession) {
+    if (leave && document.body?.dataset.requiresSession === 'true' && window.HoodbitsSession) {
         window.location.replace('/');
     }
 }
@@ -3667,8 +3741,8 @@ function handleUnauthorized(error) {
         setAuthMode('login');
         const dialog = document.getElementById('account-dialog');
         if (dialog && !dialog.open) dialog.showModal();
-    } else if (window.RewardZoneSession) {
-        window.RewardZoneSession.goToLogin(window.RewardZoneSession.currentReturnPath());
+    } else if (window.HoodbitsSession) {
+        window.HoodbitsSession.goToLogin(window.HoodbitsSession.currentReturnPath());
     }
     return true;
 }
@@ -3991,37 +4065,75 @@ async function trackOffer(offerId, button) {
  * says "Ada" above a panel that says "Your account" is the kind of small wrongness that
  * makes a whole page feel unfinished.
  */
+/**
+ * Paints the account avatar/name/email into the header and account menu.
+ * Reads from a single `profileState` so the header and menu never disagree.
+ */
+const HB_AVATAR_SVG = `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hoodbits"><defs><linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient><radialGradient id="hb-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#34d399" stop-opacity="0.4"/><stop offset="1" stop-color="#059669" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/><rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/><rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/><text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text><circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/><circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/><circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/><circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/></svg>`;
+const HB_AVATAR_DATA_URL = 'data:image/svg+xml;base64,' + btoa(HB_AVATAR_SVG);
+
+function setAvatarElement(element, avatarData) {
+    if (!element) return;
+    if (avatarData) {
+        // User has custom avatar - replace SVG with img if needed
+        if (element.tagName === 'SVG') {
+            const img = document.createElement('img');
+            img.id = element.id;
+            img.className = element.className;
+            img.width = element.width || 38;
+            img.height = element.height || 38;
+            img.alt = '';
+            img.src = avatarData;
+            element.replaceWith(img);
+            return img;
+        } else {
+            element.src = avatarData;
+            return element;
+        }
+    } else {
+        // No custom avatar - ensure SVG is shown (replace img with SVG if needed)
+        if (element.tagName === 'IMG') {
+            const svgContainer = document.createElement('div');
+            svgContainer.id = element.id;
+            svgContainer.className = element.className;
+            svgContainer.innerHTML = HB_AVATAR_SVG;
+            const svg = svgContainer.firstElementChild;
+            svg.width = element.width || 38;
+            svg.height = element.height || 38;
+            element.replaceWith(svg);
+            return svg;
+        }
+        return element;
+    }
+}
+
 function paintAccountAvatar() {
     const connected = Boolean(getSessionToken());
-    const source = connected && profileState.avatarData ? profileState.avatarData : '/brand.gif';
+    const avatarData = connected && profileState.avatarData ? profileState.avatarData : null;
 
-    // The bare mark is kept for pages that have no account menu. On those it is the whole
-    // account affordance, and hiding it removes a control that does something.
-    const avatar = document.getElementById('account-avatar');
-    if (avatar) {
-        avatar.src = source;
-        avatar.hidden = !connected || document.getElementById('account-menu') !== null;
+    // Header avatar (shown on pages without account menu)
+    const headerAvatar = document.getElementById('account-avatar');
+    if (headerAvatar) {
+        const newEl = setAvatarElement(headerAvatar, avatarData);
+        if (newEl) {
+            newEl.hidden = !connected || document.getElementById('account-menu') !== null;
+        }
     }
 
-    const name = connected ? profileState.displayName.trim() : '';
+    const name = connected ? profileState.displayName?.trim() : '';
     const email = connected ? profileState.email : '';
 
-    // The menu replaces the header's "Sign out" text entirely while signed in, so the two
-    // are never both on screen. That is the duplicate this removes: previously the header
-    // button became "Sign out" on sign-in *and* the settings card had its own, so one page
-    // offered the same destructive action twice.
     const menu = document.getElementById('account-menu');
     if (menu) menu.hidden = !connected;
     const accountButton = document.getElementById('account-button');
     if (accountButton && connected) {
-        // Signed in, the menu owns signing out. The button stays in the DOM for pages that
-        // still need it, but it is not shown on this one.
         accountButton.hidden = document.getElementById('account-menu') !== null;
     }
 
+    // Menu avatars
     for (const id of ['account-menu-avatar', 'account-menu-avatar-lg']) {
-        const image = document.getElementById(id);
-        if (image) image.src = source;
+        const el = document.getElementById(id);
+        if (el) setAvatarElement(el, avatarData);
     }
     for (const id of ['account-menu-name', 'account-menu-header-name']) {
         const element = document.getElementById(id);
@@ -4039,13 +4151,8 @@ function paintAccountAvatar() {
         headerEmailEl.hidden = !statusLabel;
     }
 
-    // Update level display in account menu
     updateAccountMenuLevel();
 
-    // The greeting. Falls back to the address's local part when no display name has been
-    // chosen, because "Welcome back" on its own is a banner and "Welcome back, ada" is a
-    // greeting -- and a new account has no name yet, which is exactly when a greeting is
-    // most welcome. Never rendered signed out.
     const greeting = document.getElementById('account-greeting');
     if (greeting) {
         const salutation = name || (email ? email.split('@')[0] : '');
@@ -4053,10 +4160,6 @@ function paintAccountAvatar() {
         greeting.hidden = !connected || salutation.length === 0;
     }
 
-    // A menu left open across a sign-out would be showing the previous user's name and
-    // address to whoever signs in next on this tab.
-    // The Affiliates panel. Rendered only once the server has actually sent a code, so the panel
-    // never shows an empty box that reads as a broken code.
     renderAffiliatePanel();
 
     if (!connected) closeAccountMenu();
@@ -4243,7 +4346,7 @@ function renderAffiliatePanel() {
             }
         } else {
             if (nextPayout) nextPayout.textContent = affSummary.scheduleLabel || 'Every 2 weeks on Friday';
-            if (countdown) countdown.textContent = '—';
+            if (countdown) countdown.textContent = '⏳';
             if (payoutFill) payoutFill.style.width = '0%';
             if (payoutBar) payoutBar.setAttribute('aria-valuenow', '0');
         }
@@ -4326,6 +4429,38 @@ let notifDraining = false;
 const NOTIF_STAGGER_MS = 1600;
 const NOTIF_QUEUE_MAX = 5;
 
+/** Drops the oldest queued toasts past the cap, keeping the most recent few. */
+function trimNotifQueue() {
+    while (notifQueue.length > NOTIF_QUEUE_MAX) {
+        const dropped = notifQueue.shift();
+        if (dropped) notifQueuedIds.delete(dropped.id);
+    }
+}
+
+/**
+ * Queues a toast to be shown on the stagger, rather than all at once.
+ *
+ * Deposit and withdrawal events are announced through here so a burst -- several
+ * deposits confirming together, or a withdrawal that was returned and then failed --
+ * reads as a calm sequence instead of a wall of cards. Dedupe and the per-event
+ * collapse are left to `showToast` at presentation time: running them here as well
+ * would record the event the moment it is queued and then suppress its own
+ * presentation a second later, and it would let a server notification for the same
+ * event through beside the client one. Presented one at a time, the first wins and
+ * the rest collapse within the window, which is the intended behaviour.
+ */
+function queueToast(options) {
+    if (!options) return;
+    notifQueue.push({
+        id: options.id ?? `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        title: String(options.title || ''),
+        message: String(options.message || ''),
+        opts: options
+    });
+    trimNotifQueue();
+    drainNotifQueue();
+}
+
 function drainNotifQueue() {
     if (notifDraining) return;
     notifDraining = true;
@@ -4369,10 +4504,7 @@ function announceNewNotifications(incoming, known) {
         notifQueuedIds.add(entry.id);
     }
     // A long backlog should not replay forever; keep the most recent few.
-    while (notifQueue.length > NOTIF_QUEUE_MAX) {
-        const dropped = notifQueue.shift();
-        if (dropped) notifQueuedIds.delete(dropped.id);
-    }
+    trimNotifQueue();
     drainNotifQueue();
 }
 
@@ -4586,7 +4718,7 @@ async function exportTransactions() {
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
         const link = document.createElement('a');
         link.href = url;
-        link.download = `rewardzone-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.download = `hoodbits-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -4622,7 +4754,7 @@ async function exportTransactions() {
 async function copyAccountReference() {
     const status = document.getElementById('account-data-status');
     const button = document.getElementById('account-copy-ref-btn');
-    const reference = `RewardZone account ${profileState.accountId || '(id unavailable)'} — ${profileState.email || '(no address on file)'}`;
+    const reference = `Hoodbits account ${profileState.accountId || '(id unavailable)'} · ${profileState.email || '(no address on file)'}`;
 
     try {
         // The async Clipboard API is unavailable on http:// origins other than localhost,
@@ -4886,7 +5018,7 @@ function renderProfileEditor() {
     // change it -- so the page contradicted the control being used. Both are found by attribute
     // rather than by id, so a third picture added later is painted without a matching line here.
     for (const preview of document.querySelectorAll('[data-profile-avatar-preview]')) {
-        preview.src = picture || '/brand.gif';
+        preview.src = picture || HB_AVATAR_DATA_URL;
     }
     if (removeBtn) removeBtn.hidden = !picture || !connected;
     if (avatarInput) avatarInput.disabled = !connected || profileState.saving;
@@ -5181,30 +5313,13 @@ async function saveProfile() {
 
 function handleAccountButton() {
     if (getSessionToken()) {
-        // The explicit choice to sign out, so it also leaves a page that needs a session --
-        // see `signOut`. An expired session is different: the visitor did not choose that,
-        // and is sent to sign in again instead of to the front page.
         signOut({ leave: true });
         setFormMessage('account-message', '');
         return;
     }
-    // On a page that is already the sign-in page, the dialog is right there. On any other
-    // page -- the home page, which is the one place a signed-out visitor can still be -- the
-    // dialog does not exist, so "Connect account" would have been a button that silently did
-    // nothing. It goes to the sign-in page instead, carrying this page along so the visitor
-    // lands back on it afterwards.
-    if (!document.getElementById('account-dialog') && window.RewardZoneSession) {
-        window.RewardZoneSession.goToLogin(window.RewardZoneSession.currentReturnPath());
-        return;
+    if (window.HoodbitsSession) {
+        window.HoodbitsSession.goToLogin(window.HoodbitsSession.currentReturnPath());
     }
-    const email = document.getElementById('account-email');
-    const password = document.getElementById('account-password');
-    if (email) email.value = '';
-    if (password) password.value = '';
-    setFormMessage('account-message', '');
-    setAuthMode('login');
-    const dialog = document.getElementById('account-dialog');
-    if (dialog) dialog.showModal();
 }
 
 /**
@@ -5248,7 +5363,7 @@ function setAuthMode(mode) {
         subtitle.textContent = forgot
             ? 'Enter your email address and we will send you a password reset link.'
             : register
-                ? 'Create your RewardZone account to start earning and withdrawing.'
+                ? 'Create your Hoodbits account to start earning and withdrawing.'
                 : 'Sign in to see your balance, complete offers, and move money.';
     }
 
@@ -5265,10 +5380,10 @@ function setAuthMode(mode) {
 
     if (document.body?.classList.contains('login-page')) {
         document.title = forgot
-            ? 'Reset password | RewardZone'
+            ? 'Reset password | Hoodbits'
             : register
-                ? 'Create account | RewardZone'
-                : 'Sign in | RewardZone';
+                ? 'Create account | Hoodbits'
+                : 'Sign in | Hoodbits';
     }
 
     // The password row is hidden during a reset. The `hidden` attribute is enough
@@ -5395,8 +5510,8 @@ async function loadLegalDocument(docKey) {
     } catch {
         const fallback = document.createElement('p');
         fallback.textContent = key === 'privacy'
-            ? 'We collect only the account, session, and payment details required to operate RewardZone and process your deposits and withdrawals.'
-            : 'By creating a RewardZone account, you agree to provide accurate account information, comply with applicable laws, and abide by our offer and payout rules.';
+            ? 'We collect only the account, session, and payment details required to operate Hoodbits and process your deposits and withdrawals.'
+            : 'By creating a Hoodbits account, you agree to provide accurate account information, comply with applicable laws, and abide by our offer and payout rules.';
         body.replaceChildren(fallback);
     }
 }
@@ -5665,7 +5780,7 @@ function checkMagicLinkReturn() {
     let fragment = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     if (!fragment) {
         const query = new URLSearchParams(window.location.search);
-        const pending = window.RewardZoneSession?.peekReturnTo?.() || query.get('ReturnUrl') || query.get('next');
+        const pending = window.HoodbitsSession?.peekReturnTo?.() || query.get('ReturnUrl') || query.get('next');
         const hashIndex = typeof pending === 'string' ? pending.indexOf('#') : -1;
         if (hashIndex !== -1) fragment = pending.slice(hashIndex + 1);
     }
@@ -5760,9 +5875,9 @@ function completeSignIn(data) {
     // the dialog over a page they were already on -- no destination was named and the right
     // answer is to stay where they are, because the page behind the form is the one they
     // were already using.
-    const onward = window.RewardZoneSession
-        ? (window.RewardZoneSession.consumeReturnTo()
-            || (window.RewardZoneSession.isLoginPath() ? '/account' : null))
+    const onward = window.HoodbitsSession
+        ? (window.HoodbitsSession.consumeReturnTo()
+            || (window.HoodbitsSession.isLoginPath() ? '/account' : null))
         : null;
     if (onward) {
         window.location.replace(onward);
@@ -5941,7 +6056,7 @@ function applyBalance(balance, demoBalance) {
  * `login.html`, and a header there would be clutter.
  *
  * The test-only figure is a caveat on the balance rather than part of it, so it is set apart and
- * hidden at zero: "spendable and withdrawable · $0.00 is test-only" reads as one administrative
+ * hidden at zero: "spendable and withdrawable — $0.00 is test-only" reads as one administrative
  * sentence, and the fact that matters -- that the number above is real money -- passes over.
  */
 function paintBalanceCluster(balance, demoBalance) {
@@ -5989,12 +6104,12 @@ let rewardsRefreshInFlight = null;
 let rewardsNextExpiryReloadAt = 0;
 
 const REWARD_ROW_META = {
-    daily_reload: { icon: '⚡', cls: 'is-blue', subPrefix: 'Today:' },
-    level_rewards: { icon: '🛡️', cls: 'is-purple', subPrefix: 'Pending:' },
-    instant_rakeback: { icon: '↻', cls: '', subPrefix: 'Pending:' },
+    daily_reload: { icon: '🎁', cls: 'is-blue', subPrefix: 'Today:' },
+    level_rewards: { icon: '🛡︝', cls: 'is-purple', subPrefix: 'Pending:' },
+    instant_rakeback: { icon: '💰', cls: '', subPrefix: 'Pending:' },
     daily_rakeback: { icon: '1', cls: 'is-blue', subPrefix: 'Pending:' },
     weekly_rakeback: { icon: '7', cls: 'is-pink', subPrefix: 'Pending:' },
-    monthly_rakeback: { icon: '🎁', cls: 'is-amber', subPrefix: 'Pending:' }
+    monthly_rakeback: { icon: '🎝', cls: 'is-amber', subPrefix: 'Pending:' }
 };
 
 function formatRewardsCountdown(ms) {
@@ -6174,7 +6289,7 @@ async function updateAccountMenuLevel() {
         if (tierBadge) {
             tierBadge.textContent = emoji;
             tierBadge.dataset.tier = tier;
-            tierBadge.title = `${tier} — Level ${level}`;
+            tierBadge.title = `${tier} · Level ${level}`;
             tierBadge.hidden = false;
         }
         if (tierEl) {
@@ -6244,7 +6359,7 @@ const LEVEL_EARN_GUIDE_FALLBACK = [
     { label: 'Log in daily', icon: '📅', amount: 50, unit: 'once a day' },
     { label: 'Wager', icon: '🎲', amount: 1, unit: 'per $1 wagered' },
     { label: 'Complete a survey', icon: '📝', amount: 25, unit: 'per survey' },
-    { label: 'Redeem a promo code', icon: '🎟️', amount: 100, unit: 'per code' },
+    { label: 'Redeem a promo code', icon: '🎟︝', amount: 100, unit: 'per code' },
     { label: 'Refer a friend', icon: '🤝', amount: 500, unit: 'when they sign up' },
     { label: 'Referral activity', icon: '📈', amount: null, unit: '10% of the XP your referrals earn' }
 ];
@@ -6322,6 +6437,60 @@ function renderAccountLevelCard(info) {
         );
     }
 
+    // Mirror the same level answer into the profile panel's own card.
+    const profileSection = document.getElementById('profile-level');
+    if (profileSection) {
+        profileSection.hidden = false;
+        profileSection.dataset.tier = info.tier;
+        profileSection.style.setProperty('--level-accent', accent);
+        setText('profile-level-emoji', info.emoji);
+        setText('profile-level-number', String(info.level));
+        setText('profile-level-title', info.tier);
+        setText('profile-level-sub', `Level ${info.level} · ${info.levelInTier} of ${info.levelsInTier} in this tier`);
+        setText('profile-level-xp-chip', `${number(info.xp)} XP`);
+        setText('profile-level-progress-copy', info.atMaxLevel
+            ? `${number(info.xp)} XP · maximum level`
+            : `${number(info.progressXp)} / ${number(info.progressMax)} XP this level`);
+        setText('profile-level-progress-percent', `${info.progressPercent}%`);
+        setText('profile-level-next-level', info.atMaxLevel
+            ? 'You have reached the top level.'
+            : info.hasXpToNext
+                ? `${number(info.xpToNext)} XP to Level ${info.level + 1}`
+                : '');
+        setText('profile-level-lifetime', number(info.lifetimeXp));
+        setText('profile-level-rakeback', `${info.rakebackMultiplier.toFixed(1)}×`);
+        setText('profile-level-level-stat', `${info.level} / 50`);
+
+        const profileFill = document.getElementById('profile-level-fill');
+        if (profileFill) profileFill.style.width = `${info.progressPercent}%`;
+
+        const profileBar = document.getElementById('profile-level-bar');
+        if (profileBar) {
+            profileBar.setAttribute('aria-valuenow', String(info.progressPercent));
+            profileBar.setAttribute(
+                'aria-valuetext',
+                info.atMaxLevel
+                    ? `Level ${info.level}, maximum level reached`
+                    : `Level ${info.level}, ${info.progressPercent}% to level ${info.level + 1}, ${number(info.xpToNext)} XP remaining`
+            );
+        }
+
+        const profileNext = document.getElementById('profile-level-next');
+        if (profileNext) {
+            if (info.nextTier && !info.atMaxLevel) {
+                const tier = info.nextTier;
+                profileNext.hidden = false;
+                setText('profile-level-next-icon', tier.emoji);
+                setText(
+                    'profile-level-next-text',
+                    `Next up: ${tier.name} at Level ${tier.minLevel} · ${tier.rakebackMultiplier.toFixed(1)}× rakeback. ${number(tier.xpAway)} XP to go.`
+                );
+            } else {
+                profileNext.hidden = true;
+            }
+        }
+    }
+
     const next = document.getElementById('account-level-next');
     if (next) {
         if (info.nextTier && !info.atMaxLevel) {
@@ -6330,7 +6499,7 @@ function renderAccountLevelCard(info) {
             setText('account-level-next-icon', tier.emoji);
             setText(
                 'account-level-next-text',
-                `Next up: ${tier.name} at Level ${tier.minLevel} — ${tier.rakebackMultiplier.toFixed(1)}× rakeback. ${number(tier.xpAway)} XP to go.`
+                `Next up: ${tier.name} at Level ${tier.minLevel} · ${tier.rakebackMultiplier.toFixed(1)}× rakeback. ${number(tier.xpAway)} XP to go.`
             );
         } else {
             next.hidden = true;
@@ -6348,7 +6517,7 @@ function renderAccountLevelCard(info) {
         const icon = document.createElement('span');
         icon.className = 'account-level-earn-icon';
         icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = String(entry.icon || '✦');
+        icon.textContent = String(entry.icon || '🎁');
 
         const copy = document.createElement('span');
         copy.className = 'account-level-earn-copy';
@@ -6423,7 +6592,7 @@ function rewardsPlaceholderRow(kind) {
     const icon = document.createElement('span');
     icon.className = 'rewards-row-icon';
     icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = kind === 'error' ? '!' : '…';
+    icon.textContent = kind === 'error' ? '!' : '⏳';
     const info = document.createElement('div');
     info.className = 'rewards-row-info';
     const title = document.createElement('span');
@@ -6484,7 +6653,7 @@ function renderRewardsList() {
     list.replaceChildren();
 
     for (const item of rewardsState) {
-        const meta = REWARD_ROW_META[item.type] || { icon: '★', cls: '', subPrefix: 'Pending:' };
+        const meta = REWARD_ROW_META[item.type] || { icon: '🎁', cls: '', subPrefix: 'Pending:' };
         const label = String(item.label || item.type || 'Reward');
         const pending = Math.max(0, Number(item.pending) || 0);
         const remainingMs = rewardsRemainingMs(item, now);
@@ -6560,7 +6729,7 @@ function renderAccountRewards() {
         const icon = document.createElement('div');
         icon.className = 'account-reward-icon';
         icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = rewardsError ? '!' : '…';
+        icon.textContent = rewardsError ? '!' : '⏳';
         const info = document.createElement('div');
         info.className = 'account-reward-info';
         const title = document.createElement('h3');
@@ -6587,7 +6756,7 @@ function renderAccountRewards() {
     let pendingTotal = 0;
 
     for (const item of rewardsState) {
-        const meta = REWARD_ROW_META[item.type] || { icon: '★', cls: '', subPrefix: 'Pending:' };
+        const meta = REWARD_ROW_META[item.type] || { icon: '🎁', cls: '', subPrefix: 'Pending:' };
         const label = String(item.label || item.type || 'Reward');
         const pending = Math.max(0, Number(item.pending) || 0);
         const remainingMs = rewardsRemainingMs(item, now);
@@ -6694,7 +6863,7 @@ const WALLET_SETTINGS_DEFAULT = {
 function readWalletSettings() {
     let stored = {};
     try {
-        stored = JSON.parse(window.localStorage.getItem('rewardzone:wallet-settings') || '{}') || {};
+        stored = JSON.parse(window.localStorage.getItem('hoodbits:wallet-settings') || '{}') || {};
     } catch {
         // Unreadable or full. The defaults are correct for a reader who has never set anything,
         // so there is nothing to report and nothing to repair.
@@ -6719,7 +6888,7 @@ function readWalletSettings() {
 /** Writes the settings back, whole, so a half-written object cannot leave a stale key behind. */
 function writeWalletSettings(settings) {
     try {
-        window.localStorage.setItem('rewardzone:wallet-settings', JSON.stringify(settings));
+        window.localStorage.setItem('hoodbits:wallet-settings', JSON.stringify(settings));
     } catch {
         // Applied for this visit either way -- the reader sees the change immediately. It just
         // will not survive a reload, which is the honest consequence of storage being unavailable.
@@ -6929,45 +7098,49 @@ function closeProfileDialog() {
  *
  * A list rather than a query of the markup, because the two things that have to agree -- the
  * strip and the panels -- are checked against each other by `initAccountTabs`, and a single
- * declaration is the only place a name is written down. Three names, and they happen to sort to
- * themselves; that is a coincidence and not the property being relied on.
+ * declaration is the only place a name is written down.
  */
 const ACCOUNT_TABS = [
-    { name: 'account', label: 'Account', path: '/account' },
-    { name: 'affiliates', label: 'Affiliates', path: '/account/affiliates' },
-    { name: 'transactions', label: 'Transactions', path: '/account/transactions' },
-    { name: 'owner', label: 'Owner', path: '/account#owner' },
-    { name: 'promo-codes', label: 'Promo Codes', path: '/account#promo-codes' }
+    { name: 'profile', label: 'Profile', path: '/account/profile' },
+    { name: 'settings', label: 'Settings', path: '/account/settings' },
+    { name: 'history', label: 'History', path: '/account/history' }
 ];
 
 /**
- * The tab a path names, or `account` when the path names none.
+ * The tab a path names, or `profile` when the path names none.
  *
  * The path is the reason the strip exists. A reader sent a link to their transactions should land
  * on their transactions, not on the top of a page with the list hidden underneath.
  *
  * Sub-paths collapse onto their section, because a receipt email or a notification points at
- * `/transactions/deposits` rather than at the bare list, and a link that lands on the Account tab
+ * `/account/history/deposits` rather than at the bare list, and a link that lands on the Account tab
  * with the list hidden appears to do nothing.
  *
- * `/account/profile` is deliberately not a tab. The profile is a form you open from a row on the
- * Account tab rather than a section you go to, so the path falls through to Account and
- * `initAccountTabs` opens the editor on arrival. A tab called "profile" hiding a form is what
- * this stops being.
+ * `/account/profile` is the Profile tab.
+ * `/account/settings` is the Settings tab.
+ * `/account/history` and `/account/history/bets` is the History tab (bets sub-tab).
+ * `/account/history/deposits`, `/account/history/withdrawals`, `/account/history/tips` are History tab with specific sub-tabs.
  *
- * Anything not named is Account. A path is not a claim about a section unless it is one of these,
+ * Anything not named is Profile. A path is not a claim about a section unless it is one of these,
  * and `/account/unknown` has to keep meaning what `/account` has always meant.
  */
 function accountTabFromPath(pathname = window.location.pathname, hash = window.location.hash, search = window.location.search) {
-    // The hash first, then the path, then a `?tab=` query. A hash survives a route change and a
-    // path does not, and a link written by an older version of this page is a hash. `?tab=` is
-    // read so an incoming link (a referral notice, an old bookmark) still lands on the right
-    // section -- but the tab is not written back to the address, so switching tabs never shows
-    // up in the URL.
+    // The hash first, then a `?tab=` query, then the path. The hash and the query are read only
+    // so an incoming link written by an older version of this page (a referral notice, a saved
+    // bookmark) still lands on the right section; the path is what this page writes, and a load
+    // of `/account/profile` has to beat a stale `#settings` left in the address bar.
     const fromHash = String(hash || '').replace(/^#/, '').split(/[/?]/)[0];
     const known = ACCOUNT_TABS.map((tab) => tab.name);
 
-    if (fromHash && known.includes(fromHash)) return fromHash;
+    if (fromHash) {
+        if (known.includes(fromHash)) return fromHash;
+        // A record hash (`#history-deposit-88`) or a legacy tab hash still names a section.
+        const mapped = ACCOUNT_TAB_HASHES[fromHash];
+        if (mapped && known.includes(mapped)) return mapped;
+        if (fromHash.startsWith('history')) return 'history';
+        if (fromHash.startsWith('profile')) return 'profile';
+        if (fromHash.startsWith('settings')) return 'settings';
+    }
 
     let fromQuery = '';
     try {
@@ -6976,65 +7149,739 @@ function accountTabFromPath(pathname = window.location.pathname, hash = window.l
         fromQuery = '';
     }
     if (fromQuery && known.includes(fromQuery)) return fromQuery;
+    if (fromQuery) {
+        const mapped = ACCOUNT_TAB_HASHES[fromQuery];
+        if (mapped && known.includes(mapped)) return mapped;
+    }
 
     const segments = String(pathname || '').split('/').filter(Boolean);
-    if (segments[0] !== 'account' && segments[0] !== 'transactions') return 'account';
+    if (segments[0] !== 'account' && segments[0] !== 'transactions') return 'profile';
     // `/transactions/...` is the old address for the list; `/account/transactions` is the tab's.
-    if (segments[0] === 'transactions') return 'transactions';
+    // Both are kept because every notification and receipt written before the rename points at
+    // them, and `/account/transactions` in particular has to open History rather than Profile.
+    if (segments[0] === 'transactions') return 'history';
+    if (segments[1] === 'transactions') return 'history';
 
-    return known.includes(segments[1]) ? segments[1] : 'account';
+    if (segments[1] === 'history') return 'history';
+    return known.includes(segments[1]) ? segments[1] : 'profile';
 }
 
 /**
- * The fragments that used to be the only way to a section, and the tab each one now means.
- *
- * `/account#profile-settings` is a bookmark and an address in the wild. The profile is a dialog
- * now rather than a panel, so the browser's own fragment handling cannot open it -- and the hash
- * selecting a tab is not enough either, because the tab is not where the editor is. The hash has
- * to select Account *and* open the editor.
- *
- * Kept as a table rather than handled ad hoc so the set of old addresses is written down once, and
- * a bookmark that has not been seen before can be found by adding a line rather than by reading
- * the whole of `initAccountTabs`.
+ * Legacy hash -> new tab mapping.
  */
 const ACCOUNT_TAB_HASHES = {
-    'profile-settings': 'account',
-    'profile': 'account',
-    history: 'transactions',
-    'history-deposits': 'transactions',
-    'history-withdrawals': 'transactions',
-    'history-rewards': 'transactions',
-    affiliates: 'affiliates',
-    referral: 'affiliates',
-    'promo-codes': 'promo-codes'
+    'profile-settings': 'settings',
+    profile: 'profile',
+    settings: 'settings',
+    history: 'history',
+    'history-bets': 'history',
+    'history-deposits': 'history',
+    'history-withdrawals': 'history',
+    'history-tips': 'history',
+    'history-rewards': 'history',
+    affiliates: 'profile',
+    referral: 'profile',
+    'promo-codes': 'profile'
 };
+
+/** The history sub-tabs, in the order the strip renders them. */
+const HISTORY_SUB_TABS = ['bets', 'deposits', 'withdrawals', 'tips'];
+
+/**
+ * Which history sub-tab the address names.
+ *
+ * `/account/history` is bets; the rest are the sub-tab's own path. A legacy record hash
+ * (`#history-deposit-88`) selects the list that row belongs to, so an old notification opens
+ * the right table even though the row itself is rendered by this page's own tables.
+ */
+function historySubTabFromPath(pathname = window.location.pathname, hash = window.location.hash) {
+    const segments = String(pathname || '').split('/').filter(Boolean);
+    if (segments[0] === 'account' && segments[1] === 'history' && HISTORY_SUB_TABS.includes(segments[2])) {
+        return segments[2];
+    }
+    // The pre-rename addresses. `/account/transactions/deposits` and `/transactions/deposits`
+    // both name the same list as `/account/history/deposits`.
+    if (segments[0] === 'account' && segments[1] === 'transactions' && HISTORY_SUB_TABS.includes(segments[2])) {
+        return segments[2];
+    }
+    if (segments[0] === 'transactions' && HISTORY_SUB_TABS.includes(segments[1])) {
+        return segments[1];
+    }
+    const raw = String(hash || '').replace(/^#/, '');
+    if (raw.startsWith('history-deposit')) return 'deposits';
+    if (raw.startsWith('history-withdrawal')) return 'withdrawals';
+    if (raw.startsWith('history-tip')) return 'tips';
+    return 'bets';
+}
 
 /**
  * The account page's tab strip.
  *
  * A real tablist, so the keyboard contract is the one a tablist has: one tab in the page's tab
- * order, arrows move between them, Home and End jump to the ends. Four focusable buttons is the
- * pattern that looks right and strands a keyboard user on the Account tab.
+ * order, arrows move between them, Home and End jump to the ends. Three focusable buttons is the
+ * pattern that looks right and strands a keyboard user on the Profile tab.
  *
  * A tab change is a history entry rather than a document load, so Back returns to the previous
- * tab instead of leaving the page -- which is the whole reason a tab has an address.
+ * tab instead of leaving the page -- which is the whole reason a tab has an address. The tab is
+ * written as a path (`/account/profile`, `/account/settings`, `/account/history`), never as a
+ * `?tab=` parameter, so a copied address reads like a place and a reload lands on the same tab.
  */
+function initAccountTabs() {
+    const tabs = [...document.querySelectorAll('[data-account-tab]')];
+    if (!tabs.length) return;
+
+    const strip = tabs[0].closest('[role="tablist"]');
+    if (!strip) return;
+
+    const named = ACCOUNT_TABS.map((tab) => tab.name);
+    const panels = named
+        .map((name) => document.getElementById(`account-panel-${name}`))
+        .filter(Boolean);
+
+    const inMarkup = tabs.map((tab) => tab.dataset.accountTab);
+    if (
+        panels.length !== named.length
+        || inMarkup.length !== named.length
+        || named.some((name) => !inMarkup.includes(name))
+    ) {
+        console.error('Account tabs and panels do not match; the strip has been left alone.');
+        return;
+    }
+
+    const activate = (name, { focus = false } = {}) => {
+        for (const tab of tabs) {
+            const on = tab.dataset.accountTab === name;
+            tab.setAttribute('aria-selected', String(on));
+            tab.tabIndex = on ? 0 : -1;
+            tab.classList.toggle('is-active', on);
+            if (on && focus) tab.focus();
+        }
+        for (const panel of panels) {
+            const show = panel.id === `account-panel-${name}`;
+            panel.hidden = !show;
+            if (show) panel.scrollTop = 0;
+        }
+        window.dispatchEvent(new CustomEvent('offerNetwork:accountTab', { detail: name }));
+    };
+
+    // Shows a tab and writes the matching path. `push` is false when the address has already
+    // been changed -- Back/Forward, or the initial activation on load.
+    const showTab = (name, { push = true, focus = false } = {}) => {
+        const definition = ACCOUNT_TABS.find((tab) => tab.name === name);
+        if (!definition) return;
+        if (push) {
+            try {
+                if (window.location.pathname !== definition.path) {
+                    window.history.pushState({ tab: name }, '', definition.path);
+                }
+            } catch {
+                // A sandboxed origin with no history to write; the panel still switched.
+            }
+        }
+        activate(name, { focus });
+    };
+
+    strip.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-account-tab]');
+        if (!button) return;
+        showTab(button.dataset.accountTab);
+    });
+
+    for (const tab of tabs) {
+        tab.addEventListener('keydown', (event) => {
+            const from = tabs.indexOf(tab);
+            let next = null;
+            if (event.key === 'ArrowRight') next = (from + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            if (next === null) return;
+            event.preventDefault();
+            showTab(tabs[next].dataset.accountTab, { focus: true });
+        });
+    }
+
+    // The panel that needs data asks for it here, once, so every route into the tab -- click,
+    // keyboard, Back/Forward, first load -- loads the same thing. The history sub-tab is read
+    // from the address at the moment the panel opens, so `/account/history/deposits` opens the
+    // deposits table rather than defaulting to bets.
+    window.addEventListener('offerNetwork:accountTab', (event) => {
+        if (event.detail === 'profile') {
+            loadProfileStats();
+        } else if (event.detail === 'history') {
+            initHistorySubTabs();
+            if (typeof activateHistorySubTab === 'function') {
+                activateHistorySubTab(historySubTabFromPath(), { updateUrl: false });
+            }
+        }
+    });
+
+    // Back and Forward move between tabs because each one is a history entry. The path is the
+    // only source of truth, so a popstate that is not an account path is left alone.
+    window.addEventListener('popstate', () => {
+        const segments = String(window.location.pathname || '').split('/').filter(Boolean);
+        if (segments[0] !== 'account' && segments[0] !== 'transactions') return;
+        activate(accountTabFromPath());
+    });
+
+    // First load. `/account` itself defaults to Profile, and every other account path names its
+    // own tab.
+    activate(accountTabFromPath());
+
+    // An older address may carry the tab as `?tab=` or as a bare hash. Both are rewritten to the
+    // path form once, so the reader ends up on the canonical address and a reload keeps working.
+    try {
+        const url = new URL(window.location.href);
+        let changed = false;
+        const queryTab = url.searchParams.get('tab');
+        if (queryTab) {
+            const mapped = ACCOUNT_TAB_HASHES[queryTab] || queryTab;
+            const definition = ACCOUNT_TABS.find((tab) => tab.name === mapped);
+            if (definition) url.pathname = definition.path;
+            url.searchParams.delete('tab');
+            changed = true;
+        }
+        const bareHash = url.hash.replace(/^#/, '');
+        if (bareHash && !bareHash.startsWith('history-') && (named.includes(bareHash) || ACCOUNT_TAB_HASHES[bareHash])) {
+            const mapped = ACCOUNT_TAB_HASHES[bareHash] || bareHash;
+            const definition = ACCOUNT_TABS.find((tab) => tab.name === mapped);
+            if (definition) url.pathname = definition.path;
+            url.hash = '';
+            changed = true;
+        }
+        if (changed) {
+            window.history.replaceState({ tab: accountTabFromPath(url.pathname, url.hash, url.search) }, '', url.pathname + url.search + url.hash);
+        }
+    } catch {
+        // A sandboxed origin with no history to rewrite; the panels still switched.
+    }
+}
+
+/** Sync owner-only UI elements. */
 function syncOwnerVisibility() {
     const isOwner = Boolean(profileState.isOwner && getSessionToken());
     const ownerBadge = document.getElementById('account-owner-badge');
     if (ownerBadge) ownerBadge.hidden = !isOwner;
-    const ownerTab = document.getElementById('account-tab-owner');
-    if (ownerTab) ownerTab.hidden = !isOwner;
-    const promoTab = document.getElementById('account-tab-promo-codes');
-    if (promoTab) promoTab.hidden = !isOwner;
-    if (!isOwner) {
-        const ownerPanel = document.getElementById('account-panel-owner');
-        if (ownerPanel) ownerPanel.hidden = true;
-        const promoPanel = document.getElementById('account-panel-promo-codes');
-        if (promoPanel) promoPanel.hidden = true;
-    } else {
-        initOwnerConsole();
+}
+
+// ========================================================================
+// Profile Stats Loading
+// ========================================================================
+
+async function loadProfileStats() {
+    if (window._profileStatsLoading) return;
+    window._profileStatsLoading = true;
+    try {
+        const token = getSessionToken();
+        if (!token) return;
+        const res = await fetch('/api/user/stats', { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) throw new Error('Failed to load stats');
+        const data = await res.json();
+        renderProfileStats(data);
+    } catch (err) {
+        console.error('Failed to load profile stats:', err);
+    } finally {
+        window._profileStatsLoading = false;
     }
+}
+
+function renderProfileStats(data) {
+    // Display name & username
+    const displayNameEl = document.getElementById('profile-display-name');
+    const usernameEl = document.getElementById('profile-username');
+    const joinedDateEl = document.getElementById('profile-joined-date');
+    
+    if (displayNameEl) displayNameEl.textContent = data.displayName || 'Your account';
+    if (usernameEl) usernameEl.textContent = `@${data.username}`;
+    if (joinedDateEl) {
+        const date = new Date(data.joinedAt);
+        joinedDateEl.textContent = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        joinedDateEl.dateTime = date.toISOString();
+    }
+
+    // Stat cards
+    const statEls = {
+        'stat-total-bets': formatNumber(data.totalBets || 0),
+        'stat-total-wagered': formatCurrency(data.totalWagered || 0),
+        'stat-highest-win': formatCurrency(data.highestWin || 0),
+        'stat-rakeback-earned': formatCurrency(data.rakebackEarned || 0),
+        'stat-wins': formatNumber(data.wins || 0),
+        'stat-losses': formatNumber(data.losses || 0)
+    };
+    Object.entries(statEls).forEach(([id, value]) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    });
+
+    // By-game table
+    const tbody = document.getElementById('games-table-body');
+    if (tbody && data.byGame && data.byGame.length) {
+        tbody.innerHTML = data.byGame.map(game => `
+            <tr>
+                <td>
+                    <div class="game-cell">
+                        <span class="game-icon">${getGameIcon(game.game)}</span>
+                        <span class="game-name">${formatGameName(game.game)}</span>
+                    </div>
+                </td>
+                <td class="stat-number">${formatNumber(game.bets)}</td>
+                <td class="stat-number">${formatCurrency(game.wagered)}</td>
+                <td>
+                    <div class="share-bar">
+                        <div class="share-bar-fill">
+                            <div class="share-bar-fill-inner" style="width: ${game.share.toFixed(1)}%"></div>
+                        </div>
+                        <span class="share-bar-text">${game.share.toFixed(1)}%</span>
+                    </div>
+                </td>
+                <td class="stat-number">${formatCurrency(game.highestWin)}</td>
+            </tr>
+        `).join('');
+    } else if (tbody) {
+        tbody.innerHTML = '<tr class="games-table-empty"><td colspan="5">No casino activity yet</td></tr>';
+    }
+}
+
+function getGameIcon(game) {
+    const icons = {
+        dice: '??', coinflip: '??', limbo: '??', crash: '??',
+        plinko: '??', slots: '??', roulette: '??', wheel: '??',
+        keno: '??', dragon_tiger: '??', sic_bo: '??', baccarat: '??', rps: '??'
+    };
+    return icons[game] || '??';
+}
+
+function formatGameName(game) {
+    const names = {
+        dice: 'Dice', coinflip: 'Coinflip', limbo: 'Limbo', crash: 'Crash',
+        plinko: 'Plinko', slots: 'Slots', roulette: 'Roulette', wheel: 'Wheel',
+        keno: 'Keno', dragon_tiger: 'Dragon Tiger', sic_bo: 'Sic Bo', baccarat: 'Baccarat', rps: 'Rock Paper Scissors'
+    };
+    return names[game] || game;
+}
+
+function formatNumber(n) {
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+    return String(n);
+}
+
+function formatCurrency(n) {
+    return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// ========================================================================
+// History Sub-tabs
+// ========================================================================
+
+let historySubTabState = {
+    bets: { page: 0, loading: false },
+    deposits: { page: 0, loading: false },
+    withdrawals: { page: 0, loading: false },
+    tips: { page: 0, loading: false }
+};
+
+// Set by `initHistorySubTabs` once the strip is wired. The account-tab handler calls it to open
+// the sub-tab the address names, so there is one implementation of "show this list" rather than
+// a second one that only runs on first load.
+let activateHistorySubTab = null;
+
+function initHistorySubTabs() {
+    if (window._historySubTabsInitialized) return;
+    window._historySubTabsInitialized = true;
+
+    const tabs = [...document.querySelectorAll('[data-history-subtab]')];
+    if (!tabs.length) return;
+
+    const strip = tabs[0].closest('[role="tablist"]');
+    if (!strip) return;
+
+    const named = HISTORY_SUB_TABS;
+    const panels = named
+        .map((name) => document.getElementById(`history-panel-${name}`))
+        .filter(Boolean);
+
+    // The address for a sub-tab. Bets is the bare history path, which is what makes
+    // `/account/history` open on bets without a redirect.
+    const historySubTabPath = (name) => {
+        if (name === 'bets') return '/account/history';
+        return `/account/history/${name}`;
+    };
+
+    const activate = (name, { updateUrl = true } = {}) => {
+        const target = named.includes(name) ? name : 'bets';
+        for (const tab of tabs) {
+            const on = tab.dataset.historySubtab === target;
+            tab.setAttribute('aria-selected', String(on));
+            tab.tabIndex = on ? 0 : -1;
+            tab.classList.toggle('is-active', on);
+        }
+        for (const panel of panels) {
+            const show = panel.id === `history-panel-${target}`;
+            panel.hidden = !show;
+            if (show) panel.scrollTop = 0;
+        }
+        loadHistoryTab(target);
+        if (updateUrl) {
+            const path = historySubTabPath(target);
+            try {
+                // A click on the tab already showing is not a new place, so it replaces rather
+                // than pushing a duplicate entry. A move to a different list is a new place.
+                if (window.location.pathname === path) {
+                    window.history.replaceState({ historySubTab: target }, '', path);
+                } else {
+                    window.history.pushState({ historySubTab: target }, '', path);
+                }
+            } catch {
+                // A sandboxed origin with no history to write; the panel still switched.
+            }
+        }
+    };
+
+    activateHistorySubTab = activate;
+
+    strip.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-history-subtab]');
+        if (!button) return;
+        activate(button.dataset.historySubtab);
+    });
+
+    for (const tab of tabs) {
+        tab.addEventListener('keydown', (event) => {
+            const from = tabs.indexOf(tab);
+            let next = null;
+            if (event.key === 'ArrowRight') next = (from + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            if (next === null) return;
+            event.preventDefault();
+            activate(tabs[next].dataset.historySubtab);
+        });
+    }
+}
+
+async function loadHistoryTab(tab, page = 0) {
+    const state = historySubTabState[tab];
+    if (!state || state.loading) return;
+    state.loading = true;
+    state.page = page;
+
+    const tbody = document.getElementById(`${tab}-table-body`);
+    const pagination = document.getElementById(`${tab}-pagination`);
+    const pageStatus = document.getElementById(`${tab}-page-status`);
+    const pagePrev = document.getElementById(`${tab}-page-prev`);
+    const pageNext = document.getElementById(`${tab}-page-next`);
+
+    if (tbody) tbody.innerHTML = '<tr class="history-empty-row"><td colspan="7">Loading&hellip;</td></tr>';
+    if (pagination) pagination.hidden = true;
+
+    try {
+        const token = getSessionToken();
+        if (!token) throw new Error('Not signed in');
+
+        let url = '/api/user/transactions';
+        if (tab === 'bets') {
+            url = `/api/user/casino/history?limit=20&offset=${page * 20}`;
+        } else {
+            url += `?tab=${tab}&limit=20&offset=${page * 20}`;
+        }
+
+        const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) throw new Error('Failed to load history');
+        const data = await res.json();
+
+        if (tab === 'bets') {
+            renderBetsTable(tbody, data.history || []);
+            updatePagination(pagination, pageStatus, pagePrev, pageNext, page, data.total || 0, 20);
+        } else {
+            renderTransactionsTable(tbody, data.transactions || [], tab);
+            updatePagination(pagination, pageStatus, pagePrev, pageNext, page, data.total || 0, 20);
+            scrollToHistoryHash();
+        }
+    } catch (err) {
+        console.error(`Failed to load ${tab} history:`, err);
+        if (tbody) tbody.innerHTML = `<tr class="history-empty-row"><td colspan="7">Failed to load</td></tr>`;
+    } finally {
+        state.loading = false;
+    }
+}
+
+function renderBetsTable(tbody, bets) {
+    if (!tbody) return;
+    if (!bets.length) {
+        tbody.innerHTML = '<tr class="history-empty-row"><td colspan="7">No bets yet</td></tr>';
+        return;
+    }
+    tbody.innerHTML = bets.map(bet => `
+        <tr>
+            <td>${formatGameName(bet.game)}</td>
+            <td>${formatCurrency(bet.bet)}</td>
+            <td>${Number(bet.multiplier || 0).toFixed(2)}&times;</td>
+            <td>${formatCurrency(bet.payout)}</td>
+            <td><span class="bet-result ${bet.win ? 'is-win' : bet.push ? 'is-push' : 'is-loss'}">${bet.win ? 'Win' : bet.push ? 'Push' : 'Loss'}</span></td>
+            <td>#${bet.betNumber}</td>
+            <td>${formatDateTime(bet.createdAt)}</td>
+        </tr>
+    `).join('');
+}
+
+function renderTransactionsTable(tbody, transactions, tab) {
+    if (!tbody) return;
+    if (!transactions.length) {
+        const emptyMessages = {
+            deposits: 'No deposits yet',
+            withdrawals: 'No withdrawals yet',
+            tips: 'No tips yet'
+        };
+        tbody.innerHTML = `<tr class="history-empty-row"><td colspan="5">${emptyMessages[tab] || 'No transactions'}</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = transactions.map(tx => {
+        // The tab names the list, and `tx.type` names the row. The API answers `deposit` and
+        // `withdrawal` for those two lists, so the row type is the reliable discriminator --
+        // matching on the tab alone left withdrawals with no layout at all.
+        const isDeposit = tab === 'deposits' || tx.type === 'deposit';
+        const isWithdrawal = tab === 'withdrawals' || tx.type === 'withdrawal';
+        const isTip = tab === 'tips' || tx.type === 'tip' || tx.type === 'tip_received';
+        // The id a notification's `#history-...` fragment points at. Built by the same helper
+        // that writes the href, so the two cannot drift.
+        const rowId = isDeposit ? historyRowId('deposit', tx.id)
+            : isWithdrawal ? historyRowId('withdrawal', tx.id)
+                : '';
+
+        if (isDeposit || isWithdrawal) {
+            // The server builds the explorer links (it knows the row's network, which is what
+            // tells USDT-on-Tron from USDT-on-BSC). A null link is rendered as plain text rather
+            // than a dead anchor, which is what a fabricated `#` link would be.
+            const explorer = tx.explorer || {};
+            const addressLabel = tx.address
+                ? tx.address.slice(0, 8) + '&hellip;' + tx.address.slice(-4)
+                : '&mdash;';
+            const hashLabel = tx.txHash ? tx.txHash.slice(0, 12) + '&hellip;' : '&mdash;';
+            const addressCell = explorer.addressUrl
+                ? `<a href="${explorer.addressUrl}" class="tx-hash" target="_blank" rel="noopener">${addressLabel}</a>`
+                : addressLabel;
+            const hashCell = explorer.transactionUrl
+                ? `<a href="${explorer.transactionUrl}" class="tx-hash" target="_blank" rel="noopener">${hashLabel}</a>`
+                : hashLabel;
+            return `
+                <tr${rowId ? ` id="${rowId}"` : ''}>
+                    <td>${formatCurrency(tx.amount)} ${tx.currency}</td>
+                    <td>${addressCell}</td>
+                    <td>${hashCell}</td>
+                    <td><span class="tx-status ${tx.status}">${tx.status}</span></td>
+                    <td>${formatDateTime(tx.createdAt)}</td>
+                </tr>
+            `;
+        } else if (isTip) {
+            // The ledger records a sent tip as `tip` and an incoming one as `tip_received`.
+            const sent = tx.type === 'tip';
+            const direction = sent ? 'Sent to' : 'Received from';
+            return `
+                <tr>
+                    <td>${sent ? 'Sent' : 'Received'}</td>
+                    <td>${formatCurrency(tx.amount)} ${tx.currency}</td>
+                    <td>${direction} ${tx.description || '&mdash;'}</td>
+                    <td><span class="tx-status ${tx.status}">${tx.status}</span></td>
+                    <td>${formatDateTime(tx.createdAt)}</td>
+                </tr>
+            `;
+        }
+        return '';
+    }).join('');
+}
+
+/**
+ * Scrolls to the history row a notification's record hash names.
+ *
+ * The rows are rendered after the page loads, so the browser's own scroll-to-fragment has already
+ * run by the time the row exists and would find nothing. Calling this once the table is painted is
+ * what makes `#history-deposit-88` land on the row it names rather than at the top of the list.
+ */
+function scrollToHistoryHash() {
+    const hash = String(window.location.hash || '').replace(/^#/, '');
+    if (!hash.startsWith('history-')) return;
+    const row = document.getElementById(hash);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.add('is-highlighted');
+}
+
+function updatePagination(pagination, pageStatus, pagePrev, pageNext, page, total, limit) {
+    if (!pagination) return;
+    const totalPages = Math.ceil(total / limit);
+    if (totalPages <= 1) {
+        pagination.hidden = true;
+        return;
+    }
+    pagination.hidden = false;
+    if (pageStatus) pageStatus.textContent = `Page ${page + 1} of ${totalPages}`;
+    if (pagePrev) pagePrev.disabled = page === 0;
+    if (pageNext) pageNext.disabled = page >= totalPages - 1;
+    
+    // Remove old listeners
+    const newPrev = pagePrev?.cloneNode(true);
+    const newNext = pageNext?.cloneNode(true);
+    if (pagePrev?.parentNode) pagePrev.parentNode.replaceChild(newPrev, pagePrev);
+    if (pageNext?.parentNode) pageNext.parentNode.replaceChild(newNext, pageNext);
+    
+    newPrev?.addEventListener('click', () => loadHistoryTab(currentHistoryTab, page - 1));
+    newNext?.addEventListener('click', () => loadHistoryTab(currentHistoryTab, page + 1));
+}
+
+let currentHistoryTab = 'bets';
+
+// Store original loadHistoryTab to track current tab
+const originalLoadHistoryTab = loadHistoryTab;
+loadHistoryTab = function(tab, page) {
+    currentHistoryTab = tab;
+    return originalLoadHistoryTab(tab, page);
+};
+
+/**
+ * Initialize the referral page
+ * Loads referral data and sets up event handlers
+ */
+async function initReferralPage() {
+    const token = getSessionToken();
+    if (!token) return;
+
+    try {
+        const res = await fetch('/api/user/referral-data', {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error('Failed to load referral data');
+        const data = await res.json();
+        renderReferralPage(data);
+    } catch (err) {
+        console.error('Failed to load referral page:', err);
+        showToast('Error', 'Failed to load referral data', 'error');
+    }
+}
+
+function renderReferralPage(data) {
+    // Your Link section
+    const linkInput = document.getElementById('referral-link-input');
+    const codeInput = document.getElementById('referral-code-input');
+    const copyLinkBtn = document.getElementById('copy-link-btn');
+    const copyCodeBtn = document.getElementById('copy-code-btn');
+    const saveCodeBtn = document.getElementById('save-code-btn');
+
+    if (data.referralLink) {
+        if (linkInput) {
+            linkInput.value = new URL(data.referralLink, window.location.origin).href;
+        }
+    }
+    if (data.referralCode) {
+        if (codeInput) {
+            codeInput.value = data.referralCode;
+        }
+    }
+
+    // Copy link button
+    if (copyLinkBtn && data.referralLink) {
+        copyLinkBtn.dataset.value = new URL(data.referralLink, window.location.origin).href;
+        copyLinkBtn.onclick = () => copyToClipboard(copyLinkBtn.dataset.value, copyLinkBtn, 'link');
+    }
+
+    // Copy code button
+    if (copyCodeBtn && data.referralCode) {
+        copyCodeBtn.dataset.value = data.referralCode;
+        copyCodeBtn.onclick = () => copyToClipboard(copyCodeBtn.dataset.value, copyCodeBtn, 'code');
+    }
+
+    // Save code button
+    if (saveCodeBtn && codeInput) {
+        saveCodeBtn.hidden = false;
+        saveCodeBtn.onclick = async () => {
+            const newCode = codeInput.value.trim().toUpperCase();
+            if (!newCode) return;
+            if (!/^[A-Za-z0-9]{6,16}$/.test(newCode)) {
+                showToast('Error', 'Code must be 6-16 alphanumeric characters', 'error');
+                return;
+            }
+            try {
+                const res = await fetch('/api/user/referral-code/update', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${getSessionToken()}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ referralCode: newCode })
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Failed to update code');
+                }
+                const result = await res.json();
+                if (linkInput) linkInput.value = new URL(result.referralLink, window.location.origin).href;
+                if (codeInput) codeInput.value = result.referralCode;
+                if (copyLinkBtn) copyLinkBtn.dataset.value = new URL(result.referralLink, window.location.origin).href;
+                if (copyCodeBtn) copyCodeBtn.dataset.value = result.referralCode;
+                showToast('Success', 'Referral code updated', 'success');
+            } catch (err) {
+                showToast('Error', err.message, 'error');
+            }
+        };
+    }
+
+    // Stats
+    const statFriends = document.getElementById('stat-friends');
+    const statTheirBets = document.getElementById('stat-their-bets');
+    const statEarnedTotal = document.getElementById('stat-earned-total');
+    const earningsValue = document.getElementById('earnings-value');
+    const earningsRate = document.getElementById('earnings-rate');
+    const claimBtn = document.getElementById('claim-btn');
+    const referralsCount = document.getElementById('referrals-count');
+    const referralsTableBody = document.getElementById('referrals-table-body');
+    const referralsEmpty = document.getElementById('referrals-empty');
+
+    if (statFriends) statFriends.textContent = data.friendsCount || 0;
+    if (statTheirBets) statTheirBets.textContent = formatBalance(data.theirBets || 0);
+    if (statEarnedTotal) statEarnedTotal.textContent = formatBalance(data.totalEarned || 0);
+    if (earningsValue) earningsValue.textContent = formatBalance(data.totalEarned || 0);
+    if (earningsRate) earningsRate.textContent = `Every $1 a friend bets earns you $${data.ratePerDollar.toFixed(3)}`;
+    if (claimBtn) claimBtn.disabled = true; // Auto-credited, no manual claim needed
+    if (referralsCount) referralsCount.textContent = data.friendsCount || 0;
+
+    // Referrals table
+    if (referralsTableBody && data.referrals) {
+        if (data.referrals.length === 0) {
+            if (referralsEmpty) referralsEmpty.hidden = false;
+        } else {
+            if (referralsEmpty) referralsEmpty.hidden = true;
+            referralsTableBody.innerHTML = data.referrals.map(ref => `
+                <tr>
+                    <td>${ref.username || 'Unknown'}</td>
+                    <td>${ref.joinedAt ? formatDateTime(ref.joinedAt) : '—'}</td>
+                    <td>
+                        <span class="status-${ref.emailVerified ? 'verified' : 'pending'}">
+                            ${ref.emailVerified ? 'Verified' : 'Pending'}
+                        </span>
+                    </td>
+                    <td class="numeric">${formatBalance(ref.totalWagered || 0)}</td>
+                    <td class="numeric">${formatBalance(ref.totalEarned || 0)}</td>
+                </tr>
+            `).join('');
+        }
+    }
+
+    // FAQ accordion
+    document.querySelectorAll('.faq-question').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const expanded = btn.getAttribute('aria-expanded') === 'true';
+            btn.setAttribute('aria-expanded', String(!expanded));
+            const answer = document.getElementById(btn.getAttribute('aria-controls'));
+            if (answer) {
+                if (!expanded) {
+                    answer.hidden = false;
+                } else {
+                    answer.hidden = true;
+                }
+            }
+        });
+    });
 }
 
 let ownerConsoleInitialized = false;
@@ -7702,7 +8549,7 @@ function renderOwnerAdjustments() {
     const prev = document.createElement('button');
     prev.type = 'button';
     prev.className = 'pager-btn';
-    prev.textContent = '‹ Prev';
+    prev.textContent = '← Prev';
     prev.disabled = ownerAdjustmentsState.page === 0;
     prev.addEventListener('click', () => {
         ownerAdjustmentsState.page -= 1;
@@ -7714,7 +8561,7 @@ function renderOwnerAdjustments() {
     const next = document.createElement('button');
     next.type = 'button';
     next.className = 'pager-btn';
-    next.textContent = 'Next ›';
+    next.textContent = 'Next →';
     next.disabled = ownerAdjustmentsState.page >= pageCount - 1;
     next.addEventListener('click', () => {
         ownerAdjustmentsState.page += 1;
@@ -7792,165 +8639,6 @@ async function searchOwnerUsers(query) {
     }
 }
 
-function initAccountTabs() {
-    const tabs = [...document.querySelectorAll('[data-account-tab]')];
-    if (!tabs.length) return;
-
-    // The strip is the tabs' common parent. Found from a tab rather than from a selector list,
-    // because the class it carries is markup detail: the earlier version looked for
-    // `[data-account-tabs]` and `.account-tablist`, neither of which exists, so `strip` was null on
-    // the one page that has tabs -- and `strip.addEventListener` took the whole account page down
-    // on load with a TypeError that named a line nobody would think to look at.
-    const strip = tabs[0].closest('[role="tablist"]');
-    if (!strip) return;
-
-    const named = ACCOUNT_TABS.map((tab) => tab.name);
-    const panels = named
-        .map((name) => document.getElementById(`account-panel-${name}`))
-        .filter(Boolean);
-
-    // Refuses to run on a half-built strip. A tab with no panel is a button that does nothing; a
-    // panel with no tab is a section nobody can reach -- and hiding a section with no indication
-    // why is worse than showing a broken strip.
-    const inMarkup = tabs.map((tab) => tab.dataset.accountTab);
-    if (
-        panels.length !== named.length
-        || inMarkup.length !== named.length
-        || named.some((name) => !inMarkup.includes(name))
-    ) {
-        console.error('Account tabs and panels do not match; the strip has been left alone.');
-        return;
-    }
-
-    const activate = (name, { focus = false } = {}) => {
-        for (const tab of tabs) {
-            const on = tab.dataset.accountTab === name;
-            tab.setAttribute('aria-selected', String(on));
-            tab.tabIndex = on ? 0 : -1;
-            tab.classList.toggle('is-active', on);
-            if (on && focus) tab.focus();
-        }
-        for (const panel of panels) {
-            const show = panel.id === `account-panel-${name}`;
-            panel.hidden = !show;
-            // Each panel is its own scroll container, so one switched into mid-way down would
-            // otherwise open scrolled to wherever the reader last was in the previous one.
-            if (show) panel.scrollTop = 0;
-        }
-        // The transaction list reads the path to decide which filter to show, so it has to be told
-        // a tab was opened -- otherwise the panel and the address disagree.
-        window.dispatchEvent(new CustomEvent('offerNetwork:accountTab', { detail: name }));
-    };
-
-    // One click handler on the strip rather than one per tab, so a tab added to the markup works
-    // without a matching line here.
-    strip.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-account-tab]');
-        if (!button) return;
-        const definition = ACCOUNT_TABS.find((tab) => tab.name === button.dataset.accountTab);
-        if (!definition) return;
-        activate(definition.name);
-        // The tab lives in the URL as `?tab=<name>`, so every section has an address that can be
-        // copied, bookmarked, or opened directly -- and Back/Forward move between tabs. Pushed, not
-        // replaced, so Back returns to the previous tab.
-        try {
-            const url = new URL(window.location.href);
-            if (definition.name === 'account') url.searchParams.delete('tab');
-            else url.searchParams.set('tab', definition.name);
-            url.hash = '';
-            window.history.pushState({ tab: definition.name }, '', url.pathname + url.search + url.hash);
-        } catch {
-            // A sandboxed origin with no history to write; the panel still switched.
-        }
-    });
-
-for (const tab of tabs) {
-        tab.addEventListener('keydown', (event) => {
-            const from = tabs.indexOf(tab);
-            let next = null;
-            if (event.key === 'ArrowRight') next = (from + 1) % tabs.length;
-            else if (event.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
-            else if (event.key === 'Home') next = 0;
-            else if (event.key === 'End') next = tabs.length - 1;
-            if (next === null) return;
-            // The page must not scroll as well as move: a reader tabbing through the strip with
-            // the arrows would otherwise travel down the page as well as across the strip.
-            event.preventDefault();
-            // Automatic activation: one gesture. Making the reader press a second key to see the
-            // tab they just moved to is the manual pattern for tabs that load something, and
-            // these panels are already loaded.
-            activate(tabs[next].dataset.accountTab, { focus: true });
-            // The pointer path and the keyboard path both end at activate(); the click is kept so a
-            // tab added later with its own handler still runs.
-            strip.querySelector(`[data-account-tab="${tabs[next].dataset.accountTab}"]`)?.click();
-        });
-    }
-
-    // Back and forward between tabs: each tab change wrote a `?tab=` entry, so Back returns to
-    // the previous tab. A popstate from another feature (a history filter) with no tab in the
-    // address must not switch the account tab, so it is ignored.
-    window.addEventListener('popstate', (event) => {
-        let hasTab = false;
-        try {
-            hasTab = new URL(window.location.href).searchParams.has('tab');
-        } catch {
-            hasTab = false;
-        }
-        const name = (event.state && event.state.tab) || (hasTab ? accountTabFromPath() : null);
-        if (name && ACCOUNT_TABS.some((tab) => tab.name === name)) {
-            activate(name);
-        }
-    });
-
-    // A link that names a section wins over the default, and is validated against the tabs that
-    // exist -- an unknown value would otherwise hide every panel and leave a blank page.
-    activate(accountTabFromPath());
-
-    // Tabs live in the address as `?tab=<name>`. An old bookmark that used a bare tab-name hash
-    // (`/account#affiliates`) is converted to the query form and the hash cleared, so there is one
-    // canonical way to address a tab. A record hash (`#history-deposit-88`) is left alone: the
-    // history panel reads it to scroll to the row a notification points at.
-    try {
-        const url = new URL(window.location.href);
-        const bareHash = url.hash.replace(/^#/, '');
-        if (bareHash && ACCOUNT_TABS.some((tab) => tab.name === bareHash)) {
-            if (bareHash === 'account') url.searchParams.delete('tab');
-            else url.searchParams.set('tab', bareHash);
-            url.hash = '';
-            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-        }
-    } catch {
-        // A sandboxed origin with no history to rewrite; the panels still switched.
-    }
-
-    // An old bookmark: the hash selects the tab it used to name, and then opens the thing it used
-    // to point at. Read on arrival only -- a reader who clicks `#history` on a page already
-    // showing the history has not asked for anything.
-    let requested = '';
-    try {
-        requested = (window.location.hash || '').replace(/^#/, '');
-    } catch {
-        requested = '';
-    }
-    // Only open profile dialog for profile-related hashes, not for all hashes.
-    // History hashes like "deposit-123", "withdrawal-456" should activate the tab, not open the profile dialog.
-    //
-    // `/account/profile` is the path form of the same request. It is documented above as opening
-    // the editor on arrival, but only the hash was checked, so a link or a redirect to that path
-    // landed on Account with the dialog closed -- exactly the silent no-op the path exists to
-    // avoid.
-    let path = '';
-    try {
-        path = window.location.pathname || '';
-    } catch {
-        path = '';
-    }
-    const profilePath = /^\/account\/profile\/?$/.test(path);
-    if (profilePath || (requested && (requested === 'profile' || requested.startsWith('profile-')))) {
-        openProfileDialog();
-    }
-}
-
 /**
  * Puts the cursor on the passkey card in the settings section.
  *
@@ -7964,14 +8652,14 @@ for (const tab of tabs) {
  */
 function focusPasskeyCard() {
     for (const tab of document.querySelectorAll('[data-account-tab]')) {
-        const on = tab.dataset.accountTab === 'account';
+        const on = tab.dataset.accountTab === 'settings';
         tab.setAttribute('aria-selected', String(on));
         tab.classList.toggle('is-active', on);
         if (on) tab.tabIndex = 0;
         else tab.tabIndex = -1;
     }
     for (const panel of document.querySelectorAll('[data-account-panel]')) {
-        panel.hidden = panel.dataset.accountPanel !== 'account';
+        panel.hidden = panel.dataset.accountPanel !== 'settings';
     }
     // Checked before it is scrolled to. On a browser with no WebAuthn the card is hidden, and
     // scrolling to a hidden element looks like the page jumped for no reason -- and the reader
@@ -8447,7 +9135,7 @@ function wireBalanceCluster() {
         zerosToggle.checked = isZeroBalanceHidden();
         zerosToggle.addEventListener('change', () => {
             try {
-                window.localStorage.setItem('rewardzone:hide-zeros', zerosToggle.checked ? '1' : '0');
+                window.localStorage.setItem('hoodbits:hide-zeros', zerosToggle.checked ? '1' : '0');
             } catch {
                 // Applied for this visit either way; nothing to report.
             }
@@ -8991,7 +9679,7 @@ function resetCashierDepositState() {
     cashierDepositState.existingAddresses = null;
     cashierDepositState.ownerToken = '';
     cashierDepositState.minimums = {};
-    clearCashierDepositAddressDisplay();
+    cashierDepositState.callbacksReachable = true;
 }
 
 function ensureCashierDepositSessionIsolation() {
@@ -9171,6 +9859,11 @@ async function loadCashierDepositOptions() {
 
         const providerCurrencies = [...new Set(depositOptions.cryptoCurrencies.map((code) => String(code).toUpperCase()))];
         const cryptoAvailable = depositOptions.cryptoAvailable !== false;
+        // Tracked separately from availability: an address can be minted (cryptoAvailable) while the
+        // callback URL is still unreachable, which is the "I paid but nothing credited" trap. The
+        // address is shown either way, so the warning has to survive the network re-render below.
+        const callbacksReachable = depositOptions.callbacksReachable !== false;
+        cashierDepositState.callbacksReachable = callbacksReachable;
 
         // Networks come from the deposit asset catalogue (every deposit coin has its own chain),
         // falling back to DEPOSIT_FALLBACK_NETWORKS if an older response omits `assets`.
@@ -9203,7 +9896,18 @@ async function loadCashierDepositOptions() {
             cashierDepositState.currency = code ? String(code).toUpperCase() : '';
             cashierDepositState.network = '';
             clearCashierDepositAddressDisplay();
-            if (cryptoAvailable) setCashierDepositMessage('');
+            if (cryptoAvailable) {
+                if (cashierDepositState.callbacksReachable === false) {
+                    // Available but the callback can never reach us: a real payment would sit
+                    // uncredited forever. Say so before the address is shown, not after funds are gone.
+                    setCashierDepositMessage(
+                        'Warning: deposits cannot be credited automatically because the payment callback URL is not publicly reachable. Do not send funds until this is fixed.',
+                        'error'
+                    );
+                } else {
+                    setCashierDepositMessage('');
+                }
+            }
 
             if (!cashierDepositState.currency) {
                 setCashierSelectOptions(networkSelect, [], 'Select coin first');
@@ -9292,7 +9996,11 @@ async function createCashierDepositAddress() {
             renderDepositAddress(address, response.qrCodeSvg, note, response.payinExtraId || null);
 
             if (finePrint) {
-                finePrint.textContent = response.finePrint || PERMANENT_DEPOSIT_NOTICE;
+                let text = response.finePrint || PERMANENT_DEPOSIT_NOTICE;
+                if (cashierDepositState.callbacksReachable === false) {
+                    text = '⚠ ' + text + ' WARNING: automatic crediting is not available because the payment callback URL is not publicly reachable. Do not send funds.';
+                }
+                finePrint.textContent = text;
                 finePrint.hidden = false;
             }
 
@@ -9611,6 +10319,10 @@ async function loadCashierWithdrawalOptions() {
     const networkSelect = document.getElementById('cashier-withdraw-network');
     if (!currencySelect || !networkSelect) return;
 
+    // Clear a previous failure before trying again. A stale red line under a picker that has
+    // since loaded reads as "still broken" even when everything below it is current.
+    setCashierWithdrawMessage('');
+
     try {
         const response = await requestJson('/api/user/withdrawal-options', { headers: authHeaders() });
 
@@ -9710,7 +10422,6 @@ async function loadCashierWithdrawalOptions() {
         const maxBtn = document.getElementById('cashier-withdraw-max');
         if (maxBtn) {
             maxBtn.onclick = () => {
-                const amountInput = document.getElementById('cashier-withdraw-amount');
                 const available = accountState.balance;
                 if (Number.isFinite(available) && amountInput) {
                     amountInput.value = available.toFixed(2);
@@ -9756,6 +10467,7 @@ async function loadCashierWithdrawalOptions() {
         // The submit state depends on the address and amount as well as the two pickers, so
         // every field that feeds it gets a listener. Without these the button stayed disabled
         // while the user typed and only a network change re-ran the check.
+        const amountInput = document.getElementById('cashier-withdraw-amount');
         const addressInput = document.getElementById('cashier-withdraw-address');
         const tagInput = document.getElementById('cashier-withdraw-tag');
         const refreshSubmit = () => updateCashierWithdrawFields();
@@ -10365,7 +11077,7 @@ function loadCashierTipHistory() {
                 const sent = row.direction === 'sent';
                 const item = document.createElement('div');
                 item.className = 'cashier-history-item';
-                const sign = sent ? '–' : '+';
+                const sign = sent ? '−' : '+';
                 const amountCls = sent ? 'cashier-history-amount' : 'cashier-history-amount';
                 item.innerHTML = `
                     <div class="cashier-history-info">
@@ -12040,7 +12752,7 @@ function describeHistorySubtitle(item, kind) {
                 : 'No refund was recorded for this request';
             // The refund is the fact that matters here and it is already said. Appending
             // `failure_reason` added the provider's error to it, so the row read "Returned to your
-            // balance on Sep 30 · NOWPayments /v1/payout returned 400.: Insufficient balance" --
+            // balance on Sep 30 — NOWPayments /v1/payout returned 400.: Insufficient balance" --
             // a completed, settled outcome trailed by a third party's HTTP error.
             return outcome;
         }
@@ -12063,8 +12775,8 @@ function describeHistorySubtitle(item, kind) {
             const receivedText = coinAmount(received, ticker);
             const expectedText = coinAmount(expected, ticker);
             return expectedText && expectedText !== receivedText
-                ? `${receivedText} of ${expectedText} received · still waiting for the rest`
-                : `${receivedText} received · waiting for the payment provider to confirm`;
+                ? `${receivedText} of ${expectedText} received — still waiting for the rest`
+                : `${receivedText} received — waiting for the payment provider to confirm`;
         }
         return 'Waiting for the payment provider to confirm';
     }

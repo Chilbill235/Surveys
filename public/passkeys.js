@@ -33,7 +33,7 @@
 'use strict';
 
 (function () {
-    const shared = window.RewardZonePasskeys;
+    const shared = window.HoodbitsPasskeys;
     if (!shared) return;
 
     const API = '/api/auth/passkeys';
@@ -147,7 +147,7 @@
             // A full navigation rather than a history push: every page rebuilds its state
             // from the session on load, and a soft transition would leave the previous
             // page's DOM standing there under the new URL.
-            const onward = window.RewardZoneSession?.consumeReturnTo?.();
+            const onward = window.HoodbitsSession?.consumeReturnTo?.();
             if (onward) {
                 window.location.assign(onward);
                 return;

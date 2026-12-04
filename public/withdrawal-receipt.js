@@ -29,7 +29,7 @@ function withdrawalIdFromLocation() {
 }
 
 function requireSession() {
-    if (window.RewardZoneSession && !window.RewardZoneSession.enforce()) return false;
+    if (window.HoodbitsSession && !window.HoodbitsSession.enforce()) return false;
     return Boolean(sessionStorage.getItem(sessionKey));
 }
 
@@ -385,8 +385,8 @@ async function load() {
             return;
         }
         if (response.status === 401) {
-            if (window.RewardZoneSession) {
-                window.RewardZoneSession.goToLogin(window.RewardZoneSession.currentReturnPath());
+            if (window.HoodbitsSession) {
+                window.HoodbitsSession.goToLogin(window.HoodbitsSession.currentReturnPath());
                 return;
             }
             setMessage('Session expired', 'Sign in again to view this withdrawal.', 'pending');

@@ -12,8 +12,8 @@
 
 'use strict';
 
-window.RewardZonePasskeys = (function () {
-    const CHALLENGE_KEY = 'rewardZonePasskeyChallenge';
+window.HoodbitsPasskeys = (function () {
+    const CHALLENGE_KEY = 'hoodbitsPasskeyChallenge';
     const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
 
     /**

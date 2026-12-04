@@ -391,8 +391,8 @@ function isOurOrigin(locationUrl) {
                 check(menu.expanded === 'false' && menu.panelHidden === true,
                     `${route}: the account menu starts closed`,
                     JSON.stringify(menu));
-                check(menu.avatarSrc === '/brand.gif',
-                    `${route}: the account menu falls back to the brand mark when no picture is set`,
+                check(menu.avatarSrc && menu.avatarSrc.includes('data:image/svg+xml'),
+                    `${route}: the account menu falls back to the HB monogram when no picture is set`,
                     JSON.stringify(menu));
                 // The whole point of the trigger: it says who is signed in, in the header,
                 // without anyone having to open anything -- and it does so on *every* page.

@@ -703,7 +703,7 @@ function renderHistoryList(filter) {
         let actorLine = '';
         if (type === 'adjustment') {
             const actor = historyActorFor(item.source_id);
-            const reason = item.description ? ` — ${escapeHtml(item.description)}` : '';
+            const reason = item.description ? ` · ${escapeHtml(item.description)}` : '';
             actorLine = `<span class="history-item-actor">${escapeHtml(actor)}${reason}</span>`;
         }
 
@@ -1138,10 +1138,10 @@ function historyIconFor(type) {
 /**
  * Determines who performed an adjustment from its source_id.
  * source_id patterns:
- *   - owner:{ownerId}:{timestamp} → Owner
- *   - reward:* / affiliate:* / instant_rakeback:* / daily_rakeback:* / etc. → System (reward)
- *   - {userId}:{reference} (maintenance) → Admin
- *   - other → Unknown
+ *   - owner:{ownerId}:{timestamp} — Owner
+ *   - reward:* / affiliate:* / instant_rakeback:* / daily_rakeback:* / etc. — System (reward)
+ *   - {userId}:{reference} (maintenance) — Admin
+ *   - other — Unknown
  */
 function historyActorFor(sourceId) {
     const s = String(sourceId || '');

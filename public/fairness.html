@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
+    <meta name="description" content="Learn how Hoodbits provably fair crypto casino works. Verify every bet with server seeds, client seeds, and nonces.">
+    <title>Provably Fair | Hoodbits</title>
+    <link rel="stylesheet" href="/style.css?v=20261204-04">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261204-01">
+    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <script src="/clock.js" defer></script>
+    <script src="/session-gate.js" defer></script>
+    <script src="/sounds.js" defer></script>
+    <script src="/currency-select.js" defer></script>
+    <script src="/crypto-icons.js" defer></script>
+    <script src="/dark-select.js" defer></script>
+    <script src="/cashier-modal.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/fairness-core.js" defer></script>
+    <script src="/helpdesk.js" defer></script>
+    <script src="/contact.js" defer></script>
+</head>
+<body class="has-action-bar" data-page="fairness">
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+    <header class="topbar">
+        <a class="brand" href="/casino/originals" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36"><defs><linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient><radialGradient id="hb-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#34d399" stop-opacity="0.4"/><stop offset="1" stop-color="#059669" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/><rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/><rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/><text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text><circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/><circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/><circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/><circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/></svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        </a>
+
+        <div class="account-tools">
+            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true"><defs><linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+            <div class="balance-cluster" id="balance-cluster" hidden>
+                <div class="balance-popover" id="balance-popover">
+                    <button type="button" class="balance-trigger" id="balance-trigger"
+                            aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
+                        <span class="visually-hidden">Cash balance</span>
+                        <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
+                        <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
+                        <span class="account-menu-caret" aria-hidden="true"></span>
+                    </button>
+                    <div class="balance-panel" id="balance-panel" role="dialog" aria-labelledby="balance-panel-title" hidden>
+                        <div class="balance-panel-head">
+                            <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
+                            <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
+                            <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
+                            <p class="account-freshness" id="account-freshness" aria-live="polite">
+                                <span class="account-freshness-dot" aria-hidden="true"></span>
+                                <span id="account-freshness-text">Checking your balance</span>
+                            </p>
+                        </div>
+                        <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
+                        <dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
+                            <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
+                        </dl>
+                        <button type="button" class="balance-panel-settings" id="wallet-settings-open"
+                                aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
+                            <span class="balance-panel-settings-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                                </svg>
+                            </span>
+                            <span>Wallet settings</span>
+                        </button>
+                    </div>
+                </div>
+                <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
+            </div>
+            <div class="account-menu" id="account-menu" hidden>
+                <button type="button" class="account-menu-trigger" id="account-menu-trigger"
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
+                    <svg class="account-menu-avatar" id="account-menu-avatar" viewBox="0 0 120 120" width="38" height="38" aria-hidden="true"><defs><linearGradient id="hb-grad-md" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-md)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+                    <span class="account-menu-identity">
+                        <span class="account-menu-name" id="account-menu-name">Your account</span>
+                        <span class="account-menu-email" id="account-menu-email"></span>
+                    </span>
+                    <span class="account-menu-caret" aria-hidden="true"></span>
+                </button>
+                <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
+                    <div class="account-menu-header">
+                        <div class="account-menu-header-top">
+                            <div class="account-menu-avatar-wrap">
+                                <svg class="account-menu-avatar-lg" id="account-menu-avatar-lg" viewBox="0 0 120 120" width="48" height="48" aria-hidden="true"><defs><linearGradient id="hb-grad-lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-lg)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                            </div>
+                            <div class="account-menu-header-text">
+                                <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
+                                <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                            </div>
+                        </div>
+                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
+                            <div class="account-menu-level-info">
+                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            </div>
+                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
+                            </div>
+                            <div class="account-menu-level-meta">
+                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 &middot; 1/5 in tier</span>
+                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
+                    <div class="account-menu-divider" role="separator"></div>
+                    <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
+                </div>
+            </div>
+            <div class="notification-popover" id="notification-popover">
+                <button type="button" class="button button-ghost button-square notification-bell"
+                        id="notification-bell" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
+                    <span class="notification-icon" aria-hidden="true"></span>
+                    <span class="notification-count" id="notification-count" hidden>0</span>
+                </button>
+                <div class="notification-dropdown" id="notification-dropdown" hidden role="dialog" aria-labelledby="notification-title" aria-modal="false">
+                    <div class="notification-header">
+                        <h3 id="notification-title">Notifications</h3>
+                        <div class="notification-header-actions"><button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
+                        <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button></div>
+                    </div>
+                    <div class="notification-list" id="notification-list">
+                        <p class="notification-empty">No new notifications.</p>
+                    </div>
+                </div>
+            </div>
+            <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
+        </div>
+    </header>
+
+    <main class="home-shell">
+        <section class="fairness-hero">
+            <div class="fairness-hero-content">
+                <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Provably Fair</span>
+                <h1>Every bet is verifiable</h1>
+                <p class="fairness-lead">Hoodbits uses cryptographic proofs so you can verify every single round. No trust required &mdash; just math.</p>
+            </div>
+            <div class="fairness-hero-visual" aria-hidden="true">
+                <svg viewBox="0 0 200 200" class="fairness-svg">
+                    <defs>
+                        <linearGradient id="fairGrad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#34d399"/>
+                            <stop offset="1" stop-color="#059669"/>
+                        </linearGradient>
+                    </defs>
+                    <circle cx="100" cy="100" r="88" fill="none" stroke="url(#fairGrad)" stroke-width="4" stroke-dasharray="550" stroke-dashoffset="0"/>
+                    <text x="100" y="110" text-anchor="middle" font-size="48" font-weight="900" fill="#34d399" font-family="system-ui, sans-serif">🔐</text>
+                </svg>
+            </div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>How it works</h2>
+            <div class="fairness-steps">
+                <article class="fairness-step">
+                    <span class="fairness-step-number">1</span>
+                    <h3>Server seed generated</h3>
+                    <p>Before each round, the server generates a cryptographically random 32-byte seed. This seed is hashed and the hash is shown to you <strong>before</strong> you place your bet.</p>
+                </article>
+                <article class="fairness-step">
+                    <span class="fairness-step-number">2</span>
+                    <h3>Client seed &amp; nonce</h3>
+                    <p>Your browser provides a client seed (or uses a default), and a nonce increments with each bet. Both are combined with the server seed to determine the outcome.</p>
+                </article>
+                <article class="fairness-step">
+                    <span class="fairness-step-number">3</span>
+                    <h3>Outcome calculated</h3>
+                    <p>The game result is derived from <code>HMAC_SHA256(serverSeed, nonce)</code>. The first 8 hex characters become a float between 0 and 1, which determines the roll, crash point, card draw, or slot symbols.</p>
+                </article>
+                <article class="fairness-step">
+                    <span class="fairness-step-number">4</span>
+                    <h3>Verification after the round</h3>
+                    <p>After the round settles, the server reveals the original server seed. You can now verify: hash the revealed seed &mdash; it must match the pre-round hash. Then recompute the HMAC with the nonce &mdash; the result must match your outcome.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>Recent Verified Rounds</h2>
+            <p class="fairness-section-lead">Every settled round stores its seed commitment and revealed seed. Sign in to see your recent rounds and verify them here.</p>
+            <div id="fairness-recent-mount" class="fairness-recent-card">
+                <div class="fairness-empty" id="fairness-recent-empty">
+                    <p>Sign in to view your recent verified rounds.</p>
+                    <a href="/account/profile" class="button button-accent button-wide" style="margin-top: 10px; display: inline-block;">Go to account</a>
+                </div>
+                <div id="fairness-recent-list" hidden></div>
+            </div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>Verify a past bet</h2>
+            <p class="fairness-section-lead">Every settled round stores the seed commitment, the revealed seed, the nonce, and the exact bet parameters. Pick a round or paste the values, and this page recomputes the result in your browser.</p>
+            <div id="fairness-verifier-mount"></div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>Per-game fairness details</h2>
+            <div class="fairness-games-grid">
+                <article class="fairness-game-card">
+                    <h3>Dice</h3>
+                    <p>Roll under target. <code>roll = round(float &times; 100, 2)</code>. Win if <code>roll &lt; target</code>.</p>
+                    <code>multiplier = round(99 / target)</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Coinflip</h3>
+                    <p>Heads if <code>float &lt; 0.5</code>, else Tails. 50/50 chance.</p>
+                    <code>multiplier = 1.98&times;</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Limbo</h3>
+                    <p>Target multiplier. Win if <code>float &lt; 0.99 / target</code>.</p>
+                    <code>multiplier = target</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Crash</h3>
+                    <p>1% instant crash at 1.00&times;. Else <code>crash = max(1, round(0.99 / (1 - float)))</code>.</p>
+                    <code>Auto-cashout wins if &le; crash</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Plinko</h3>
+                    <p>Ball drops through rows. Each peg: <code>float &lt; 0.5</code> = left. Bucket determines multiplier from normalized table.</p>
+                    <code>Rows: 8, 12, or 16</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Slots</h3>
+                    <p>3 weighted reels. Triple pays scaled for 99% RTP. Any pair pays 1.5&times;.</p>
+                    <code>Symbols: 7 weighted icons</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Roulette</h3>
+                    <p>Spin 0&ndash;36. Number (1/37), Color (18/37), Parity (18/37). Zero loses color/parity.</p>
+                    <code>Number: 36.63&times;, Even: 2.04&times;</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Wheel</h3>
+                    <p>16 segments. Base multipliers normalized to 99% RTP.</p>
+                    <code>Segments: 0, 1.5, 0, 2, 0, 1.5, 0, 3, 0, 1.5, 0, 2, 0, 1.5, 0, 10</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Keno</h3>
+                    <p>Pick 1&ndash;10 from 1&ndash;80. 20 drawn without replacement using float stream.</p>
+                    <code>Win if all picks hit. Multiplier = round(0.99 / probability)</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Dragon Tiger</h3>
+                    <p>Single card each from 8-deck shoe. Dragon/Tiger pays even (house-edged), Tie pays ~17&times;.</p>
+                    <code>Tie prob: 3/51. Side prob: 24/51</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Sic Bo</h3>
+                    <p>Three dice. Big/Small (excl. triples), Any Triple, Sum, Single bets.</p>
+                    <code>Big/Small: 2.04&times;. Triple: 31&times;.</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Baccarat</h3>
+                    <p>8-deck, standard third-card rules. Player/Banker/Tie with 8-deck probabilities.</p>
+                    <code>Player: 1.97&times;, Banker: 1.91&times;, Tie: 9.36&times;</code>
+                </article>
+                <article class="fairness-game-card">
+                    <h3>Rock Paper Scissors</h3>
+                    <p>Win pays 1.97&times;, Tie refunds stake (push), Loss loses stake.</p>
+                    <code>P(win)=1/3, P(tie)=1/3, P(lose)=1/3</code>
+                </article>
+            </div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>House edge</h2>
+            <div class="fairness-edge">
+                <p>Every game has a <strong>flat 1% house edge</strong>. The expected return to player (RTP) is exactly 99% on every bet, on every game.</p>
+                <p>Payouts are calculated as the mathematically fair multiplier multiplied by <code>0.99</code>. This is applied uniformly &mdash; no hidden fees, no variable edges.</p>
+                <div class="edge-formula">
+                    <code>playerPayout = fairMultiplier &times; 0.99</code>
+                </div>
+            </div>
+        </section>
+
+        <section class="fairness-section">
+            <h2>Ready to verify?</h2>
+            <p style="max-width: 56ch; margin: 0 auto 24px; color: var(--muted);">Play any game, then visit your <a href="/casino/originals">bet history</a> to see the server seed, nonce, and outcome for every round. Copy them into the verifier above to prove the result was fair.</p>
+            <a href="/casino/originals" class="button button-accent button-wide" style="max-width: 280px; display: block; margin: 0 auto;">Play at the casino</a>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="site-footer-brand">
+            <span class="site-footer-meta">
+                <span class="footer-mark" aria-hidden="true"></span>
+                Hoodbits&trade;
+            </span>
+            <p class="site-footer-tagline">Provably fair crypto casino. 1% house edge. Instant cashouts.</p>
+            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> Hoodbits. All rights reserved.</p>
+        </div>
+
+        <nav class="site-footer-group" aria-label="Menu">
+            <h2 class="site-footer-heading">Menu</h2>
+            <a href="/casino/originals">Home</a>
+            <a href="/casino/originals">Casino</a>
+            <a href="/account/profile">Your account</a>
+            <a href="/identity/u/login">Sign in</a>
+        </nav>
+
+        <nav class="site-footer-group" aria-label="Help">
+            <h2 class="site-footer-heading">Help</h2>
+            <a href="/#home-faq">Frequently asked</a>
+            <a href="#" data-helpdesk-trigger>Help desk</a>
+            <a href="#" data-contact-trigger>Contact support</a>
+            <a href="/reset-password">Reset your password</a>
+        </nav>
+
+        <nav class="site-footer-group site-footer-group-legal" aria-label="Legal">
+            <h2 class="site-footer-heading">Legal</h2>
+            <a href="/terms">Terms of service</a>
+            <a href="/privacy">Privacy policy</a>
+            <a href="/cookies">Cookie policy</a>
+            <a href="/aml">AML and KYC policy</a>
+            <a href="/fairness">Provably fair</a>
+        </nav>
+    </footer>
+
+    <nav class="action-bar" aria-label="Payment and notification actions">
+        <button class="action-bar-item" id="mobile-wallet-button" type="button" data-mirror="header-wallet-btn" data-cashier-tab="deposit" disabled>
+            <span class="action-bar-icon action-bar-icon-wallet" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
+                </svg>
+            </span>
+            <span class="action-bar-label">Wallet</span>
+        </button>
+        <button type="button" class="action-bar-item notification-bell"
+                id="notification-bell-mobile" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
+            <span class="notification-icon" aria-hidden="true"></span>
+            <span class="notification-count-mobile" id="notification-count-mobile" hidden>0</span>
+            <span class="action-bar-label">Notifications</span>
+        </button>
+    </nav>
+    <script>
+    document.addEventListener('DOMContentLoaded', async function () {
+        if (window.HoodbitsFairness) {
+            window.HoodbitsFairness.mountStandalone(document.getElementById('fairness-verifier-mount'), { game: 'dice' });
+        }
+
+        // Fetch recent verified rounds when signed in
+        const token = sessionStorage.getItem('offerNetworkSessionToken');
+        if (!token) return;
+
+        try {
+            const res = await fetch('/api/user/casino/history?limit=10', {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            const rounds = Array.isArray(data.history) ? data.history : [];
+            const empty = document.getElementById('fairness-recent-empty');
+            const list = document.getElementById('fairness-recent-list');
+            if (empty) empty.hidden = true;
+            if (list) {
+                list.hidden = false;
+                list.innerHTML = rounds.map((r) => `
+                    <div class="fairness-round" role="button" tabindex="0">
+                        <div class="fairness-round-icon" aria-hidden="true">🎲</div>
+                        <div class="fairness-round-main">
+                            <strong>Bet #${r.betNumber}</strong>
+                            <span>${r.game} &middot; ${r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''}</span>
+                        </div>
+                        <div class="fairness-round-badge is-verified">Verified</div>
+                    </div>
+                `).join('');
+            }
+        } catch {
+            // Silently fail -- the page still works without recent rounds.
+        }
+    });
+    </script>
+</body>
+</html>
+

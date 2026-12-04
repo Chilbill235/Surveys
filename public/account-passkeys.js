@@ -20,7 +20,7 @@
 'use strict';
 
 (function () {
-    const shared = window.RewardZonePasskeys;
+    const shared = window.HoodbitsPasskeys;
     const API = '/api/auth/passkeys';
 
     const card = document.getElementById('passkey-card');

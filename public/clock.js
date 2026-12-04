@@ -5,7 +5,7 @@
  *
  * The homepage used to carry a second, much larger clock of its own -- a full date sentence, a
  * ticking time, a day-of-the-month counter and a month progress bar -- underneath the
- * RewardZone wordmark. Having both was a duplication rather than a hierarchy: the same
+ * Hoodbits wordmark. Having both was a duplication rather than a hierarchy: the same
  * information twice on one screen, at two different sizes, with the day counter reading "0
  * days left in the month" on the last day of a month, which looks like a broken value rather
  * than an accurate one. It is gone. The header clock is the only one, and it is on every page.
@@ -227,7 +227,7 @@
             + '<p class="live-indicator-panel-title" id="live-indicator-panel-title">Live Account Feed</p>'
             + '<ul class="live-indicator-tracks" id="live-indicator-tracks">'
             + '<li class="live-indicator-track"><span class="live-indicator-track-name">Status</span>'
-            + '<span class="live-indicator-track-note" id="live-track-sync">Connected · Syncing</span></li>'
+            + '<span class="live-indicator-track-note" id="live-track-sync">Connected — Syncing</span></li>'
             + '<li class="live-indicator-track"><span class="live-indicator-track-name">Deposits</span>'
             + '<span class="live-indicator-track-note" id="live-track-deposit">No incoming deposits</span></li>'
             + '<li class="live-indicator-track"><span class="live-indicator-track-name">Withdrawals</span>'
@@ -380,5 +380,5 @@
     // clock to tick. The short form is the one the header actually renders, and the two-digit
     // year is a deliberate choice rather than a default -- it is the kind of thing a test
     // should pin, because "Sep 30, 2026" is one character wider and wraps the header.
-    window.RewardZoneClock = { formatTime, formatShortDate };
+    window.HoodbitsClock = { formatTime, formatShortDate };
 })();

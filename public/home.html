@@ -1,11 +1,11 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
-    <meta name="description" content="Earn rewards for completing surveys and offers. Free to join, paid out from $1.00, no fees.">
+    <meta name="description" content="Hoodbits - Provably fair crypto casino with original games. 1% house edge. Instant deposits and cashouts.">
 
     <!--
         Open Graph and Twitter cards. Without these, a link to the home page in a
@@ -13,24 +13,17 @@
         first impression anyone shares.
     -->
     <meta property="og:type" content="website">
-    <meta property="og:title" content="RewardZone — Make every offer count.">
-    <meta property="og:description" content="Free to join. Payouts from $1.00. No fees.">
-    <meta property="og:site_name" content="RewardZone">
+    <meta property="og:title" content="Hoodbits — Provably fair crypto casino">
+    <meta property="og:description" content="13 original games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
+    <meta property="og:site_name" content="Hoodbits">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="RewardZone — Make every offer count.">
-    <meta name="twitter:description" content="Free to join. Payouts from $1.00. No fees.">
+    <meta name="twitter:title" content="Hoodbits — Provably fair crypto casino">
+    <meta name="twitter:description" content="13 original games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
 
-    <title>RewardZone | Earn rewards for surveys and offers</title>
+    <title>Hoodbits | Provably fair crypto casino</title>
 
-    <!--
-        Preconnect to the donation widget host. The browser spends a DNS lookup and
-        a TLS handshake on the first request to a new origin; announcing the origin
-        up front means those are already paid for by the time the iframe loads. It
-        is one line and it removes the largest single delay from the page.
-    -->
-    <link rel="preconnect" href="https://nowpayments.io" crossorigin>
-
-    <link rel="stylesheet" href="/style.css?v=20261201-17">
+    <link rel="stylesheet" href="/style.css?v=20261204-04">
+    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -41,93 +34,70 @@
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
     <script src="/clock.js" defer></script>
-    <!--
-        app.js loads here now. It is what reads the session and paints the header's account
-        cluster -- the name, the picture, the notification bell and the menu -- and until this
-        was added the landing page was the one page that could not tell a signed-in visitor
-        they were signed in. It is the same script every other page loads, against the same
-        markup, so there is one header to keep correct rather than two.
-
-        It is also what starts the live-sync loop, which is why the balance in the header and the
-        freshness line on the account page are current without a reload.
-
-        Everything it touches on this page it also touches on Offers, and it null-checks each
-        one, so the parts of it belonging to the offers list are simply not found here.
-    -->
     <script src="/session-gate.js" defer></script>
-    <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
-     the two execute in document order, so loading it first means `playNotificationSound` is
-     defined by the time anything can call it rather than after. The `typeof` guard in
-     `pushNotification` is what covers a page that loads one without the other. -->
-<script src="/sounds.js" defer></script>
-<script src="/currency-select.js" defer></script>
-<script src="/crypto-icons.js" defer></script>
-<script src="/dark-select.js" defer></script>
-<script src="/app.js" defer></script>
+    <script src="/sounds.js" defer></script>
+    <script src="/currency-select.js" defer></script>
+    <script src="/crypto-icons.js" defer></script>
+    <script src="/dark-select.js" defer></script>
+    <script src="/app.js" defer></script>
     <script src="/home.js" defer></script>
 </head>
-    <body data-page="home">
-        
-
+<body data-page="home">
+    
         <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
     <header class="topbar">
-        <a class="brand" href="/" aria-label="RewardZone home">
-            <!--
-                The animated mark, the same asset every other page uses.
-                ...
-            -->
-            <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
-            <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        <a class="brand" href="/" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36">
+                <defs>
+                    <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                    <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
+                        <stop offset="1" stop-color="#059669" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
+                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
+                <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
+                <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
+                <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
+                <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
+                <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
+            </svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
-        <!--
-            The clock is not in this markup. `clock.js` injects it into every page that has a
-            header, immediately before the wordmark, so it lands in the header's left cell
-            without this file having to say so. Twelve copies of the same five lines would be
-            twelve copies to keep in step, and the header would drift out of alignment the
-            first time one of them was missed.
-
-            There is no navigation strip in this header, and there is no longer one anywhere.
-
-            It was two links on Offers and on the account page and one on this page -- a bare
-            "FAQ" pointing at an anchor twenty lines further down -- so every header in the site
-            had its own idea of what belongs there, and what belonged there was never anything a
-            reader could not get to from the menu they were already holding open. The account menu
-            now carries Offers, so the link is one press away on every page including the offers
-            list itself, and the banner above the fold is the brand and the money again.
-
-            The FAQ section itself is untouched at `#home-faq`. What went is the header's pointer
-            at it.
-        -->
-
-        <!--
-            The account cluster, identical to the one on Offers and on the account page.
-
-            This page did not have one, and that was not a deliberate simplification. `app.js` --
-            which is what reads the session and paints the identity, the notification bell and the
-            account menu -- was not loaded here at all, so the landing page showed the same
-            header to a signed-in visitor as to a stranger: no name, no picture, no bell, and on
-            a phone a plain "Account" link sitting in the middle of the header rather than at the
-            right-hand end of it. The first thing a returning visitor sees was the one page that
-            could not tell them they were signed in.
-
-            So `app.js` loads here now and the cluster is the same markup, which means one
-            header layout to keep correct rather than three. Every element the cluster needs is
-            `hidden` until the session resolves, so a signed-out visitor sees the brand, the nav
-            and "Connect account" and nothing else -- the same as on every other page.
-
-            The old in-nav `.home-mobile-account` button is gone. It was a link to `/account`
-            living inside the `<nav>`, so on a phone it sat in the header's centre column,
-            48px short of the right edge at 320px and 238px short at 720px. A button that is
-            supposed to be in the corner cannot live in the middle of the navigation.
-        -->
         <div class="account-tools">
-            <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
+            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
+                <defs>
+                    <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                </defs>
+                <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/>
+                <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+            </svg>
             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
-                    <img class="account-menu-avatar" id="account-menu-avatar" src="/brand.gif" alt="" width="38" height="38">
+                    <svg class="account-menu-avatar" id="account-menu-avatar" viewBox="0 0 120 120" width="38" height="38" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="hb-grad-md" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0" stop-color="#4ade80"/>
+                                <stop offset="0.5" stop-color="#10b981"/>
+                                <stop offset="1" stop-color="#059669"/>
+                            </linearGradient>
+                        </defs>
+                        <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-md)" stroke="#064e3b" stroke-width="1.5"/>
+                        <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                    </svg>
                     <span class="account-menu-identity">
                         <span class="account-menu-name" id="account-menu-name">Your account</span>
                         <span class="account-menu-email" id="account-menu-email"></span>
@@ -138,7 +108,17 @@
                     <div class="account-menu-header">
                         <div class="account-menu-header-top">
                             <div class="account-menu-avatar-wrap">
-                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
+                                <svg class="account-menu-avatar-lg" id="account-menu-avatar-lg" viewBox="0 0 120 120" width="48" height="48" aria-hidden="true">
+                                    <defs>
+                                        <linearGradient id="hb-grad-lg" x1="0" y1="0" x2="1" y2="1">
+                                            <stop offset="0" stop-color="#4ade80"/>
+                                            <stop offset="0.5" stop-color="#10b981"/>
+                                            <stop offset="1" stop-color="#059669"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-lg)" stroke="#064e3b" stroke-width="1.5"/>
+                                    <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                                </svg>
                                 <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
                             </div>
                             <div class="account-menu-header-text">
@@ -160,9 +140,9 @@
                             </div>
                         </div>
                     </div>
-                    <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
-                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
+                    <a class="account-menu-item" id="account-menu-casino" href="/casino/originals" role="menuitem">Casino</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -190,392 +170,208 @@
 
     <main class="home-shell" id="main">
         <!--
-            The hero.
-
-            Two columns: copy on the left, the floating reward chips on the right, as it always
-            was. It was briefly centred, and then the clock was moved in here, directly under
-            the RewardZone wordmark, in space that was already blank on the page. It has since
-            gone back to the header, where the other eleven pages have it, and where a reader
-            on any page can find it in the same place.
-
-            That is the whole reason for the move. The clock is not a thing you came here for,
-            and the two thirds of the page that are a scroll away from this hero had no way to
-            know what time it was. In the header it is on every screen of the site, and the
-            hero goes back to being the headline, the claim, and the two buttons.
-
-            The chips are unchanged and stay in their own column. A layout that has no room for
-            a second column should not have a decoration floating in the margins, which is what
-            the centred version did with them.
+            Hero section for the casino.
         -->
-        <section class="hoodbit-bento hoodbit-hero-bento" aria-labelledby="home-title">
-            <article class="hoodbit-card hoodbit-card-earn">
-                <div class="hoodbit-card-body">
-                    <div class="hoodbit-card-content">
-                        <h1 id="home-title" class="hoodbit-card-title">Complete &amp; Earn</h1>
-                        <p class="hoodbit-card-sub">Verified offers &amp; surveys</p>
-                    </div>
+        <section class="casino-hero-section" aria-labelledby="home-title">
+            <div class="casino-hero-content">
+                <span class="casino-hero-eyebrow">Hoodbits Originals · Provably fair</span>
+                <h1 id="home-title" class="casino-hero-title">Crypto Casino</h1>
+                <p class="casino-hero-desc">13 original games. Instant deposits, instant cashouts. Every round is provably fair with a 1% house edge.</p>
+                <div class="casino-hero-actions">
+                    <a class="button button-accent button-lg" href="/casino/originals">Play now</a>
+                    <a class="button button-ghost button-lg" href="/fairness">Verify fairness</a>
                 </div>
-                <div class="hoodbit-card-foot">
-                    <span class="hoodbit-foot-status"><span class="hoodbit-dot is-green" aria-hidden="true"></span> Payouts from <strong>$1.00</strong></span>
-                    <a class="hoodbit-foot-link" href="/offers">Browse Offers <span aria-hidden="true">&#8250;</span></a>
-                </div>
-            </article>
-
-            <article class="hoodbit-card hoodbit-card-promo">
-                <div class="hoodbit-card-body">
-                    <div class="hoodbit-card-content">
-                        <h2 class="hoodbit-card-title"><span class="hoodbit-gold">$1.00</span> Instant Cashouts</h2>
-                        <p class="hoodbit-card-sub">Crypto payouts, tips &amp; promo codes</p>
-                    </div>
-                    <div class="hoodbit-card-art" aria-hidden="true">
-                        <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <defs>
-                                <linearGradient id="hb-trophy-gold" x1="16" y1="12" x2="80" y2="84" gradientUnits="userSpaceOnUse">
-                                    <stop offset="0%" stop-color="#fde047"/>
-                                    <stop offset="55%" stop-color="#f59e0b"/>
-                                    <stop offset="100%" stop-color="#d97706"/>
-                                </linearGradient>
-                            </defs>
-                            <path d="M28 20h40v18c0 11.046-8.954 20-20 20s-20-8.954-20-20V20z" fill="url(#hb-trophy-gold)"/>
-                            <path d="M28 24H18c0 10 4.5 16 10 18M68 24h10c0 10-4.5 16-10 18" stroke="#fbbf24" stroke-width="5" stroke-linecap="round"/>
-                            <rect x="42" y="56" width="12" height="14" rx="2" fill="#f59e0b"/>
-                            <rect x="30" y="68" width="36" height="9" rx="4" fill="#b45309"/>
-                            <path d="M48 28l3.1 6.3 6.9 1-5 4.9 1.2 6.8L48 43.8 41.8 47l1.2-6.8-5-4.9 6.9-1L48 28z" fill="#fef08a"/>
-                        </svg>
-                    </div>
-                </div>
-                <div class="hoodbit-card-foot">
-                    <span class="hoodbit-foot-status"><span class="hoodbit-dot is-amber" aria-hidden="true"></span> Zero hidden fees</span>
-                    <a class="hoodbit-foot-link" href="/account">Open Cashier <span aria-hidden="true">&#8250;</span></a>
-                </div>
-            </article>
-        </section>
-
-        <section class="home-stats" aria-label="Platform summary" aria-live="polite" role="status">
-            <div class="home-stat">
-                <strong id="stat-offers">--</strong>
-                <span>Offers in the catalog</span>
             </div>
-            <div class="home-stat">
-                <strong id="stat-best">--</strong>
-                <span>Highest available reward</span>
-            </div>
-            <div class="home-stat">
-                <strong id="stat-surveys">--</strong>
-                <span>Quick surveys</span>
-            </div>
-            <div class="home-stat">
-                <strong>$1.00</strong>
-                <span>Minimum withdrawal</span>
+            <div class="casino-hero-art" aria-hidden="true">
+                <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="hero-dice-grad" x1="0" y1="0" x2="200" y2="200" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#34d399"/>
+                            <stop offset="50%" stop-color="#059669"/>
+                            <stop offset="100%" stop-color="#064e3b"/>
+                        </linearGradient>
+                        <filter id="hero-glow" x="-50%" y="-50%" width="200%" height="200%">
+                            <feGaussianBlur stdDeviation="8" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+                    <rect x="20" y="20" width="160" height="160" rx="32" fill="url(#hero-dice-grad)" filter="url(#hero-glow)"/>
+                    <circle cx="80" cy="80" r="18" fill="#052e16"/>
+                    <circle cx="120" cy="120" r="18" fill="#052e16"/>
+                    <circle cx="80" cy="120" r="18" fill="#052e16"/>
+                    <circle cx="120" cy="80" r="18" fill="#052e16"/>
+                    <circle cx="100" cy="100" r="18" fill="#052e16"/>
+                </svg>
             </div>
         </section>
 
-        <section class="home-steps" id="home-steps" aria-labelledby="home-steps-title">
-            <div class="home-section-heading">
+        <!-- Stats bar -->
+        <section class="casino-stats" aria-label="Casino statistics" aria-live="polite" role="status">
+            <div class="casino-stat">
+                <strong>13</strong>
+                <span>Original games</span>
+            </div>
+            <div class="casino-stat">
+                <strong>1%</strong>
+                <span>House edge</span>
+            </div>
+            <div class="casino-stat">
+                <strong>Instant</strong>
+                <span>Deposits &amp; cashouts</span>
+            </div>
+            <div class="casino-stat">
+                <strong>Verifiable</strong>
+                <span>Every round</span>
+            </div>
+        </section>
+
+        <!-- Game categories preview -->
+        <section class="casino-preview" aria-labelledby="casino-preview-title">
+            <div class="casino-section-heading">
+                <div>
+                    <p class="eyebrow">Our games</p>
+                    <h2 id="casino-preview-title" class="display">Provably fair originals</h2>
+                </div>
+                <a class="casino-text-link" href="/casino/originals">
+                    View all games <span aria-hidden="true">→</span>
+                </a>
+            </div>
+            <div id="casino-preview-grid" class="casino-preview-grid" aria-live="polite" aria-busy="true">
+                <!-- Populated by home.js -->
+            </div>
+
+            <p id="casino-preview-error" class="page-message" role="alert" hidden>
+                <span id="casino-preview-error-text">Games could not be loaded.</span>
+                <button id="casino-preview-retry" class="inline-action" type="button">Try again</button>
+            </p>
+        </section>
+
+        <!-- How it works -->
+        <section class="casino-how" id="casino-how" aria-labelledby="casino-how-title">
+            <div class="casino-section-heading">
                 <div>
                     <p class="eyebrow">How it works</p>
-                    <h2 id="home-steps-title" class="display">Three steps, no surprises</h2>
+                    <h2 id="casino-how-title" class="display">Play, verify, win</h2>
                 </div>
             </div>
-            <ol class="home-step-list">
-                <li class="home-step">
-                    <span class="home-step-number" aria-hidden="true">1</span>
-                    <h3>Pick an offer</h3>
-                    <p>Every offer states what you will be asked to do and what it pays before you start.</p>
-                    <p class="home-step-meta">Takes under a minute</p>
+            <ol class="casino-step-list">
+                <li class="casino-step">
+                    <span class="casino-step-number" aria-hidden="true">1</span>
+                    <h3>Deposit crypto</h3>
+                    <p>Send BTC, ETH, USDT, LTC, DOGE, or 20+ other coins. Credited after confirmations.</p>
                 </li>
-                <li class="home-step">
-                    <span class="home-step-number" aria-hidden="true">2</span>
-                    <h3>Complete it</h3>
-                    <p>Finish the partner task or survey. We track the click, so your progress is not lost.</p>
-                    <p class="home-step-meta">5 to 20 minutes</p>
+                <li class="casino-step">
+                    <span class="casino-step-number" aria-hidden="true">2</span>
+                    <h3>Choose a game</h3>
+                    <p>Dice, Limbo, Crash, Plinko, Mines, Keno, Wheel, and more — all 1% house edge.</p>
                 </li>
-                <li class="home-step">
-                    <span class="home-step-number" aria-hidden="true">3</span>
-                    <h3>Get paid</h3>
-                    <p>Funds are credited once the partner confirms the conversion, then you can withdraw from $1.00.</p>
-                    <p class="home-step-meta">Most confirm within 24h</p>
+                <li class="casino-step">
+                    <span class="casino-step-number" aria-hidden="true">3</span>
+                    <h3>Verify every round</h3>
+                    <p>Server seed, client seed, and nonce displayed. Hash matches before you bet.</p>
+                </li>
+                <li class="casino-step">
+                    <span class="casino-step-number" aria-hidden="true">4</span>
+                    <h3>Cash out instantly</h3>
+                    <p>Withdraw to your wallet in seconds. No minimums, no hidden fees.</p>
                 </li>
             </ol>
         </section>
 
-        <section class="home-offers" aria-labelledby="home-offers-title">
-            <div class="home-section-heading">
-                <div>
-                    <p class="eyebrow">From the catalog</p>
-                    <h2 id="home-offers-title" class="display">Available offers</h2>
+        <!-- Provably Fair explainer -->
+        <section class="casino-fair-home" aria-labelledby="casino-fair-home-title">
+            <div class="casino-fair-home-content">
+                <div class="casino-fair-home-icon" aria-hidden="true">🔐</div>
+                <div class="casino-fair-home-text">
+                    <h2 id="casino-fair-home-title">Provably Fair</h2>
+                    <p>Every game round uses a cryptographic commitment scheme. The server seed hash is shown before you bet. After the round, the server seed is revealed so you can verify the outcome was not manipulated. <strong>1% house edge</strong> on all games, verifiable by anyone.</p>
                 </div>
-                <a class="home-text-link" href="/offers">
-                    View all offers <span aria-hidden="true">&#8594;</span>
-                </a>
+                <a class="casino-fair-home-link" href="/fairness">Learn how verification works <span aria-hidden="true">→</span></a>
             </div>
-
-            <p id="home-offer-count" class="home-offer-count">Loading offers...</p>
-
-            <div id="home-offers" class="home-offer-grid" aria-live="polite" aria-busy="true">
-                <article class="home-offer skeleton-card" aria-hidden="true">
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line is-medium"></div>
-                </article>
-                <article class="home-offer skeleton-card" aria-hidden="true">
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line is-medium"></div>
-                </article>
-                <article class="home-offer skeleton-card" aria-hidden="true">
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line is-medium"></div>
-                </article>
-            </div>
-
-            <p id="home-offers-error" class="page-message" role="alert" hidden>
-                <span id="home-offers-error-text">Offers could not be loaded.</span>
-                <button id="home-offers-retry" class="inline-action" type="button">Try again</button>
-            </p>
         </section>
 
-        <!--
-            FAQ. Uses native `<details>` and `<summary>` rather than a JavaScript
-            accordion: it works without script, the open/close animation is the
-            browser's, keyboard behaviour is correct by default, and the browser's
-            own find-in-page can jump to a closed answer by opening it.
-
-            The questions are the ones support actually gets. Putting them on the
-            home page is the cheapest support ticket deflection available.
-        -->
-        <section class="home-faq" id="home-faq" aria-labelledby="home-faq-title">
-            <div class="home-section-heading">
+        <!-- FAQ -->
+        <section class="casino-faq" id="casino-faq" aria-labelledby="casino-faq-title">
+            <div class="casino-section-heading">
                 <div>
                     <p class="eyebrow">Questions</p>
-                    <h2 id="home-faq-title" class="display">Before you start</h2>
+                    <h2 id="casino-faq-title" class="display">Before you play</h2>
                 </div>
             </div>
 
-            <div class="home-faq-list">
-                <details class="home-faq-item">
-                    <summary>How do I actually earn money?</summary>
+            <div class="casino-faq-list">
+                <details class="casino-faq-item">
+                    <summary>How do I know the games aren't rigged?</summary>
+                        <p>
+                            Every round uses a provably fair algorithm. Before you bet, you see the hash of the server seed. After the round, the server seed is revealed. You can verify the outcome matches the seed using the client seed and nonce. The 1% house edge is built into the payout math — there's no hidden manipulation.
+                        </p>
+                </details>
+
+                <details class="casino-faq-item">
+                    <summary>What coins can I deposit and withdraw?</summary>
                     <p>
-                        Every offer in the catalog is a paid task run by a partner. You complete
-                        the task, the partner confirms it happened, and the reward lands on your
-                        balance. The catalog page states the exact amount and what is expected
-                        before you click anything.
+                        BTC, ETH, USDT (ERC20/TRC20), LTC, DOGE, BCH, XRP, TRX, BNB, MATIC, AVAX, SOL, ADA, DOT, and 10+ more. Deposits are credited after network confirmations. Withdrawals process instantly to your wallet.
                     </p>
                 </details>
 
-                <details class="home-faq-item">
-                    <summary>When do I get paid?</summary>
+                <details class="casino-faq-item">
+                    <summary>Is there a minimum deposit or withdrawal?</summary>
+                        <p>
+                            No minimums on deposits. Withdrawals have network minimums (e.g., 0.0001 BTC for Bitcoin). There are no platform fees — you only pay the blockchain network fee.
+                        </p>
+                </details>
+
+                <details class="casino-faq-item">
+                    <summary>How fast are withdrawals?</summary>
                     <p>
-                        The balance updates as soon as the partner confirms the conversion. Most
-                        confirmations arrive within a few hours, and some larger offers take up
-                        to 24 hours. Until then the offer stays visible in your history with its
-                        current status.
+                        Instant. Once you confirm the withdrawal by email, the transaction is broadcast immediately. Crypto payouts typically confirm within minutes depending on the network.
                     </p>
                 </details>
 
-                <details class="home-faq-item">
-                    <summary>What is the minimum withdrawal?</summary>
-                    <p>
-                        $1.00. Most platforms hold your balance until $10 or $25, which means a
-                        first payout can take weeks. Here you can withdraw as soon as you have a
-                        dollar on the balance.
-                    </p>
+                <details class="casino-faq-item">
+                    <summary>What is the house edge?</summary>
+                        <p>
+                            1% on all original games. This means for every $100 wagered, the expected return is $99. The edge is transparent and verifiable — it's in the payout formulas, not hidden.
+                        </p>
                 </details>
 
-                <details class="home-faq-item">
-                    <summary>How do I get my money out?</summary>
+                <details class="casino-faq-item">
+                    <summary>Do I need to verify my identity?</summary>
                     <p>
-                        Open the withdraw dialog, choose a payment method, and confirm the
-                        request by email. Crypto payouts go out automatically once approved.
-                        PayPal and other fiat payouts are sent by an operator, usually within a
-                        day.
-                    </p>
-                </details>
-
-                <details class="home-faq-item">
-                    <summary>Is it really free?</summary>
-                    <p>
-                        Joining is free, completing offers is free, and there is no fee on
-                        deposits or withdrawals. The platform is funded by the difference
-                        between what partners pay for a conversion and what is credited to you.
-                    </p>
-                </details>
-
-                <details class="home-faq-item">
-                    <summary>What if an offer does not credit?</summary>
-                    <p>
-                        Every click is recorded, so an offer that has been started is never lost.
-                        If a partner confirmation is slow or missing, the offer stays pending in
-                        your history until it resolves. If it never does, open a support request
-                        and the recorded click is the evidence used to chase it.
+                        No KYC for deposits and play. Only email verification is required. Withdrawals require a 6-digit email code (optional 2FA available). We do not ask for government ID unless legally required.
                     </p>
                 </details>
             </div>
-        </section>
-
-        <!--
-            The donation section, collapsed.
-
-            It was the largest block on the page by a wide margin -- 1183px of a 5083px page on a
-            390px phone, 23% of everything between the top and the footer -- and it was the last
-            thing on it. A reader who came to find offers scrolled past the hero, the figures,
-            the steps, the catalog and the questions to reach a crypto payment form, and then
-            scrolled past that to reach the footer. On a 320px phone the whole page was 8.7
-            screens and the footer was the ninth.
-
-            The words were worth keeping; the form was not worth that much of the page. So the
-            claim and the summary stay visible and the widget is behind a `<details>`, which
-            means it costs one line until somebody opens it -- and costs nothing at all to open,
-            because the iframe is `loading="lazy"` and is not fetched until it is rendered.
-
-            The one thing that changed shape is `id`. It is on the `<details>` now rather than the
-            section, because a fragment target on a `<details>` is the only way "Keep RewardZone
-            running" can be linked to and land on something the reader can act on. A section
-            scrolls into view; a closed one does not. `home.js` opens it when the fragment points
-            at it, which is why the FAQ links in the footer of every page work.
-        -->
-        <section class="home-support" aria-labelledby="home-support-title">
-            <details class="home-support-disclosure" id="home-support">
-                <summary>
-                    <span class="home-support-summary-text">
-                        <span class="eyebrow">Support us</span>
-                        <span class="display" id="home-support-title">Keep RewardZone running</span>
-                    </span>
-                    <span class="home-support-summary-action" aria-hidden="true">
-                        <span class="home-support-summary-open">Open the donation form</span>
-                        <span class="home-support-summary-close">Close</span>
-                    </span>
-                </summary>
-
-                <div class="home-support-body">
-                    <div class="home-support-copy">
-                        <p class="home-copy">
-                            RewardZone is free to join and free to use. Payouts, deposit processing and
-                            support all cost real money, and donations are what cover the difference.
-                            Every contribution goes towards keeping the platform open for everyone.
-                        </p>
-                        <p class="home-support-note">
-                            Donations are optional and earn no balance, cashback or offer access. They are
-                            a one-off crypto payment, handled entirely by our payment provider.
-                        </p>
-                    </div>
-
-                    <div class="home-support-widget">
-                <!--
-                    `allow-same-origin` is required, and removing it is what broke this widget.
-
-                    A sandboxed document that has `allow-scripts` but not `allow-same-origin` is
-                    forced into an opaque origin, so every request it made carried
-                    `Origin: null`. NOWPayments does not return `Access-Control-Allow-Origin` for
-                    a null origin, so the widget failed on its own fonts and on all seven
-                    `account-api.nowpayments.io` calls (full-currencies, base-currencies,
-                    base-currency-by-tid, coins-by-api-key, donation-settings-by-apiKey,
-                    profile/info, first-currencies/apiKey, min-amount-by-tid) and rendered as a
-                    broken form rather than an error.
-
-                    The other `SecurityError`s in the console came from a wallet extension
-                    injecting into the frame and failing to read localStorage/sessionStorage --
-                    a symptom of the opaque origin, not a separate fault.
-
-                    Combining `allow-scripts` with `allow-same-origin` is normally the one
-                    dangerous sandbox pairing, because same-origin content can use it to drop its
-                    own sandbox attribute. That does not apply here: the framed document is
-                    nowpayments.io, so it is cross-origin either way and cannot reach this page's
-                    DOM, storage, or origin. The flags that do matter are still in force -- no
-                    top-level navigation, and popups are still constrained.
-                -->
-                <iframe
-                    class="home-support-frame"
-                    src="https://nowpayments.io/embeds/donation-widget?api_key=f045b468-b8b6-430f-9fa6-7c026bea2a6d"
-                    width="346"
-                    height="623"
-                    loading="lazy"
-                    referrerpolicy="no-referrer-when-downgrade"
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-                    title="Donate to RewardZone with cryptocurrency"
-                ></iframe>
-                    </div>
-
-                    <!--
-                        Outside the black panel on purpose. This sentence is what someone reads when the
-                        provider's script is blocked, an ad blocker is on, or the network is bad, so it
-                        has to be on the light card where `--muted` is actually a legible colour -- inside
-                        the panel that same grey was a dark grey on black, which is the one thing the
-                        fallback cannot be.
-
-                        It is inside the disclosure rather than outside it, which it was: a fallback for
-                        a form that has not loaded cannot be a line the reader only sees once they have
-                        opened the thing that failed.
-                    -->
-                    <p class="home-support-fallback">
-                        If the donation form does not load,
-                        <a href="/offers">browse the offer catalog</a> instead,
-                        or reach out to us directly and we will take the donation another way.
-                    </p>
-                </div>
-            </details>
         </section>
     </main>
 
     <!--
-        Footer with three columns of links instead of two flat items. A rewards site
-        is judged partly by whether the boring pages exist: terms, privacy, contact.
-        A user who cannot find those assumes the worst.
-    -->
-    <!--
-        The footer.
-
-        One column, top to bottom, at every width. It used to be a three-column grid on
-        desktop, which put Product / Account / Legal side by side as parallel reading
-        columns. That reads well on paper and badly on a screen: a visitor looking for the
-        Privacy Policy has to work out which of three columns it is in and scan all three
-        headings to find out, because there is no relationship between the columns and no
-        order to them. Stacked, the page has one reading order, the same on every device, and
-        the answer to "where is Terms" is "further down", which is a thing people can do.
-
-        The sections are real links to pages that exist, not aspirational links to a
-        different product. Every href here resolves, because a dead legal link is worse than
-        a missing one -- it implies the document exists and cannot be read.
-    -->
-        <!--
-        The footer, identical on every page.
-
-        Grouped columns with the brand on the left. Three labelled lists side by side rather than
-        one tall stack: on a desktop the whole footer is one screen, so the reader sees what the
-        site has before scrolling past it, and a stack of twelve links with two headings between
-        them makes the reader travel the height of the page to find out nothing else is coming.
-
-        Group order is fixed and identical on every page -- Menu, Help, Legal -- because the one
-        real cost of columns is having to guess which one holds the page you want. A heading on
-        every group plus a fixed order makes the guess unnecessary.
-
-        Every href resolves. That is checked, not assumed: a legal link that goes nowhere is worse
-        than a missing one, because it implies the document exists and cannot be read. Only real
-        destinations are linked -- there is no Fairness or Advertise link here, because no such
-        page exists to link to.
+        Footer with three columns of links.
     -->
     <footer class="site-footer">
         <div class="site-footer-brand">
             <span class="site-footer-meta">
                 <span class="footer-mark" aria-hidden="true"></span>
-                RewardZone&trade;
+                Hoodbits&trade;
             </span>
-            <p class="site-footer-tagline">Free to join. Payouts from $1.00. No fees.</p>
-            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> RewardZone. All rights reserved.</p>
+            <p class="site-footer-tagline">Provably fair crypto casino. 1% house edge. Instant cashouts.</p>
+            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> Hoodbits. All rights reserved.</p>
         </div>
 
         <nav class="site-footer-group" aria-label="Menu">
             <h2 class="site-footer-heading">Menu</h2>
             <a href="/">Home</a>
-            <a href="/offers">Offers</a>
+            <a href="/casino/originals">Casino</a>
             <a href="/account">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
             <h2 class="site-footer-heading">Help</h2>
-            <a href="/#home-faq">Frequently asked</a>
+            <a href="/#casino-faq">Frequently asked</a>
             <a href="#" data-helpdesk-trigger>Help desk</a>
             <a href="#" data-contact-trigger>Contact support</a>
             <a href="/reset-password">Reset your password</a>
@@ -591,36 +387,71 @@
     </footer>
 
     <!--
-        Structured data for search engines. Tells Google this is a website and
-        provides the FAQ answers for rich results. Rendered as JSON; the
-        `script-src 'self'` policy does not block application/ld+json, which is
-        not executed.
+        Structured data for search engines.
     -->
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
         "@type": "WebSite",
-        "name": "RewardZone",
+        "name": "Hoodbits",
         "url": "/",
-        "description": "Earn rewards for completing surveys and offers. Free to join, paid out from $1.00, no fees."
+        "description": "Provably fair crypto casino with original games. 1% house edge. Instant deposits and cashouts."
     }
     </script>
 
     <noscript>
         <style>
-            #home-offers { display: none; }
-            #home-offer-count { display: none; }
-            .home-faq-list details { display: block; }
+            #casino-preview-grid { display: none; }
         </style>
         <div class="page-shell">
             <p class="page-message noscript-note">
-                The live offer list needs JavaScript to load.
-                <a href="/offers">Open the offers page</a> to browse the catalog.
+                The game list needs JavaScript to load.
+                <a href="/casino/originals">Open the casino</a> to play.
             </p>
         </div>
     </noscript>
 
     <!-- Contact support -->
+    <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Support</p>
+                    <h2 id="contact-title">Contact us</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="contact-dialog" aria-label="Close">&times;</button>
+            </div>
+            <form id="contact-form" novalidate>
+                <div class="contact-form-body">
+                    <p class="form-note" id="contact-note">We reply by email, usually within one business day. Use the address you can actually read.</p>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-name">Your name</label>
+                        <input class="form-input" type="text" id="contact-name" name="name" required maxlength="200" autocomplete="name">
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-email">Reply-to email</label>
+                        <input class="form-input" type="email" id="contact-email" name="email" required maxlength="254" autocomplete="email" aria-describedby="contact-email-hint">
+                        <p class="field-hint" id="contact-email-hint">Where our answer goes. It is not shared with anyone else.</p>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-subject">Subject</label>
+                        <input class="form-input" type="text" id="contact-subject" name="subject" required maxlength="200">
+                    </div>
+                    <div class="form-field">
+                        <div class="field-heading">
+                            <label class="form-label" for="contact-message">Message</label>
+                            <span class="field-count" id="contact-count" aria-live="polite"></span>
+                        </div>
+                        <textarea class="form-input" id="contact-message" name="message" rows="6" required maxlength="2000" aria-describedby="contact-count"></textarea>
+                    </div>
+                </div>
+                <div class="contact-form-actions">
+                    <p id="contact-form-message" class="form-message" role="status" aria-live="polite"></p>
+                    <button class="button button-accent button-wide button-lg" id="contact-submit" type="submit">Send message</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
 
     <!-- Wallet Settings Dialog -->
     <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
@@ -679,67 +510,8 @@
         </form>
     </dialog>
 
-    <!-- Contact support -->
-    
-    <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">
-        <div class="dialog-panel">
-            <div class="dialog-heading">
-                <div>
-                    <p class="eyebrow">Support</p>
-                    <h2 id="contact-title">Contact us</h2>
-                </div>
-                <button class="icon-button" type="button" data-close="contact-dialog" aria-label="Close">&times;</button>
-            </div>
-                        <form id="contact-form" novalidate>
-                <!--
-                    The fields scroll; the status line and the button do not.
-
-                    This form is taller than a phone screen -- five fields, a hint under two of
-                    them, and a message box -- and the dialog caps its height to the viewport.
-                    Without this split the whole thing scrolls, which put the "Send message"
-                    button 45-50px below the visible area at every size measured: 360x640,
-                    360x800, and 1280x800 alike. A submit button you have to go looking for is
-                    a submit button people do not press, and on a contact form that means a
-                    support request that is never filed.
-
-                    So the body scrolls and the action row is a sibling below it. The button is
-                    now on screen the moment the dialog opens, at any height, and the status
-                    line that reports the result sits directly above it where it is read.
-                -->
-                <div class="contact-form-body">
-                    <p class="form-note" id="contact-note">We reply by email, usually within one business day. Use the address you can actually read.</p>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-name">Your name</label>
-                        <input class="form-input" type="text" id="contact-name" name="name" required maxlength="200" autocomplete="name">
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-email">Reply-to email</label>
-                        <input class="form-input" type="email" id="contact-email" name="email" required maxlength="254" autocomplete="email" aria-describedby="contact-email-hint">
-                        <p class="field-hint" id="contact-email-hint">Where our answer goes. It is not shared with anyone else.</p>
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-subject">Subject</label>
-                        <input class="form-input" type="text" id="contact-subject" name="subject" required maxlength="200">
-                    </div>
-                    <div class="form-field">
-                        <div class="field-heading">
-                            <label class="form-label" for="contact-message">Message</label>
-                            <span class="field-count" id="contact-count" aria-live="polite"></span>
-                        </div>
-                        <textarea class="form-input" id="contact-message" name="message" rows="6" required maxlength="2000" aria-describedby="contact-count"></textarea>
-                    </div>
-                </div>
-                <div class="contact-form-actions">
-                    <p id="contact-form-message" class="form-message" role="status" aria-live="polite"></p>
-                    <button class="button button-accent button-wide button-lg" id="contact-submit" type="submit">Send message</button>
-                </div>
-            </form>
-        </div>
-    </dialog>
-
     <script src="/helpdesk.js" defer></script>
-
-
     <script src="/contact.js" defer></script>
 </body>
 </html>
+

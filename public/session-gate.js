@@ -179,7 +179,7 @@
         });
     }
 
-    window.RewardZoneSession = {
+    window.HoodbitsSession = {
         LOGIN_PATH,
         TOKEN_KEY,
         safeReturnPath,

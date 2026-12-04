@@ -28,7 +28,7 @@ const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 const BRAND = {
     // A dark, crypto-casino palette: a near-black page behind a clean card, with the
-    // site's greenâ†’cyan accent carried through the button, the top rail and the code.
+    // site's green†’cyan accent carried through the button, the top rail and the code.
     heading: '#0b1020',
     accent: '#10b981',
     accentDark: '#0e9f6e',

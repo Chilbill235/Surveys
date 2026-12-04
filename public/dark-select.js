@@ -815,7 +815,7 @@ class DarkSelect extends HTMLElement {
         this._list.hidden = options.length === 0;
         this._empty.hidden = options.length > 0;
         this._empty.textContent = this._filter
-            ? `No matches for “${this._filter}”. Try a ticker or a full name.`
+            ? `No matches for "${this._filter}". Try a ticker or a full name.`
             : 'No options available.';
 
         this._headTitle.textContent = this.placeholder;

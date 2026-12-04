@@ -34,7 +34,7 @@
     'use strict';
 
     const DIALOG_ID = 'helpdesk-dialog';
-    const AGENT_NAME = 'RewardZone Support';
+    const AGENT_NAME = 'Hoodbits Support';
 
     /* The composer's growth cap. Matches the `max-height` on `.helpdesk-input`; the script has
      * to know it because it writes an inline height that would otherwise win over the
@@ -346,7 +346,7 @@
         }
         const emailInput = identity.querySelector('#helpdesk-email');
         let email = '';
-        try { email = sessionStorage.getItem('rewardZoneEmail') || ''; } catch {
+        try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
             // Storage unavailable; the visitor types it.
         }
         // Seeded only when the field is empty. Reopening the desk used to overwrite whatever was
@@ -443,7 +443,7 @@
             return;
         }
         text.textContent = subject
-            ? `Replying to ${address} — ${subject}`
+            ? `Replying to ${address} · ${subject}`
             : `Replying to ${address}`;
     }
 
@@ -518,7 +518,7 @@ function close() {
         // Where the answer goes. A chat with no address is a chat with no reply, so this is
         // asked for before anything is sent, not discovered from a failure.
         let email = '';
-        try { email = sessionStorage.getItem('rewardZoneEmail') || ''; } catch {
+        try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
             // Storage unavailable.
         }
         const emailInput = dialog.querySelector('#helpdesk-email');

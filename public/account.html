@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,86 +6,76 @@
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="robots" content="noindex">
-    <meta name="description" content="Your RewardZone account dashboard. View your balance, deposit, withdraw, and transaction history.">
-    <title>Account | RewardZone</title>
-    <link rel="stylesheet" href="/style.css?v=20261201-17">
+    <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
+    <title>Account | Hoodbits</title>
+    <link rel="stylesheet" href="/style.css?v=20261204-05">
     <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
+    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
-    <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
-         scripts below look them up once the DOM is ready. Deferred scripts run in document
-         order, so putting it ahead of them is what makes those lookups resolve. -->
-<script src="/clock.js" defer></script>
+    <script src="/clock.js" defer></script>
     <script src="/session-gate.js" defer></script>
-    <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
-     the two execute in document order, so loading it first means `playNotificationSound` is
-     defined by the time anything can call it rather than after. The `typeof` guard in
-     `pushNotification` is what covers a page that loads one without the other. -->
-<script src="/sounds.js" defer></script>
-<script src="/currency-select.js" defer></script>
-<script src="/crypto-icons.js" defer></script>
-<script src="/dark-select.js" defer></script>
-<script src="/cashier-modal.js" defer></script>
-<script src="/app.js" defer></script>
+    <script src="/sounds.js" defer></script>
+    <script src="/currency-select.js" defer></script>
+    <script src="/crypto-icons.js" defer></script>
+    <script src="/dark-select.js" defer></script>
+    <script src="/cashier-modal.js" defer></script>
+    <script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
-    <script src="/history.js" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
     <script src="/account-passkeys.js" defer></script>
 </head>
-<!-- Gated, and separate from the sign-in page on purpose. A signed-out visitor here is sent to
-     `/u/login`, which is its own page with no account content behind it. This dialog remains for
-     the signed-out case that is genuinely a choice rather than a dead end: clicking "Connect
-     account" in the header of a page that *is* reachable signed out. There the account page is
-     legitimately on screen and the dialog is a layer over it, which is what a dialog is for. -->
 <body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
-        <a class="brand" href="/" aria-label="RewardZone home">
-            <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
-            <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        <a class="brand" href="/" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36">
+                <defs>
+                    <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                    <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
+                        <stop offset="1" stop-color="#059669" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
+                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
+                <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
+                <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
+                <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
+                <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
+                <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
+            </svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
         <div class="account-tools">
-            <!--
-                The header's account cluster, left to right: who you are, then what is new, then
-                the one action a signed-out visitor has.
-
-                The order is the point. The identity comes first because it answers "who am I"
-                before anything else, the bell sits to the right of it rather than to the left
-                -- it used to be the first child of this row, which put the notifications panel
-                flush against the far edge of a cluster it had nothing to do with -- and
-                "Connect account" last, because it is the only thing here a signed-in visitor
-                cannot use and it should not be sitting between the two things they can.
-
-                No Deposit or Withdraw in the header. They were here as a second copy of the
-                pair in the balance card at the top of this page, which put two sets of the
-                same two buttons on one screen, at two different sizes, in two different
-                places -- and at 860px the header copy is the one that loses its width. The
-                card's pair is the primary call to action on this page, the account menu carries
-                the same two, and the narrow action bar mirrors them. Four copies of a money
-                button is a lot of places to be wrong. Every write in app.js already
-                null-checks `#deposit-button` / `#withdraw-button`, so their absence is not a
-                fault.
-
-The balance is not repeated here either: the balance card at the top of the
-                page body owns both figures, so a second copy in the header only invited the
-                two to disagree.
-            -->
-                        <img class="account-avatar" id="account-avatar" src="/brand.gif" alt="" width="34" height="34" hidden>
-            <!-- The balance cluster, identical to the one on the home page and history page.
-                 Same reasoning, same markup, so the money controls are in the same place
-                 on every page and there is one layout to keep correct rather than three. -->
+            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
+                <defs>
+                    <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                </defs>
+                <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/>
+                <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+            </svg>
             <div class="balance-cluster" id="balance-cluster" hidden>
                 <div class="balance-popover" id="balance-popover">
                     <button type="button" class="balance-trigger" id="balance-trigger"
                             aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
                         <span class="visually-hidden">Cash balance</span>
-                         <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
+                        <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
                         <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
                         <span class="account-menu-caret" aria-hidden="true"></span>
                     </button>
@@ -94,39 +84,43 @@ The balance is not repeated here either: the balance card at the top of the
                             <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
                             <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
                             <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
-                            <!-- How fresh that figure is. The topbar's `#live-indicator` answers
-                                 whether the connection is up; this answers whether the number is
-                                 the one your account holds. Same id as the history page's, so
-                                 `paintBalanceFreshness` is shared. -->
                             <p class="account-freshness" id="account-freshness" aria-live="polite">
                                 <span class="account-freshness-dot" aria-hidden="true"></span>
                                 <span id="account-freshness-text">Checking your balance</span>
                             </p>
                         </div>
                         <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
-<dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
-                             <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
-                         </dl>
-                         <!-- Wallet settings button - placed at bottom of balance panel -->
-                         <button type="button" class="balance-panel-settings" id="wallet-settings-open"
-                                 aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
-                             <span class="balance-panel-settings-icon" aria-hidden="true">
-                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                     <circle cx="12" cy="12" r="3"></circle>
-                                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                                 </svg>
-                             </span>
-                             <span>Wallet settings</span>
-                         </button>
-                     </div>
-                 </div>
-                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
-             </div>
-             <!-- The account menu. -->
-             <div class="account-menu" id="account-menu" hidden>
+                        <dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
+                            <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
+                        </dl>
+                        <button type="button" class="balance-panel-settings" id="wallet-settings-open"
+                                aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
+                            <span class="balance-panel-settings-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                                </svg>
+                            </span>
+                            <span>Wallet settings</span>
+                        </button>
+                    </div>
+                </div>
+                <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
+            </div>
+            <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
-                    <img class="account-menu-avatar" id="account-menu-avatar" src="/brand.gif" alt="" width="38" height="38">
+                    <svg class="account-menu-avatar" id="account-menu-avatar" viewBox="0 0 120 120" width="38" height="38" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="hb-grad-md" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0" stop-color="#4ade80"/>
+                                <stop offset="0.5" stop-color="#10b981"/>
+                                <stop offset="1" stop-color="#059669"/>
+                            </linearGradient>
+                        </defs>
+                        <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-md)" stroke="#064e3b" stroke-width="1.5"/>
+                        <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                    </svg>
                     <span class="account-menu-identity">
                         <span class="account-menu-name" id="account-menu-name">Your account</span>
                         <span class="account-menu-email" id="account-menu-email"></span>
@@ -137,7 +131,17 @@ The balance is not repeated here either: the balance card at the top of the
                     <div class="account-menu-header">
                         <div class="account-menu-header-top">
                             <div class="account-menu-avatar-wrap">
-                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
+                                <svg class="account-menu-avatar-lg" id="account-menu-avatar-lg" viewBox="0 0 120 120" width="48" height="48" aria-hidden="true">
+                                    <defs>
+                                        <linearGradient id="hb-grad-lg" x1="0" y1="0" x2="1" y2="1">
+                                            <stop offset="0" stop-color="#4ade80"/>
+                                            <stop offset="0.5" stop-color="#10b981"/>
+                                            <stop offset="1" stop-color="#059669"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-lg)" stroke="#064e3b" stroke-width="1.5"/>
+                                    <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                                </svg>
                                 <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
                             </div>
                             <div class="account-menu-header-text">
@@ -154,39 +158,19 @@ The balance is not repeated here either: the balance card at the top of the
                                 <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
                             </div>
                             <div class="account-menu-level-meta">
-                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
+                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 &middot; 1/5 in tier</span>
                                 <span class="account-menu-level-next" id="account-menu-level-next"></span>
                             </div>
                         </div>
                     </div>
-                        <!--
-                        Ordered by how often they are used, not alphabetically: Profile and
-                        settings first because it is where anyone lands when they arrive looking
-                        for something, Transactions second because the second thing they want,
-                        Offers third because the offers are already one click away on the page
-                        and this is a way back rather than a way in. Sign out last and below a
-                        rule, because it is the one item in this list that must never be hit by
-                        a misclick -- it is the only destructive action in a menu of navigation.
-
-                        Profile points at `/account`, not `/account/profile`. The profile tab has
-                        its own address so it can be linked to, but `/account` lands on the same
-                        panel with the account section already showing, so the entry point and the
-                        deep link now open the same thing rather than one opening a page the other
-                        does not reach.
-                    -->
-                    <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
-                    <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
+                    <a class="account-menu-item" id="account-menu-settings" href="/account/settings" role="menuitem">Settings</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
+                    <a class="account-menu-item" id="account-menu-referral" href="/referral" role="menuitem">Referral</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
             </div>
-            <!-- The bell, to the right of the identity.
-                 `.notification-popover` is the positioning context and the panel hangs off
-                 `right: 0` of it, so wherever this sits is where the panel's right edge
-                 lands. Last-but-one in the row puts it under the control that opened it, at
-                 the right-hand end of the header, which is where a notifications panel is
-                 expected to be. -->
             <div class="notification-popover" id="notification-popover">
                 <button type="button" class="button button-ghost button-square notification-bell"
                         id="notification-bell" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
@@ -210,1175 +194,458 @@ The balance is not repeated here either: the balance card at the top of the
 
     <main class="page-shell">
         <section id="account-dashboard" class="account-dashboard" aria-label="Account dashboard">
-            <!--
-                The four things this page is, in the order a reader meets them.
-
-                It was one long column: the activity panel, then the profile editor, then the whole
-                transaction list with its filters, then seven settings cards. On a phone that is
-                four screens of scrolling to reach the second thing, and every visit afterwards --
-                to check a balance, to change a display name -- means passing the entire
-                transaction list on the way. The profile card in particular was moved to the top
-                of the page once already for exactly this reason, and it drifted back down as
-                things were added above it.
-
-                Tabs are the honest answer now that there are four sections rather than one page,
-                and the panels are wrappers rather than a reordering: every id below is the one it
-                always was, so the twenty-odd scripts that reach for `#history`,
-                `#profile-settings` and the rest find exactly what they found before. What changed
-                is which of them is on screen.
-
-                The tab state is in the path and not in a parameter, and `app.js` owns the
-                mapping. `/transactions` and its sub-paths select Transactions as well, because
-                that is where a notification link and a receipt email point.
-            -->
             <div class="account-tabs" role="tablist" aria-label="Account sections">
                 <button type="button" class="account-tab is-active" role="tab"
-                        id="account-tab-account" data-account-tab="account"
-                        aria-controls="account-panel-account" aria-selected="true" tabindex="0">Account</button>
+                        id="account-tab-profile" data-account-tab="profile"
+                        aria-controls="account-panel-profile" aria-selected="true" tabindex="0">Profile</button>
                 <button type="button" class="account-tab" role="tab"
-                        id="account-tab-affiliates" data-account-tab="affiliates"
-                        aria-controls="account-panel-affiliates" aria-selected="false" tabindex="-1">Affiliates</button>
+                        id="account-tab-settings" data-account-tab="settings"
+                        aria-controls="account-panel-settings" aria-selected="false" tabindex="-1">Settings</button>
                 <button type="button" class="account-tab" role="tab"
-                        id="account-tab-transactions" data-account-tab="transactions"
-                        aria-controls="account-panel-transactions" aria-selected="false" tabindex="-1">Transactions</button>
-                <button type="button" class="account-tab account-tab-owner" role="tab"
-                        id="account-tab-owner" data-account-tab="owner"
-                        aria-controls="account-panel-owner" aria-selected="false" tabindex="-1" hidden>Owner</button>
-                <button type="button" class="account-tab account-tab-promo" role="tab"
-                        id="account-tab-promo-codes" data-account-tab="promo-codes"
-                        aria-controls="account-panel-promo-codes" aria-selected="false" tabindex="-1" hidden>Promo Codes</button>
+                        id="account-tab-history" data-account-tab="history"
+                        aria-controls="account-panel-history" aria-selected="false" tabindex="-1">History</button>
             </div>
 
-            <div class="account-panel" id="account-panel-account" role="tabpanel" tabindex="0"
-                 aria-labelledby="account-tab-account" data-account-panel="account">
-            <!--
-                Who you are, in one row, and a button to change it.
-
-                This is the third arrangement this has been in and the first one that is not a
-                function of what else is on the page. It was a card at the very top, then a tab, and
-                each of those was a reasonable answer to a page that happened to be laid out that
-                way: a card cost 200px on every visit to check a balance, and a tab cost a quarter
-                of the strip for something done once and then never again.
-
-                One row, 72px, carrying the picture, the name and the button. The editor is a
-                dialog -- see `#profile-dialog` below.
-
-                `#profile-avatar-preview` stays on this element rather than on the dialog's, because
-                it is the one that was there first and the tests and the account menu both reach
-                for it. `renderProfileEditor` writes every `[data-profile-avatar-preview]` it finds,
-                so the card and the dialog can never show different faces.
-            -->
-            <div class="account-identity">
-                <img class="account-identity-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview src="/brand.gif" alt="" width="48" height="48">
-                <div class="account-identity-text">
-                    <p class="eyebrow">Profile <span class="owner-badge" id="account-owner-badge" hidden>Owner</span></p>
-                    <h2 class="section-title" id="account-identity-name">Your account</h2>
-                </div>
-                <button type="button" class="button button-ghost account-identity-edit" id="profile-edit-open">Edit Profile</button>
-            </div>
-<!--
-                Live activity, in the space the balance card used to hold.
-
-                The card was the page's whole top: a label, a large figure, the test-only figure,
-                a freshness line, and two big money buttons. It was the right idea and the wrong
-                execution now that the header carries the balance and the Wallet button.
-
-                Two things were duplicated. The figure and the money pair both exist in the header
-                on every page, so this page showed the balance twice and the buttons three times
-                -- here, in the header, and in the fixed bar on a phone. And it was large: a
-                `--step-5` figure in a full-width card whose only other content was two buttons,
-                which pushed the profile editor and every transaction off the first screen of the
-                page whose job is transactions.
-
-                What replaces it is the thing the page does not have anywhere else -- a live view
-                of the money moving. It is fed by the same live-sync payload that drives the
-                balance, so a deposit that lands repaints this list without a request. "All
-                transactions" goes to the history section below, which is unchanged and still
-                the complete record; this is the five most recent things, not a second history.
-
-                The freshness line moved rather than going: it answers "is the number in the
-                header current", which is a question about that figure, so it now sits inside the
-                balance panel beside it. `#account-freshness` keeps its id and
-                `paintBalanceFreshness` is untouched.
-            -->
-            <section class="account-activity" id="account-activity" aria-labelledby="account-activity-title">
-                <div class="account-activity-head">
-                    <div>
-                        <p class="account-greeting" id="account-greeting" hidden></p>
-                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Live activity</p>
-                        <h2 class="account-activity-title" id="account-activity-title">Your money, moving</h2>
-                    </div>
-                    <!--
-                        The way to the full list is at the bottom of this list, not in the header
-                        above it. It used to be in both -- "All transactions" up here and "See all
-                        transactions" down there -- which put two links to one destination on one
-                        screen, asked the reader to choose between two names for the same thing,
-                        and put the answer in the heading where it competed with the heading.
-
-                        The bottom one is the survivor because it sits where the reader is after
-                        reading the preview, and it only appears once there is something past the
-                        cap to see.
-                    -->
-                </div>
-                <ul class="activity-list" id="activity-list" aria-label="Recent deposits and withdrawals" aria-live="polite">
-                    <li class="activity-empty">Loading your recent activity&hellip;</li>
-                </ul>
-                <!--
-                    The cap, and the way past it.
-
-                    Three rows, not five, and the number is not the point -- the point is that this
-                    panel is a preview and should look like one. Five rows of a list that is
-                    already below it on the same page made the page look like a page about
-                    transactions, which it is not: it is a page about the account. A short list
-                    with a way to the whole thing reads as a summary, and the reader who wanted
-                    the summary gets it without scrolling at all.
-
-                    `renderLiveActivity` writes the count and hides this when there is nothing to
-                    go to, so an account with no transactions does not get a link to an empty list.
-                -->
-                <div class="activity-more" id="activity-more" hidden>
-                    <a class="link-button activity-more-link" id="activity-more-link" href="/account/transactions">See all transactions</a>
-                </div>
-            </section>
-
-
-            <!--
-                Level & progress. The account page's answer to "where am I, and what do I do
-                next?" -- the header menu carries a compact version of the same figures, and
-                both are painted from the one /api/user/level answer by updateAccountMenuLevel.
-                The earn list is server-supplied so its XP numbers come from the same constants
-                awardXp uses, rather than a second copy in the client.
-            -->
-            <section class="account-level" id="account-level" aria-labelledby="account-level-title" hidden>
-                <div class="account-level-card">
-                    <header class="account-level-head">
-                        <div class="account-level-medallion" id="account-level-medallion" aria-hidden="true">
-                            <span class="account-level-emoji" id="account-level-emoji">🪙</span>
-                            <span class="account-level-number" id="account-level-number">1</span>
-                        </div>
-                        <div class="account-level-heading">
-                            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Level &amp; progress</p>
-                            <h2 class="account-level-title" id="account-level-title">Coin Flipper</h2>
-                            <p class="account-level-sub" id="account-level-sub">Level 1 &middot; 1 of 5 in this tier</p>
-                        </div>
-                        <span class="account-level-xp-chip" id="account-level-xp-chip">0 XP</span>
-                    </header>
-
-                    <div class="account-level-progress">
-                        <div class="account-level-progress-labels">
-                            <span id="account-level-progress-copy">0 / 1,000 XP this level</span>
-                            <span id="account-level-progress-percent">0%</span>
-                        </div>
-                        <div class="account-level-bar" id="account-level-bar" role="progressbar"
-                             aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                            <div class="account-level-fill" id="account-level-fill"></div>
-                        </div>
-                        <p class="account-level-next-level" id="account-level-next-level">1,000 XP to Level 2</p>
-                    </div>
-
-                    <dl class="account-level-stats">
-                        <div class="account-level-stat">
-                            <dt>Lifetime XP</dt>
-                            <dd id="account-level-lifetime">0</dd>
-                        </div>
-                        <div class="account-level-stat">
-                            <dt>Rakeback boost</dt>
-                            <dd id="account-level-rakeback">1.0&times;</dd>
-                        </div>
-                        <div class="account-level-stat">
-                            <dt>Level</dt>
-                            <dd id="account-level-level-stat">1 / 50</dd>
-                        </div>
-                    </dl>
-
-                    <div class="account-level-next" id="account-level-next" hidden>
-                        <span class="account-level-next-icon" id="account-level-next-icon" aria-hidden="true">🃏</span>
-                        <p class="account-level-next-text" id="account-level-next-text"></p>
-                    </div>
-
-                    <div class="account-level-earn">
-                        <div class="account-level-earn-head">
-                            <h3 class="account-level-earn-title">Ways to earn XP</h3>
-                            <p class="account-level-earn-sub">Every deposit, offer and wager moves the bar.</p>
-                        </div>
-                        <ul class="account-level-earn-list" id="account-level-earn-list"></ul>
-                    </div>
-                </div>
-            </section>
-
-            <!--
-                Rewards & Rakeback. This section shows all available reward tiers and their
-                claim status. It is powered by the same /api/user/rewards endpoint that feeds
-                the header popover, but presented as a persistent section on the account page.
-            -->
-            <section class="account-rewards" id="account-rewards" aria-labelledby="account-rewards-title" hidden>
-                <div class="account-rewards-head">
-                    <div>
-                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Rewards &amp; Rakeback</p>
-                        <h2 class="account-rewards-title" id="account-rewards-title">Earn from your play</h2>
-                        <p class="account-rewards-sub" id="account-rewards-sub">Your claimable rewards, cooldowns and pending rakeback in one place.</p>
-                    </div>
-                    <div class="account-rewards-summary" id="account-rewards-summary" hidden>
-                        <span class="account-rewards-summary-label">Ready to claim</span>
-                        <span class="account-rewards-summary-value" id="account-rewards-summary-value">$0.00</span>
-                    </div>
-                </div>
-                <div class="account-rewards-grid" id="account-rewards-grid">
-                    <!-- Populated by renderAccountRewards() in app.js -->
-                </div>
-            </section>
-
-
-            <!--
-                Profile, and only the profile. It is its own tab rather than a card near the top of
-                the page, which is where it was twice before.
-
-                Both of those were arrangements of a page that had one thing on it, and the reason
-                is the same each time: setting a display name is a thing you do once, but every
-                visit afterwards meant scrolling past the entire transaction list to reach the
-                control -- and scrolling back down to find the save button and the status message
-                that tells you whether it worked. The status line is the part that suffered most,
-                because it appears exactly where the user is no longer looking.
-
-                A tab is the arrangement that holds as the page grows. The card is unchanged -- same
-                ids, same grid, same controls -- and the two rules inside it still apply: a control
-                sits next to the thing it changes, and the name field keeps the right-hand column
-                to itself because it is the part with a save button attached to it. The picture
-                controls used to live in the far column, a whole card-width away from the picture
-                they replace, so the reader had to hold "choose" and "this face" in their head
-                across the gutter; they are stacked directly under the name for that reason.
-            -->
-            <div class="account-settings">
-                <div class="home-section-heading">
-                    <div>
-                        <p class="eyebrow">Account</p>
-                        <h2 class="section-title">Security, email, and your data</h2>
-                    </div>
-                </div>
-                <div class="account-settings-grid">
-                    <h3 class="account-settings-heading" id="settings-security">Security</h3>
-                    <div class="account-setting-card">
-                        <h4 class="account-setting-title">Password</h4>
-                        <p class="body-text is-muted">We cannot show your password, so changing it means proving your address. We email a link that signs you out everywhere and lets you set a new one.</p>
-                        <button type="button" class="button button-ghost" id="account-password-btn">Change password</button>
-                    </div>
-                    <!--
-                        Passkeys. The private key is created by the device and never leaves it,
-                        so this is worth more than a saved password: there is nothing here to
-                        steal, and the sign-in cannot be phished because the credential is
-                        bound to this origin. It sits next to the password rather than under it
-                        because they are alternatives, not a sequence.
-
-                        The whole card is hidden by `passkeys.js` on a browser with no WebAuthn
-                        support, rather than rendered with a disabled button -- a permanently
-                        greyed-out control is an invitation to click something that was never
-                        going to work.
-                    -->
-                    <div class="account-setting-card" id="passkey-card" hidden>
-                        <h4 class="account-setting-title">Passkeys</h4>
-                        <p class="body-text is-muted">Sign in with Face ID, Touch ID, or your device screen lock instead of a password. The key stays on the device, so there is nothing for anyone to steal or for a fake site to ask you for.</p>
-
-                        <!-- Why this is here at all.
-                             The card used to be revealed only after a successful list request and
-                             a `PublicKeyCredential` check, so on an iPhone that could not use a
-                             passkey it simply never appeared. A control that vanishes is
-                             indistinguishable from a feature that does not exist, and on iOS
-                             that is the common case: Face ID has to be enrolled, and Safari has
-                             to be 16.4 or newer. This notice states the situation instead of
-                             hiding it, and `account-passkeys.js` fills in the specific reason
-                             and the fix. `hidden` because a device that genuinely has no
-                             WebAuthn should not see it at all. -->
-                        <div class="passkey-notice" id="passkey-notice" hidden>
-                            <p class="passkey-notice-title" id="passkey-notice-title"></p>
-                            <p class="passkey-notice-body" id="passkey-notice-body"></p>
-                        </div>
-
-                        <button type="button" class="button button-ghost" id="passkey-add">Add this device</button>
-                        <p class="account-setting-status" id="passkey-status" role="status" aria-live="polite"></p>
-                        <ul class="passkey-list" id="passkey-list"></ul>
-
-                        <!-- Setup instructions.
-                             These are static rather than generated because they are the same on
-                             every device, and because the moment someone needs them is the
-                             moment they are looking at a button that did nothing. -->
-                        <details class="passkey-help" id="passkey-help">
-                            <summary class="passkey-help-summary">How to set up Face ID or Touch ID</summary>
-                            <div class="passkey-help-body">
-                                <p class="passkey-help-intro">Passkeys need your device's biometric lock switched on first. If you have never set it up, here is what it takes.</p>
-                                <ol class="passkey-help-steps">
-                                    <li>On your iPhone, open <strong>Settings</strong> and choose <strong>Face ID &amp; Passcode</strong>.</li>
-                                    <li>Tap <strong>Set Up Face ID</strong> and follow the prompts. You will need the passcode you use to unlock the phone.</li>
-                                    <li>If Face ID is already on, skip this. You can check by unlocking the phone and looking for the Face ID symbol.</li>
-                                    <li>Open this site in <strong>Safari</strong> and go to your account settings.</li>
-                                    <li>Press <strong>Add this device</strong>. Your phone shows the Face ID sheet; look at the screen and it is done.</li>
-                                </ol>
-                                <p class="passkey-help-note">On an Android phone the same button uses your fingerprint or face unlock, and the wording says "screen lock" instead.</p>
-                                <p class="passkey-help-note">If the button does nothing at all, check that you are in Safari and not inside another app's browser. Instagram, Facebook and some email apps open pages in a stripped-down viewer where Face ID is not available, and passkeys cannot be created there.</p>
+            <!-- PROFILE PANEL -->
+            <div class="account-panel" id="account-panel-profile" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-profile" data-account-panel="profile">
+                
+                <!-- Profile Header Card -->
+                <div class="profile-header-card">
+                    <div class="profile-hero-cover" aria-hidden="true"></div>
+                    <div class="profile-hero-body">
+                        <div class="profile-avatar-section">
+                            <div class="profile-avatar-ring">
+                                <svg class="profile-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview viewBox="0 0 120 120" width="80" height="80" aria-hidden="true">
+                                    <defs>
+                                        <linearGradient id="hb-grad-profile" x1="0" y1="0" x2="1" y2="1">
+                                            <stop offset="0" stop-color="#4ade80"/>
+                                            <stop offset="0.5" stop-color="#10b981"/>
+                                            <stop offset="1" stop-color="#059669"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-profile)" stroke="#064e3b" stroke-width="2"/>
+                                    <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                                </svg>
                             </div>
-                        </details>
-                    </div>
-                    <!--
-                        Two-factor authentication, stated rather than offered.
-
-                        A reader who comes here looking for a second factor is asking a real
-                        question, and this site has no answer to give: there is no TOTP enrolment,
-                        no challenge on sign-in, and no recovery codes, so a switch here would be a
-                        control that turned on nothing.
-
-                        The card says so, and points at the thing that does the job instead. A
-                        passkey is not a worse version of two-factor -- for this site it is the
-                        stronger of the two, because the credential is bound to this origin and
-                        cannot be phished, which is the failure a code typed into a fake login page
-                        is entirely about. On a browser with no WebAuthn the passkey card above is
-                        hidden, and this copy is written so that it still makes sense on its own.
-                    -->
-                    <div class="account-setting-card" id="two-factor-card">
-                        <h4 class="account-setting-title">Two-factor authentication</h4>
-                        <p class="body-text is-muted">We do not offer a second factor, so there is nothing to switch on here. What stops a stolen password from being enough is a passkey: the key never leaves your device and is bound to this site, so a fake login page cannot ask for it.</p>
-                        <div class="profile-actions">
-                            <button type="button" class="button button-ghost" id="two-factor-goto-passkey">Add a passkey instead</button>
+                            <button type="button" class="button button-ghost profile-avatar-edit" id="profile-avatar-edit-btn" aria-label="Change photo">Change photo</button>
                         </div>
-                        <p class="account-setting-status" id="two-factor-status" role="status" aria-live="polite"></p>
-                    </div>
-                    <!--
-                        The Email section is gone.
-
-                        It held one switch -- whether deposit and withdrawal emails reach you --
-                        and it was always on. The row it lived in could not be turned off: the
-                        panel underneath said so in words ("Always sent: email confirmation,
-                        password reset, and the six-digit code that authorises a withdrawal"),
-                        and the reason it could not is that those three are how you get into the
-                        account and how money leaves it. A switch wired to a constant is a control
-                        that cannot do anything, and a disabled control with a paragraph under it
-                        explaining why it is disabled is worse than no control: it invites the
-                        reader to go looking for the setting somewhere it might actually work.
-
-                        So there is no setting. Deposit and withdrawal email is what this site
-                        does, the receipts and the progress updates are on the account page and in
-                        the history either way, and the address they go to is the one they signed
-                        up with -- which is on the Security card above if it needs saying.
-
-                        What went with it: the whole of `src/services/emailPreferences.js`, the
-                        `GET`/`PATCH /api/user/email-preferences` endpoint, the `money_emails_enabled`
-                        reads in the deposit, payout and withdrawal services, and the client state
-                        that painted it. The column stays, because a migration that drops it is a
-                        second migration and nothing reads it now.
-                    -->
-
-                    <!--
-                        Where you're signed in, as two rows rather than one paragraph.
-
-                        "Sign out" in the account menu only closes this browser tab, because the
-                        token lives in sessionStorage. On a shared or borrowed device the previous
-                        user reopens the page and is still signed in, and that is the thing someone
-                        is actually asking about when they go looking for a sign-out button. The
-                        old card answered it with one sentence that had to explain the tab-scoped
-                        sign out, what the button did instead, and that you get signed out here
-                        too -- three consequences in one paragraph, none of which survives being
-                        read once.
-
-                        Two rows fix that. The first is about the device the reader is holding, and
-                        it is the one most people want. The second reaches beyond this browser, and
-                        it is the only control on this page that does, which is why it carries the
-                        warning tint: the Password card above is also consequential and is not
-                        tinted, because it asks for an emailed link first. This one fires the moment
-                        it is pressed, so it is the one worth looking twice at.
-
-                        Neither row lists devices, and that is a limitation rather than an omission.
-                        Sign-in is a stateless token with no server-side session record, so there is
-                        nothing to list -- showing a device inventory would mean inventing one. What
-                        the two controls can honestly promise is exactly what they do: this tab, or
-                        everything.
-                    -->
-                    <h3 class="account-settings-heading" id="settings-sessions">Where you're signed in</h3>
-                    <div class="account-setting-card">
-                        <h4 class="account-setting-title">This device</h4>
-                        <p class="body-text is-muted">The browser you are reading this in. Signing out here ends this tab only, and every other device stays signed in.</p>
-                        <div class="account-setting-actions">
-                            <button type="button" class="button button-ghost" id="account-signout-this-device-btn">Sign out of this browser</button>
-                            <p class="account-setting-status" id="account-signout-this-device-status" role="status" aria-live="polite"></p>
-                        </div>
-                    </div>
-                    <div class="account-setting-card is-warning-tinted">
-                        <h4 class="account-setting-title">All devices</h4>
-                        <p class="body-text is-muted">Everywhere you are signed in, including a phone or a shared computer you left open. You will be signed out here as well, and will need to sign in again.</p>
-                        <div class="account-setting-actions">
-                            <button type="button" class="button button-ghost" id="account-revoke-sessions-btn">Sign out everywhere</button>
-                            <p class="account-setting-status" id="account-revoke-sessions-status" role="status" aria-live="polite"></p>
-                        </div>
-                    </div>
-                    <h3 class="account-settings-heading" id="settings-data">Your data</h3>
-                    <!-- Your data. Both of these are real and work offline of support: the export
-                         is built in the browser from the same history the page is already
-                         showing, so it is the same numbers with no second source to disagree
-                         with them. The reference is what support asks for first when something
-                         looks wrong. -->
-                    <div class="account-setting-card">
-                        <h4 class="account-setting-title">Download and reference</h4>
-                        <p class="body-text is-muted">Download every transaction on this account as a spreadsheet, or copy the reference support will ask for.</p>
-                        <div class="profile-actions">
-                            <button type="button" class="button button-ghost" id="account-export-btn">Download CSV</button>
-                            <button type="button" class="button button-ghost" id="account-copy-ref-btn">Copy account reference</button>
-                        </div>
-                        <p class="account-setting-status" id="account-data-status" role="status" aria-live="polite"></p>
-                    </div>
-                    </div>
-            </div>
-            </div><!-- /account-panel-account -->
-
-            <div class="account-panel" id="account-panel-transactions" role="tabpanel" tabindex="0"
-                 aria-labelledby="account-tab-transactions" data-account-panel="transactions" hidden>
-            <div class="account-history" id="history">
-                <!--
-                    Centred, and this is the block the reader is usually looking at when they
-                    scroll to it, so the treatment is worth getting right.
-
-                    Left-aligned it read as the top of a form: an eyebrow, a title, a sentence and
-                    a row of controls stacked at the left edge of a wide column, with the list
-                    underneath. Centred as a flex column -- rather than with `text-align: center`
-                    on a wrapper, which centres each block's inline content while leaving the
-                    boxes themselves flush left, which is what made an earlier attempt at this
-                    look unchanged -- the four elements read as one heading and the list below it
-                    reads as the thing the heading is about.
-                -->
-                <div class="history-heading">
-                    <p class="eyebrow">Your account</p>
-                    <h2 class="section-title" id="account-history-title">History</h2>
-                    <p id="history-intro" class="history-intro">
-                        Every deposit, withdrawal, and reward credited to your balance, in order.
-                    </p>
-                </div>
-
-                <!--
-                    The same row as the history page, and deliberately the same markup rather than
-                    a simplified copy. It is the same list, driven by the same code in
-                    `history.js`, so the two were two places to update a filter -- and the last
-                    time a filter was added to one of them the other kept asking the server for a
-                    type the endpoint had stopped accepting, which is a 400 on a page nobody was
-                    looking at.
-                -->
-                <div class="history-filters" role="group" aria-label="Filter by type">
-                    <button type="button" class="history-filter-button is-active" data-filter="all" aria-pressed="true">All</button>
-                    <button type="button" class="history-filter-button" data-filter="credit_grants" aria-pressed="false">Credit Grants</button>
-
-                    <details class="history-menu" id="history-others-menu">
-                        <summary class="history-menu-trigger" id="history-others-trigger">
-                            <span id="history-others-label">Others</span>
-                            <span class="account-menu-caret" aria-hidden="true"></span>
-                        </summary>
-                        <div class="history-menu-panel" id="history-others-panel">
-                            <button type="button" class="history-menu-item" data-filter="deposits" aria-pressed="false">Deposits</button>
-                            <button type="button" class="history-menu-item" data-filter="withdrawals" aria-pressed="false">Withdrawals</button>
-                            <button type="button" class="history-menu-item" data-filter="rewards" aria-pressed="false">Rewards</button>
-                            <button type="button" class="history-menu-item" data-filter="offers" aria-pressed="false">Offers</button>
-                            <button type="button" class="history-menu-item" data-filter="refunds" aria-pressed="false">Refunds</button>
-                        </div>
-                    </details>
-                </div>
-
-                <div class="history-page-size">
-                    <label class="history-page-size-label" for="history-page-size">Rows per page</label>
-                    <select class="form-control history-page-size-select" id="history-page-size">
-                        <option value="15">15</option>
-                        <option value="30">30</option>
-                        <option value="45">45</option>
-                        <option value="60">60</option>
-                        <option value="75">75</option>
-                        <option value="90">90</option>
-                        <option value="100">100</option>
-                    </select>
-                </div>
-
-                <div id="history-container">
-                    <div id="history-loading" class="history-loading" role="status" aria-busy="true">
-                        <span class="visually-hidden">Loading your transactions</span>
-                        <!-- Shaped like the rows that are coming, so the list does not jump when
-                             they land. Four of them because that is roughly one screen of history
-                             on a phone, and a skeleton shorter than the viewport reads as "there is
-                             almost nothing here" rather than "this is still arriving".
-
-                             `aria-hidden` on the bars and one sentence for a screen reader: a
-                             shimmer is a visual affordance, and announcing eight grey rectangles
-                             would be noise. The count is not announced because it is not real --
-                             there is no known number of rows to wait for. -->
-                        <div class="history-skeleton" aria-hidden="true">
-                            <div class="history-skeleton-row"><div class="skeleton-line is-medium"></div><div class="skeleton-line is-short"></div></div>
-                            <div class="history-skeleton-row"><div class="skeleton-line is-tall"></div><div class="skeleton-line is-short"></div></div>
-                            <div class="history-skeleton-row"><div class="skeleton-line is-medium"></div><div class="skeleton-line is-short"></div></div>
-                            <div class="history-skeleton-row"><div class="skeleton-line is-tall"></div><div class="skeleton-line is-short"></div></div>
-                        </div>
-                    </div>
-                    <p id="history-error" class="body-text is-error" hidden>Could not load your history.</p>
-                    <!--
-                        Shown when a notification link asked for a row and the walk through the
-                        list finished without finding it. Silence here is the bug: the reader clicks
-                        "your withdrawal is on its way", the page does not move, and nothing says
-                        why -- which is indistinguishable from the link being broken. It is a
-                        separate element from `history-page-status` because that one is rewritten
-                        by every pagination render and would erase this on the next repaint.
-                    -->
-                    <p class="history-target-missing" id="history-target-missing" role="status" aria-live="polite" hidden></p>
-                    <div id="history-list" hidden></div>
-                    <!--
-                        Pagination for the list above. It is hidden rather than absent whenever
-                        the whole history fits on one page, so a user with three transactions
-                        never sees "Page 1 of 1" -- a control that cannot do anything is noise,
-                        and the arrow keys on it would move focus nowhere.
-                    -->
-                    <nav id="history-pagination" class="history-pagination" aria-label="Transaction history pages" hidden>
-                        <button type="button" class="button button-ghost history-page-button" id="history-page-prev">
-                            <span aria-hidden="true">&larr;</span> Previous
-                        </button>
-                        <p class="history-page-status" id="history-page-status" aria-live="polite"></p>
-                        <button type="button" class="button button-ghost history-page-button" id="history-page-next">
-                            Next <span aria-hidden="true">&rarr;</span>
-                        </button>
-                    </nav>
-                    <!-- Two different states share this block, and the copy is swapped between
-                         them by `history.js`. "Your account has no transactions" and "your
-                         deposits tab is empty" are not the same message: the first is answered
-                         by depositing or completing an offer, the second by changing the
-                         filter. Showing the same text for both sends a user with a full history
-                         to a page that cannot help them, which reads as a bug rather than as an
-                         empty tab. -->
-                    <div id="history-list-empty" class="history-list-empty" hidden>
-                        <div class="history-empty-mark" aria-hidden="true"></div>
-                        <p class="history-empty-title" id="history-empty-title">No transactions yet</p>
-                        <p class="history-empty-copy" id="history-empty-copy">Deposits, withdrawals, and rewards all land here. Complete an offer to start earning, or add funds to see a deposit receipt.</p>
-                        <div class="history-empty-actions">
-                            <a class="button button-accent" id="history-empty-primary" href="/offers">Browse offers</a>
-                            <a class="button button-light" id="history-empty-secondary" href="/account" hidden>Add funds</a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            </div><!-- /account-panel-transactions -->
-
-            <div class="account-panel" id="account-panel-owner" role="tabpanel" tabindex="0"
-                 aria-labelledby="account-tab-owner" data-account-panel="owner" hidden>
-                <section class="owner-shell" aria-labelledby="owner-panel-title">
-                    <div class="owner-head">
-                        <div>
-                            <p class="eyebrow">Owner Console</p>
-                            <h2 class="section-title" id="owner-panel-title">Site &amp; gambling controls</h2>
-                        </div>
-                    </div>
-
-                    <div class="owner-kpis" id="owner-kpis">
-                        <div class="owner-kpi">
-                            <span class="owner-kpi-label">Total users</span>
-                            <strong class="owner-kpi-val" id="owner-stat-users">--</strong>
-                        </div>
-                        <div class="owner-kpi">
-                            <span class="owner-kpi-label">Active promos</span>
-                            <strong class="owner-kpi-val" id="owner-stat-promos">--</strong>
-                        </div>
-                        <div class="owner-kpi">
-                            <span class="owner-kpi-label">Total wagered</span>
-                            <strong class="owner-kpi-val" id="owner-stat-wagered">$0.00</strong>
-                        </div>
-                        <div class="owner-kpi">
-                            <span class="owner-kpi-label">Pending withdrawals</span>
-                            <strong class="owner-kpi-val" id="owner-stat-withdrawals">--</strong>
-                        </div>
-                    </div>
-
-                    <div class="owner-grid">
-                        <div class="owner-col owner-col-wide">
-                            <div class="owner-card owner-site-controls-card">
-                                <div class="owner-card-head">
-                                    <div>
-                                        <h3 class="owner-card-title">Site controls</h3>
-                                        <p class="owner-card-sub">Enable or disable site-wide features for all players.</p>
-                                    </div>
-                                </div>
-                                <div class="owner-control-list">
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Offers &amp; surveys</span>
-                                            <span class="owner-control-desc">Players can complete offers and surveys</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-offers">
-                                            <input id="owner-feature-offers" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Deposits</span>
-                                            <span class="owner-control-desc">Players can add funds to their balance</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-deposits">
-                                            <input id="owner-feature-deposits" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Withdrawals</span>
-                                            <span class="owner-control-desc">Players can request payouts</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-withdrawals">
-                                            <input id="owner-feature-withdrawals" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Tipping</span>
-                                            <span class="owner-control-desc">Players can send tips to each other</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-tipping">
-                                            <input id="owner-feature-tipping" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Referrals</span>
-                                            <span class="owner-control-desc">Players can use referral codes</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-referrals">
-                                            <input id="owner-feature-referrals" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                    <div class="owner-control-row">
-                                        <div class="owner-control-info">
-                                            <span class="owner-control-label">Registration</span>
-                                            <span class="owner-control-desc">New accounts can be created</span>
-                                        </div>
-                                        <label class="owner-switch" for="owner-feature-registration">
-                                            <input id="owner-feature-registration" type="checkbox" checked>
-                                            <span class="owner-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="owner-card owner-gambling-controls-card">
-                                <div class="owner-card-head">
-                                    <div>
-                                        <h3 class="owner-card-title">Gambling controls</h3>
-                                        <p class="owner-card-sub">Set platform-wide limits on deposits, withdrawals, and wagering.</p>
-                                    </div>
-                                </div>
-                                <form id="owner-gambling-form" class="owner-form" novalidate>
-                                    <p id="owner-gambling-message" class="form-feedback owner-gambling-message" role="status" hidden></p>
-                                    <div class="owner-field-row owner-field-row-3">
-                                        <div class="owner-field">
-                                            <label for="owner-min-deposit">Minimum deposit ($)</label>
-                                            <input id="owner-min-deposit" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="1.00" required>
-                                        </div>
-                                        <div class="owner-field">
-                                            <label for="owner-min-withdrawal">Minimum withdrawal ($)</label>
-                                            <input id="owner-min-withdrawal" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="5.00" required>
-                                        </div>
-                                        <div class="owner-field">
-                                            <label for="owner-max-withdrawal">Maximum withdrawal ($)</label>
-                                            <input id="owner-max-withdrawal" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="10000.00" required>
-                                        </div>
-                                    </div>
-                                    <div class="owner-field-row owner-field-row-3">
-                                        <div class="owner-field">
-                                            <label for="owner-daily-limit">Daily wager limit ($)</label>
-                                            <input id="owner-daily-limit" class="form-control" type="number" min="0" max="10000000" step="0.01" placeholder="0.00">
-                                            <span class="owner-field-hint">0 means no daily limit.</span>
-                                        </div>
-                                        <div class="owner-field">
-                                            <label for="owner-weekly-limit">Weekly wager limit ($)</label>
-                                            <input id="owner-weekly-limit" class="form-control" type="number" min="0" max="10000000" step="0.01" placeholder="0.00">
-                                            <span class="owner-field-hint">0 means no weekly limit.</span>
-                                        </div>
-                                        <div class="owner-field">
-                                            <label for="owner-cooldown">Spin cooldown (seconds)</label>
-                                            <input id="owner-cooldown" class="form-control" type="number" min="0" max="3600" step="1" placeholder="0">
-                                            <span class="owner-field-hint">0 means no cooldown between plays.</span>
-                                        </div>
-                                    </div>
-                                    <button type="submit" class="button button-accent" id="owner-gambling-submit">Save gambling limits</button>
-                                </form>
-                            </div>
-                        </div>
-
-</div>
-
-                <!-- User balance & bonus control (owner tab) -->
-                <div class="promo-balance-card owner-inline-card">
-                    <div class="promo-card-head">
-                        <p class="eyebrow">Owner controls</p>
-                        <h2 class="section-title">User balance &amp; bonus control</h2>
-                        <p class="section-lead">Search for a user and credit or deduct bonus from their account.</p>
-                    </div>
-                    <div class="promo-body">
-                        <form id="owner-user-search-form" class="owner-search-row" novalidate>
-                            <label class="visually-hidden" for="owner-user-query">Search username or email</label>
-                            <input id="owner-user-query" class="form-control" type="text" placeholder="Search username or email...">
-                            <button type="submit" class="button button-ghost" id="owner-user-search-btn">Find</button>
-                        </form>
-                        <div id="owner-users-list" class="owner-users-list"></div>
-
-                        <form id="owner-credit-form" class="owner-form" novalidate>
-                            <p id="owner-credit-message" class="form-feedback" role="status" hidden></p>
-                            <input type="hidden" id="owner-credit-user-id" value="">
-                            <p class="owner-selected-user" id="owner-selected-user">Select a user above to adjust balance.</p>
-                            <div class="subtab-strip" role="tablist" aria-label="User controls">
-                                <button type="button" class="subtab is-active" data-subtab="balance" role="tab" aria-selected="true">Balance</button>
-                                <button type="button" class="subtab" data-subtab="moderation" role="tab" aria-selected="false">Moderation</button>
-                            </div>
-                            <div class="subtab-panel" data-subtab-panel="balance">
-                                <div class="promo-field select-wrapper">
-                                    <label for="owner-credit-action">Action</label>
-                                    <select id="owner-credit-action" class="form-control">
-                                        <option value="credit">Credit bonus (+)</option>
-                                        <option value="deduct">Deduct adjustment (-)</option>
-                                    </select>
-                                </div>
-                                <div class="promo-field">
-                                    <label for="owner-credit-amount">Amount ($ USD)</label>
-                                    <input id="owner-credit-amount" class="form-control" type="number" min="0.01" max="10000" step="0.01" placeholder="10.00" required>
-                                </div>
-                                <div class="promo-field">
-                                    <label for="owner-credit-reason">Note (optional)</label>
-                                    <input id="owner-credit-reason" class="form-control" type="text" maxlength="140" placeholder="Owner bonus or adjustment">
-                                </div>
-                            </div>
-                            <div class="subtab-panel" data-subtab-panel="moderation" hidden>
-                                <div class="promo-field select-wrapper status-field" id="owner-status-field" data-status="none">
-                                    <label for="owner-user-status">Account status</label>
-                                    <span class="status-dot" id="owner-status-dot" aria-hidden="true"></span>
-                                    <select id="owner-user-status" class="form-control status-select" disabled>
-                                        <option value="active">Active</option>
-                                        <option value="frozen">Frozen (read-only, can withdraw if balance > 0)</option>
-                                        <option value="under_investigation">Under investigation (read-only, can withdraw if balance > 0)</option>
-                                        <option value="banned">Banned (no access)</option>
-                                    </select>
-                                    <p class="field-hint">Changes apply immediately. Frozen/Under investigation blocks all actions except withdrawals.</p>
-                                </div>
-                                <div class="promo-field" id="owner-status-reason-field" hidden>
-                                    <label for="owner-status-reason">Reason (shown to the user)</label>
-                                    <input id="owner-status-reason" class="form-control" type="text" maxlength="200" placeholder="e.g. Chargebacks, multi-accounting, abusive behaviour">
-                                    <p class="field-hint">Included in the user's notification and ban screen.</p>
-                                </div>
-                                <div class="promo-field">
-                                    <label>Session control</label>
-                                    <button type="button" class="button button-ghost button-wide" id="owner-revoke-sessions" disabled>Sign out all sessions</button>
-                                    <p class="field-hint">Logs the user out of every device immediately. Use for a compromised or shared account.</p>
-                                </div>
-                            </div>
-                            <button type="submit" class="button button-accent" id="owner-credit-submit" disabled>Apply to user</button>
-                        </form>
-                    </div>
-                </div>
-
-                <!-- Recent adjustments (credit grants / removals) -->
-                <div class="promo-balance-card owner-inline-card">
-                    <div class="promo-card-head">
-                        <p class="eyebrow">Owner controls</p>
-                        <h2 class="section-title">Recent credit grants &amp; removals</h2>
-                        <p class="section-lead">Every owner/admin balance adjustment across all accounts, newest first.</p>
-                    </div>
-                    <div class="promo-body">
-                        <p id="owner-adjustments-message" class="form-feedback" role="status" hidden></p>
-                        <div id="owner-adjustments-list" class="promo-list" aria-label="Recent balance adjustments">
-                            <div class="promo-list-empty">Loading adjustments…</div>
-                        </div>
-                        <div id="owner-adjustments-pager" class="owner-pager" hidden></div>
-                    </div>
-                </div>
-                </section>
-            </div><!-- /account-panel-owner -->
-
-            <div class="account-panel" id="account-panel-promo-codes" role="tabpanel" tabindex="0"
-                 aria-labelledby="account-tab-promo-codes" data-account-panel="promo-codes" hidden>
-                <div class="promo-create-card">
-                    <div class="promo-card-head">
-                        <p class="eyebrow">Promo Codes</p>
-                        <h2 class="section-title">Create Promo Code</h2>
-                        <p class="section-lead">Set a code and who can claim it. Players who don't meet every requirement below will be blocked at redemption.</p>
-                    </div>
-
-                    <div class="promo-body">
-                        <form id="promo-create-form" class="promo-create-form" novalidate>
-                            <p id="promo-create-message" class="form-feedback" role="status" hidden></p>
-
-                            <div class="promo-field">
-                                <label for="promo-code">Promo code</label>
-                                <div class="promo-code-input-wrap">
-                                    <input id="promo-code" class="form-control" type="text" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="HOODBIT10" required>
-                                    <button type="button" class="button button-ghost" id="promo-generate">Random</button>
-                                </div>
-                            </div>
-
-                            <div class="promo-field">
-                                <label for="promo-amount">Reward ($)</label>
-                                <input id="promo-amount" class="form-control" type="number" min="0.01" max="10000" step="0.01" placeholder="5.00" required>
-                            </div>
-
-                            <div class="promo-field">
-                                <label for="promo-max-uses">Max uses</label>
-                                <input id="promo-max-uses" class="form-control" type="number" min="1" max="1000000" step="1" placeholder="Unlimited">
-                                <p class="field-hint">Leave blank for unlimited uses.</p>
-                            </div>
-
-                            <div class="promo-field select-wrapper">
-                                <label for="promo-expires">Expires</label>
-                                <select id="promo-expires" class="form-control">
-                                    <option value="">Never expires</option>
-                                    <option value="7">7 days</option>
-                                    <option value="30">30 days</option>
-                                    <option value="90">90 days</option>
-                                    <option value="365">1 year</option>
-                                </select>
-                            </div>
-
-                            <div class="promo-require-switch promo-field-full">
-                                <label class="owner-switch" for="promo-require">
-                                    <input id="promo-require" type="checkbox">
-                                    <span class="owner-switch-track" aria-hidden="true"></span>
-                                </label>
-                                <label class="promo-require-label" for="promo-require">Require players to meet all conditions below before claiming</label>
-                            </div>
-
-                            <p class="promo-req-help promo-field-full" id="promo-req-help">Off: any signed-in player can redeem this code once.</p>
-
-                            <div class="promo-requirements-grid promo-field-full" id="promo-requirements" hidden>
-                                <div class="promo-req-field">
-                                    <label for="promo-min-deposit">Minimum deposit ($)</label>
-                                    <input id="promo-min-deposit" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="0.00">
-                                    <p class="field-hint">Player must have deposited at least this much.</p>
-                                </div>
-                                <div class="promo-req-field">
-                                    <label for="promo-min-offers">Offers completed</label>
-                                    <input id="promo-min-offers" class="form-control" type="number" min="0" max="1000000" step="1" placeholder="0">
-                                    <p class="field-hint">Player must have completed this many offers.</p>
-                                </div>
-                                <div class="promo-req-field">
-                                    <label for="promo-min-level">Minimum level</label>
-                                    <input id="promo-min-level" class="form-control" type="number" min="1" max="50" step="1" placeholder="1">
-                                    <p class="field-hint">Player must have reached this level.</p>
-                                </div>
-                                <div class="promo-req-field">
-                                    <label for="promo-min-age">Min account age (days)</label>
-                                    <input id="promo-min-age" class="form-control" type="number" min="0" max="36500" step="1" placeholder="0">
-                                    <p class="field-hint">Account must be at least this many days old.</p>
-                                </div>
-                                <div class="promo-req-field">
-                                    <label for="promo-max-age">Max account age (days)</label>
-                                    <input id="promo-max-age" class="form-control" type="number" min="1" max="36500" step="1" placeholder="No limit">
-                                    <p class="field-hint">Account must be no older than this many days.</p>
-                                </div>
-                                <div class="promo-req-field">
-                                    <label class="owner-check-label" for="promo-verified">
-                                        <input id="promo-verified" type="checkbox">
-                                        Must verify email address
-                                    </label>
-                                </div>
-                            </div>
-
-                            <p class="promo-req-summary promo-field-full" id="promo-req-summary" aria-live="polite"></p>
-
-                            <div class="promo-field promo-active-field promo-field-full">
-                                <label class="owner-check-label" for="promo-active">
-                                    <input id="promo-active" type="checkbox" checked>
-                                    Code is active (can be claimed)
-                                </label>
-                            </div>
-
-                            <div class="promo-preview promo-field-full" id="promo-preview" aria-live="polite">
-                                <div class="promo-preview-head">
-                                    <span class="promo-preview-label">What players see</span>
-                                    <span class="promo-preview-reward" id="promo-preview-reward">$5.00</span>
-                                </div>
-                                <div class="promo-preview-code" id="promo-preview-code">HOODBIT10</div>
-                                <p class="promo-preview-notes" id="promo-preview-notes">No requirements — any signed-in player can claim once.</p>
-                                <p class="promo-preview-req-line" id="promo-preview-req-line" hidden></p>
-                            </div>
-
-                            <button type="submit" class="button button-accent button-wide promo-field-full" id="promo-create-submit">Create promo code</button>
-                        </form>
-                    </div>
-</div>
-                <!-- Promo Code List -->
-                <div class="promo-balance-card">
-                    <div class="promo-card-head">
-                        <p class="eyebrow">Owner controls</p>
-                        <h2 class="section-title">Existing Promo Codes</h2>
-                        <p class="section-lead">Manage existing promo codes. Click a code to edit, or delete to remove.</p>
-                    </div>
-                    <div class="promo-body">
-                        <p id="promo-list-message" class="form-feedback" role="status" hidden></p>
-                        <div class="promo-list" id="promo-list" aria-label="Promo codes">
-                            <div class="promo-list-empty">Loading promo codes…</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!--
-                The profile editor, as a dialog.
-
-                It was a tab, and then it was a card at the top of the page, and both were
-                arrangements of a page that has three sections rather than one form. As a tab it
-                cost a quarter of the strip for something you do once and never again; as a card it
-                cost 200px of the top of every visit to check a balance.
-
-                A compact row plus a dialog is what it is for: the row says who you are and what to
-                press, and the form appears when it is asked for. On a phone the dialog takes the
-                whole screen, because a form in a 460px box in the middle of a 320px-wide page has
-                28px of margin on each side and reads as a card floating over the page rather than
-                as the thing you are doing. On a desktop it is centred and 460px, because the
-                alternative -- a full-screen overlay on a 1440px display -- is a page takeover for
-                a name and a picture.
-
-                Every id in here is the one it had on the card, so the editor is the same editor:
-                the same `saveProfile`, the same dirty tracking, the same counter, the same tests.
-            -->
-            <dialog class="dialog dialog-profile" id="profile-dialog" aria-labelledby="profile-dialog-title">
-                <div class="dialog-panel">
-                    <div class="dialog-heading">
-                        <div>
+                        <div class="profile-info-section">
                             <p class="eyebrow">Profile</p>
-                            <h2 id="profile-dialog-title">Edit Profile</h2>
+                            <div class="profile-name-row">
+                                <h2 class="section-title" id="profile-display-name">Your account</h2>
+                                <span class="profile-username" id="profile-username">@username</span>
+                            </div>
+                            <p class="profile-joined" id="profile-joined">Joined <time id="profile-joined-date"></time></p>
                         </div>
-                        <button type="button" class="button button-ghost button-square" id="profile-dialog-close" aria-label="Close">&times;</button>
-                    </div>
-                    <div class="account-profile" id="profile-settings">
-                        <div class="account-profile-identity">
-                            <img class="profile-avatar-preview account-profile-avatar" id="profile-avatar-preview-dialog" data-profile-avatar-preview src="/brand.gif" alt="" width="88" height="88">
-                            <div class="account-profile-text">
-                                <p class="eyebrow">Your picture</p>
-                                <h2 class="section-title" id="profile-heading">Your account</h2>
-                                <p class="body-text is-muted">Your name and picture appear in your account menu. Only you can see them, and neither affects your sign-in or your balance.</p>
-                            </div>
-                            <div class="profile-avatar-actions">
-                                <div class="profile-avatar-buttons">
-                                    <label class="button button-ghost" for="profile-avatar-input">Choose picture</label>
-                                    <input type="file" id="profile-avatar-input" accept="image/*" hidden>
-                                    <button type="button" class="link-button" id="profile-avatar-remove" hidden>Remove picture</button>
-                                </div>
-                                <!--
-                                    Shortened. It listed six formats and then three clauses of explanation,
-                                    which is a paragraph sitting under a button at the exact moment someone
-                                    has just clicked it and wants to know what happens next. The formats are
-                                    still all named; what went is the restatement of what the surrounding
-                                    copy already says.
-                                -->
-                                <p class="field-hint" id="profile-avatar-hint">PNG, JPEG, GIF, WebP, AVIF or BMP, up to 10&nbsp;MB. Cropped square before it is sent.</p>
-                            </div>
-                        </div>
-
-                        <div class="profile-editor">
-                            <div class="field-row">
-                                <label class="form-label" for="profile-display-name">Display name</label>
-                                <!--
-                                    The counter is `aria-hidden`. A live region that announced every
-                                    keystroke would talk over the person typing, and the number is the
-                                    same information the field's own limit already gives -- it is here to
-                                    answer "how much room is left" at a glance, not to narrate.
-                                -->
-                                <span class="field-count" id="profile-name-count" aria-hidden="true">0 / 60</span>
-                            </div>
-                            <input class="form-control" id="profile-display-name" type="text" maxlength="60" placeholder="Your name" autocomplete="nickname" aria-describedby="profile-display-name-hint">
-                            <p class="field-hint" id="profile-display-name-hint">Shown in your account menu and next to your balance. This is a display name only -- your permanent username is set when you create the account and cannot be changed.</p>
-                            <div class="profile-actions">
-                                <button class="button button-accent" id="profile-save" type="button" disabled>Save profile</button>
-                                <p class="account-setting-status" id="profile-status" role="status" aria-live="polite"></p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </dialog>
-
-            <!--
-                Affiliates.
-
-                The tab is here because the reference design this page was rebuilt against has one,
-                and an empty tab is worse than no tab -- so this says what is actually true rather
-                than showing a form that would do nothing.
-
-                Referral codes now exist and are recorded at registration: a code can be entered on
-                the sign-up form and `referred_by` is written once, at creation, and never revised.
-                That is all that is wired up.
-
-                What is deliberately *not* wired up is payment. Nothing reads `referred_by`, no
-                balance is credited for it, and `referral_earnings` is still an unused column from
-                the demo-data migration. So this page shows the code -- it is a real, shareable
-                identifier -- and says plainly that sharing it earns nothing today.
-
-                The distinction matters, because "here is your code" and "here is your code and you
-                will be paid for it" are different claims and only one of them is true. Shipping a
-                share card that silently pays nothing would be worse than shipping no card at all.
-                finishing the work.
-            -->
-            <div class="account-panel account-panel-narrow" id="account-panel-affiliates" role="tabpanel" tabindex="0"
-                 aria-labelledby="account-tab-affiliates" data-account-panel="affiliates" hidden>
-                <div class="aff-head">
-                    <div>
-                        <p class="eyebrow">Affiliates</p>
-                        <h2 class="section-title">Invite friends. Earn every time.</h2>
-                        <p class="aff-head-sub">
-                            Share your link. When someone signs up and verifies their email, you earn
-                            <strong>$1.00</strong>. Unpaid earnings auto-credit to your balance every two
-                            weeks on Friday.
-                        </p>
-                    </div>
-                    <span class="aff-head-badge" id="affiliate-head-badge">$1.00 per verified signup</span>
-                </div>
-
-                <div class="aff-hero">
-                    <div class="aff-hero-copy">
-                        <p class="aff-eyebrow">Your referral link</p>
-                        <h3 class="aff-hero-title">One link. Their code fills in automatically.</h3>
-                        <div class="aff-share" id="affiliate-share-row">
-                            <a class="aff-share-link" id="affiliate-link" href="#" aria-label="Referral link" hidden></a>
-                            <button type="button" class="aff-copy-btn" id="affiliate-copy-link" aria-label="Copy your referral link" hidden>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="9" y="9" width="12" height="12" rx="2"></rect>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                                </svg>
+                        <div class="profile-hero-actions">
+                            <button type="button" class="button button-light profile-vip-btn" id="profile-vip-btn">
+                                <span class="profile-vip-ico" aria-hidden="true">&#9733;</span> View VIP Rewards
                             </button>
+                            <button type="button" class="button button-ghost profile-edit-btn" id="profile-edit-open">Edit Profile</button>
                         </div>
-                        <div class="aff-code-row" id="affiliate-code-row">
-                            <span class="aff-code-label">Code</span>
-                            <code class="aff-code" id="account-referral-code-inline"></code>
-                            <button type="button" class="aff-copy-btn" id="account-referral-copy-code" aria-label="Copy your referral code" hidden>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="9" y="9" width="12" height="12" rx="2"></rect>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                                </svg>
-                            </button>
-                        </div>
-                        <p class="aff-hint" id="affiliate-hint">
-                            Send the link — their code fills in automatically. Or share the code directly.
-                        </p>
-                    </div>
-                    <div class="aff-steps-box">
-                        <p class="aff-steps-title">How it works</p>
-                        <ol class="aff-steps">
-                            <li class="aff-step">
-                                <span class="aff-step-num" aria-hidden="true">1</span>
-                                <span class="aff-step-text">Share your link or code with a friend.</span>
-                            </li>
-                            <li class="aff-step">
-                                <span class="aff-step-num" aria-hidden="true">2</span>
-                                <span class="aff-step-text">They sign up and verify their email.</span>
-                            </li>
-                            <li class="aff-step">
-                                <span class="aff-step-num" aria-hidden="true">3</span>
-                                <span class="aff-step-text">You earn $1.00 for each verified signup.</span>
-                            </li>
-                        </ol>
                     </div>
                 </div>
 
-                <div class="aff-stats">
-                    <div class="aff-stat aff-stat-primary">
-                        <span class="aff-stat-label">Total earned</span>
-                        <strong class="aff-stat-value" id="affiliate-earnings-value">$0.00</strong>
-                        <span class="aff-stat-note">Lifetime referral earnings</span>
+                <!-- Level & XP Card -->
+                <section class="account-level profile-level-card" id="profile-level" aria-labelledby="profile-level-title">
+                    <div class="account-level-card">
+                        <header class="account-level-head">
+                            <div class="account-level-medallion" id="profile-level-medallion" aria-hidden="true">
+                                <span class="account-level-emoji" id="profile-level-emoji">🪙</span>
+                                <span class="account-level-number" id="profile-level-number">1</span>
+                            </div>
+                            <div class="account-level-heading">
+                                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Level &amp; progress</p>
+                                <h2 class="account-level-title" id="profile-level-title">Coin Flipper</h2>
+                                <p class="account-level-sub" id="profile-level-sub">Level 1 &middot; 1 of 5 in this tier</p>
+                            </div>
+                            <span class="account-level-xp-chip" id="profile-level-xp-chip">0 XP</span>
+                        </header>
+
+                        <div class="account-level-progress">
+                            <div class="account-level-progress-labels">
+                                <span id="profile-level-progress-copy">0 / 1,000 XP this level</span>
+                                <span id="profile-level-progress-percent">0%</span>
+                            </div>
+                            <div class="account-level-bar" id="profile-level-bar" role="progressbar"
+                                 aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-level-fill" id="profile-level-fill"></div>
+                            </div>
+                            <p class="account-level-next-level" id="profile-level-next-level">1,000 XP to Level 2</p>
+                        </div>
+
+                        <dl class="account-level-stats">
+                            <div class="account-level-stat">
+                                <dt>Lifetime XP</dt>
+                                <dd id="profile-level-lifetime">0</dd>
+                            </div>
+                            <div class="account-level-stat">
+                                <dt>Rakeback boost</dt>
+                                <dd id="profile-level-rakeback">1.0&times;</dd>
+                            </div>
+                            <div class="account-level-stat">
+                                <dt>Level</dt>
+                                <dd id="profile-level-level-stat">1 / 50</dd>
+                            </div>
+                        </dl>
+
+                        <div class="account-level-next" id="profile-level-next" hidden>
+                            <span class="account-level-next-icon" id="profile-level-next-icon" aria-hidden="true">🏆</span>
+                            <p class="account-level-next-text" id="profile-level-next-text"></p>
+                        </div>
                     </div>
-                    <div class="aff-stat">
-                        <span class="aff-stat-label">Pending payout</span>
-                        <strong class="aff-stat-value is-accent" id="affiliate-pending-payout">$0.00</strong>
-                        <span class="aff-stat-note">Auto-credits to your balance</span>
-                    </div>
-                    <div class="aff-stat">
-                        <span class="aff-stat-label">Paid out</span>
-                        <strong class="aff-stat-value" id="affiliate-paid-out">$0.00</strong>
-                        <span class="aff-stat-note">Already in your balance</span>
-                    </div>
-                    <div class="aff-stat">
-                        <span class="aff-stat-label">Referred users</span>
-                        <strong class="aff-stat-value" id="affiliate-referred-count">0</strong>
-                        <span class="aff-stat-note" id="affiliate-verified-note">0 verified</span>
-                    </div>
+                </section>
+
+                <!-- Stats Overview Cards -->
+                <div class="profile-stats-grid" id="profile-stats-grid">
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">🎲</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Total bets</p>
+                            <p class="stat-value" id="stat-total-bets">0</p>
+                        </div>
+                    </article>
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">💰</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Wagered</p>
+                            <p class="stat-value" id="stat-total-wagered">$0.00</p>
+                        </div>
+                    </article>
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">🏆</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Highest win</p>
+                            <p class="stat-value" id="stat-highest-win">$0.00</p>
+                        </div>
+                    </article>
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">💚</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Rakeback earned</p>
+                            <p class="stat-value" id="stat-rakeback-earned">$0.00</p>
+                        </div>
+                    </article>
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">✅</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Wins</p>
+                            <p class="stat-value" id="stat-wins">0</p>
+                        </div>
+                    </article>
+                    <article class="stat-card">
+                        <div class="stat-icon" aria-hidden="true">❌</div>
+                        <div class="stat-content">
+                            <p class="stat-label">Losses</p>
+                            <p class="stat-value" id="stat-losses">0</p>
+                        </div>
+                    </article>
                 </div>
 
-                <div class="aff-payout">
-                    <div class="aff-payout-head">
-                        <div>
-                            <p class="aff-payout-title">Next auto-payout</p>
-                            <p class="aff-payout-sub" id="affiliate-next-payout">Every 2 weeks on Friday</p>
-                        </div>
-                        <span class="aff-payout-count" id="affiliate-payout-countdown">—</span>
+                <!-- By Game Breakdown -->
+                <section class="profile-games-breakdown" id="profile-games-breakdown" aria-labelledby="games-breakdown-title">
+                    <div class="profile-section-head">
+                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> By game</p>
+                        <h2 class="section-title" id="games-breakdown-title">Your wagering breakdown</h2>
                     </div>
-                    <div class="aff-payout-bar" id="affiliate-payout-bar" role="progressbar"
-                         aria-label="Time until next affiliate payout" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                        <div class="aff-payout-fill" id="affiliate-payout-fill"></div>
-                    </div>
-                    <p class="aff-hint" id="account-referral-earning-note">
-                        You earn $1.00 for every person who signs up with your link and confirms their
-                        email address. Unpaid affiliate earnings auto-credit to your balance every 2 weeks on Friday.
-                    </p>
-                </div>
-
-                <div class="aff-card aff-referrals">
-                    <div class="aff-card-head">
-                        <div>
-                            <h3 class="aff-card-title">Referred users</h3>
-                            <p class="aff-hint">Everyone who signed up with your code.</p>
-                        </div>
-                        <span class="aff-count-pill" id="affiliate-referrals-pill">0</span>
-                    </div>
-                    <p class="aff-hint aff-empty" id="affiliate-referrals-empty" hidden>
-                        Nobody has signed up with your code yet. Share the link above and this
-                        table will fill in.
-                    </p>
-                    <p class="aff-hint is-error" id="affiliate-referrals-error" hidden>
-                        Could not load your referrals.
-                    </p>
-                    <div class="aff-table-wrap">
-                        <table class="aff-table" id="affiliate-referrals-table" hidden>
+                    <div class="games-table-wrapper">
+                        <table class="games-table" id="games-table">
                             <thead>
                                 <tr>
-                                    <th scope="col">Player</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col" class="aff-numeric">Earned</th>
-                                    <th scope="col">Joined</th>
+                                    <th scope="col">Game</th>
+                                    <th scope="col">Bets</th>
+                                    <th scope="col">Wagered</th>
+                                    <th scope="col">Share of your wagered</th>
+                                    <th scope="col">Highest win</th>
                                 </tr>
                             </thead>
-                            <tbody id="affiliate-referrals-list"></tbody>
+                            <tbody id="games-table-body">
+                                <tr class="games-table-empty">
+                                    <td colspan="5">Loading&hellip;</td>
+                                </tr>
+                            </tbody>
                         </table>
+                    </div>
+                </section>
+            </div>
+
+            <!-- SETTINGS PANEL -->
+            <div class="account-panel" id="account-panel-settings" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-settings" data-account-panel="settings" hidden>
+                
+                <div class="account-settings">
+                    <div class="home-section-heading">
+                        <div>
+                            <p class="eyebrow">Account</p>
+                            <h2 class="section-title">Security, email, and your data</h2>
+                        </div>
+                    </div>
+                    <div class="account-settings-grid">
+                        <h3 class="account-settings-heading" id="settings-security">Security</h3>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Password</h4>
+                            <p class="body-text is-muted">We cannot show your password, so changing it means proving your address. We email a link that signs you out everywhere and lets you set a new one.</p>
+                            <button type="button" class="button button-ghost" id="account-password-btn">Change password</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Passkeys</h4>
+                            <p class="body-text is-muted">Sign in with Face ID, Touch ID, Windows Hello, or a security key. Passkeys are synced across your devices and never leave them.</p>
+                            <button type="button" class="button button-ghost" id="passkeys-manage-btn">Manage passkeys</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Two-factor authentication</h4>
+                            <p class="body-text is-muted">Add a second step to signing in. We support authenticator apps (TOTP) and passkeys as second factors.</p>
+                            <button type="button" class="button button-ghost" id="account-2fa-btn">Set up 2FA</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Sessions</h4>
+                            <p class="body-text is-muted">See where you are signed in and end sessions you do not recognise.</p>
+                            <button type="button" class="button button-ghost" id="account-sessions-btn">View sessions</button>
+                        </div>
+
+                        <h3 class="account-settings-heading" id="settings-email">Email &amp; notifications</h3>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Email address</h4>
+                            <p class="body-text is-muted" id="account-current-email">Loading&hellip;</p>
+                            <button type="button" class="button button-ghost" id="account-email-btn">Change email</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Money emails</h4>
+                            <p class="body-text is-muted">Get an email when a deposit lands, a withdrawal is sent, or a reward is credited.</p>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="money-emails-toggle" aria-label="Money emails">
+                                <span class="toggle-slider" aria-hidden="true"></span>
+                            </label>
+                        </div>
+
+                        <h3 class="account-settings-heading" id="settings-display">Display &amp; preferences</h3>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Display name</h4>
+                            <p class="body-text is-muted">This is shown in the header and on receipts. Your username is always unique and cannot be changed.</p>
+                            <input type="text" class="form-control" id="display-name-input" placeholder="Your display name" maxlength="50" autocomplete="name">
+                            <button type="button" class="button button-accent" id="display-name-save">Save</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Currency display</h4>
+                            <p class="body-text is-muted">Show fiat values alongside crypto amounts.</p>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="show-fiat-toggle" aria-label="Show fiat values">
+                                <span class="toggle-slider" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Hide empty balances</h4>
+                            <p class="body-text is-muted">Collapse coins with a zero balance in the wallet panel.</p>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="hide-empty-toggle" aria-label="Hide empty balances">
+                                <span class="toggle-slider" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Sounds</h4>
+                            <p class="body-text is-muted">Play sound effects for bets, wins, and notifications.</p>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="sounds-toggle" aria-label="Sounds">
+                                <span class="toggle-slider" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Dark mode</h4>
+                            <p class="body-text is-muted">Choose your preferred color scheme.</p>
+                            <dark-select id="dark-mode-select" placeholder="System"></dark-select>
+                        </div>
+
+                        <h3 class="account-settings-heading" id="settings-data">Your data</h3>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Export your data</h4>
+                            <p class="body-text is-muted">Download everything we have on you as a spreadsheet.</p>
+                            <button type="button" class="button button-ghost" id="export-data-btn">Export data</button>
+                        </div>
+                        <div class="account-setting-card">
+                            <h4 class="account-setting-title">Delete account</h4>
+                            <p class="body-text is-muted">Permanently delete your account and all associated data. This cannot be undone.</p>
+                            <button type="button" class="button button-ghost is-danger" id="delete-account-btn">Delete account</button>
+                        </div>
                     </div>
                 </div>
             </div>
-            <!-- /account-panel-affiliates -->
 
+            <!-- HISTORY PANEL -->
+            <div class="account-panel" id="account-panel-history" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-history" data-account-panel="history" hidden>
+                
+                <div class="history-header">
+                    <div>
+                        <p class="eyebrow">History</p>
+                        <h1 class="display" id="history-title">Transaction history</h1>
+                        <p class="history-intro" id="history-intro">Every bet, deposit, withdrawal, and tip in one place.</p>
+                    </div>
+                </div>
+
+                <!-- History Sub-tabs -->
+                <div class="history-sub-tabs" role="tablist" aria-label="History sections">
+                    <button type="button" class="history-sub-tab is-active" role="tab"
+                            id="history-subtab-bets" data-history-subtab="bets"
+                            aria-controls="history-panel-bets" aria-selected="true" tabindex="0">Bets</button>
+                    <button type="button" class="history-sub-tab" role="tab"
+                            id="history-subtab-deposits" data-history-subtab="deposits"
+                            aria-controls="history-panel-deposits" aria-selected="false" tabindex="-1">Deposits</button>
+                    <button type="button" class="history-sub-tab" role="tab"
+                            id="history-subtab-withdrawals" data-history-subtab="withdrawals"
+                            aria-controls="history-panel-withdrawals" aria-selected="false" tabindex="-1">Withdrawals</button>
+                    <button type="button" class="history-sub-tab" role="tab"
+                            id="history-subtab-tips" data-history-subtab="tips"
+                            aria-controls="history-panel-tips" aria-selected="false" tabindex="-1">Tips</button>
+                </div>
+
+                <!-- BETS PANEL -->
+                <div class="history-panel" id="history-panel-bets" role="tabpanel" tabindex="0"
+                     aria-labelledby="history-subtab-bets" data-history-panel="bets">
+                    <div class="history-table-wrapper">
+                        <table class="history-table" id="bets-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Game</th>
+                                    <th scope="col">Bet</th>
+                                    <th scope="col">Multiplier</th>
+                                    <th scope="col">Payout</th>
+                                    <th scope="col">Result</th>
+                                    <th scope="col">Bet #</th>
+                                    <th scope="col">Time</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bets-table-body">
+                                <tr class="history-empty-row">
+                                    <td colspan="7">Loading&hellip;</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="history-pagination" id="bets-pagination" hidden>
+                        <button type="button" class="button button-ghost history-page-btn" id="bets-page-prev">
+                            <span aria-hidden="true">&larr;</span> Previous
+                        </button>
+                        <span class="history-page-status" id="bets-page-status" aria-live="polite"></span>
+                        <button type="button" class="button button-ghost history-page-btn" id="bets-page-next">
+                            Next <span aria-hidden="true">&rarr;</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- DEPOSITS PANEL -->
+                <div class="history-panel" id="history-panel-deposits" role="tabpanel" tabindex="0"
+                     aria-labelledby="history-subtab-deposits" data-history-panel="deposits" hidden>
+                    <div class="history-table-wrapper">
+                        <table class="history-table" id="deposits-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Amount</th>
+                                    <th scope="col">Sent</th>
+                                    <th scope="col">Transaction</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Time</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deposits-table-body">
+                                <tr class="history-empty-row">
+                                    <td colspan="5">Loading&hellip;</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="history-pagination" id="deposits-pagination" hidden>
+                        <button type="button" class="button button-ghost history-page-btn" id="deposits-page-prev">
+                            <span aria-hidden="true">&larr;</span> Previous
+                        </button>
+                        <span class="history-page-status" id="deposits-page-status" aria-live="polite"></span>
+                        <button type="button" class="button button-ghost history-page-btn" id="deposits-page-next">
+                            Next <span aria-hidden="true">&rarr;</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- WITHDRAWALS PANEL -->
+                <div class="history-panel" id="history-panel-withdrawals" role="tabpanel" tabindex="0"
+                     aria-labelledby="history-subtab-withdrawals" data-history-panel="withdrawals" hidden>
+                    <div class="history-table-wrapper">
+                        <table class="history-table" id="withdrawals-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Amount</th>
+                                    <th scope="col">Sent</th>
+                                    <th scope="col">Transaction</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Time</th>
+                                </tr>
+                            </thead>
+                            <tbody id="withdrawals-table-body">
+                                <tr class="history-empty-row">
+                                    <td colspan="5">Loading&hellip;</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="history-pagination" id="withdrawals-pagination" hidden>
+                        <button type="button" class="button button-ghost history-page-btn" id="withdrawals-page-prev">
+                            <span aria-hidden="true">&larr;</span> Previous
+                        </button>
+                        <span class="history-page-status" id="withdrawals-page-status" aria-live="polite"></span>
+                        <button type="button" class="button button-ghost history-page-btn" id="withdrawals-page-next">
+                            Next <span aria-hidden="true">&rarr;</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TIPS PANEL -->
+                <div class="history-panel" id="history-panel-tips" role="tabpanel" tabindex="0"
+                     aria-labelledby="history-subtab-tips" data-history-panel="tips" hidden>
+                    <div class="history-table-wrapper">
+                        <table class="history-table" id="tips-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Amount</th>
+                                    <th scope="col">From / To</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Time</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tips-table-body">
+                                <tr class="history-empty-row">
+                                    <td colspan="5">Loading&hellip;</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="history-pagination" id="tips-pagination" hidden>
+                        <button type="button" class="button button-ghost history-page-btn" id="tips-page-prev">
+                            <span aria-hidden="true">&larr;</span> Previous
+                        </button>
+                        <span class="history-page-status" id="tips-page-status" aria-live="polite"></span>
+                        <button type="button" class="button button-ghost history-page-btn" id="tips-page-next">
+                            Next <span aria-hidden="true">&rarr;</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
         </section>
     </main>
 
-        <!--
-        The footer, identical on every page.
-
-        Grouped columns with the brand on the left. Three labelled lists side by side rather than
-        one tall stack: on a desktop the whole footer is one screen, so the reader sees what the
-        site has before scrolling past it, and a stack of twelve links with two headings between
-        them makes the reader travel the height of the page to find out nothing else is coming.
-
-        Group order is fixed and identical on every page -- Menu, Help, Legal -- because the one
-        real cost of columns is having to guess which one holds the page you want. A heading on
-        every group plus a fixed order makes the guess unnecessary.
-
-        Every href resolves. That is checked, not assumed: a legal link that goes nowhere is worse
-        than a missing one, because it implies the document exists and cannot be read. Only real
-        destinations are linked -- there is no Fairness or Advertise link here, because no such
-        page exists to link to.
-    -->
     <footer class="site-footer">
         <div class="site-footer-brand">
             <span class="site-footer-meta">
                 <span class="footer-mark" aria-hidden="true"></span>
-                RewardZone&trade;
+                Hoodbits&trade;
             </span>
-            <p class="site-footer-tagline">Free to join. Payouts from $1.00. No fees.</p>
-            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> RewardZone. All rights reserved.</p>
+            <p class="site-footer-tagline">Provably fair crypto casino. 1% house edge. Instant cashouts.</p>
+            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> Hoodbits. All rights reserved.</p>
         </div>
 
         <nav class="site-footer-group" aria-label="Menu">
             <h2 class="site-footer-heading">Menu</h2>
-            <a href="/">Home</a>
-            <a href="/offers">Offers</a>
+            <a href="/casino/originals">Home</a>
+            <a href="/casino/originals">Casino</a>
             <a href="/account">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
@@ -1397,30 +664,19 @@ The balance is not repeated here either: the balance card at the top of the
             <a href="/privacy">Privacy policy</a>
             <a href="/cookies">Cookie policy</a>
             <a href="/aml">AML and KYC policy</a>
+            <a href="/fairness">Provably fair</a>
         </nav>
     </footer>
 
-    <!--
-        Notifications for narrow screens. The header keeps the brand and the nav on one row, and
-        the bell moves here so it sits in thumb reach instead of at the top of a three-row
-        header. Hidden on wide screens, where the header carries the same control.
-
-        No money pair here, deliberately. This page has Deposit and Withdraw in its balance card,
-        at the top of the page and on screen without scrolling, and a second copy in a fixed bar
-        meant two Deposit buttons on one phone screen. The card is the copy.
-
-        No Account item either, which is the same argument applied to identity. The profile
-        button and its menu are in the header on every width -- the menu carries the account,
-        transactions, Add funds, Withdraw and Sign out -- so a bar item that did the same thing
-        was a fourth copy of "where am I and how do I act" in the one place a thumb rests. It
-        also had a genuinely confusing failure: `data-mirror="account-button"` resolves to a
-        button that is `display: none` while signed in, and a hidden button still fires its
-        handler on `.click()`, so the item could sign the user out with nothing on screen saying
-        that is what it does. `syncAccountControls()` also rewrote its label between "Account"
-        and "Sign in" depending on session state, so the same control changed meaning between
-        page loads. Removing it removes the failure with it.
-    -->
-    <nav class="action-bar" aria-label="Notifications">
+    <nav class="action-bar" aria-label="Payment and notification actions">
+        <button class="action-bar-item" id="mobile-wallet-button" type="button" data-mirror="header-wallet-btn" data-cashier-tab="deposit" disabled>
+            <span class="action-bar-icon action-bar-icon-wallet" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
+                </svg>
+            </span>
+            <span class="action-bar-label">Wallet</span>
+        </button>
         <button type="button" class="action-bar-item notification-bell"
                 id="notification-bell-mobile" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
             <span class="notification-icon" aria-hidden="true"></span>
@@ -1429,136 +685,33 @@ The balance is not repeated here either: the balance card at the top of the
         </button>
     </nav>
 
-    <dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
-        <form class="dialog-panel" id="account-form">
+    <!-- Profile Edit Dialog -->
+    <dialog class="dialog" id="profile-dialog" aria-labelledby="profile-dialog-title">
+        <form class="dialog-panel" id="profile-form">
             <div class="dialog-heading">
                 <div>
-                    <p class="eyebrow">Account</p>
-                    <h2 id="account-title">Welcome back</h2>
+                    <p class="eyebrow">Profile</p>
+                    <h2 id="profile-dialog-title">Edit profile</h2>
                 </div>
-                <button class="icon-button" type="button" data-close="account-dialog" aria-label="Close">&times;</button>
+                <button class="icon-button" type="button" data-close="profile-dialog" aria-label="Close">&times;</button>
             </div>
-
-            <div class="auth-mode" role="tablist" aria-label="Account access">
-                <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
-                <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
+            <p class="form-message" id="profile-message" role="status"></p>
+            <div class="form-field">
+                <label class="form-label" for="profile-display-name">Display name</label>
+                <input class="form-control" type="text" id="profile-display-name" name="displayName" maxlength="50" autocomplete="name" placeholder="Your display name">
             </div>
-<!--
-    Registration-only fields.
-
-    All three live in the same form rather than in a second form. A second form means a second
-    submit handler, a second validation path, and a second place the email-verification step to
-    be launched from -- and this codebase already had a bug of exactly that shape, where the
-    confirmation screen was reachable from one path and not the other. One form, with the
-    register-only rows hidden and un-required in the other modes, keeps one path through the
-    code.
-
-    `hidden` on each row rather than on a wrapper, because `required` has to move with the row.
-    A field that is visually gone but still required blocks submission with a message about an
-    input the reader cannot see, which is the single most confusing thing a sign-in form can do.
-
-    The username is the account's permanent identifier and the database refuses to move it
-    (migration 035), so this is the one and only chance to set it.
--->
-<div class="auth-row" id="account-username-row" hidden>
-    <label class="form-label" for="account-username">Username</label>
-    <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
-           autocomplete="username" spellcheck="false" autocapitalize="off"
-           pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint">
-    <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
-</div>
-
-<!--
-    Referral, hidden unless the box is ticked.
-
-    A checkbox rather than a field that is simply there. The overwhelming majority of people are
-    referred by nobody, and an empty box labelled "referral code" is a question every one of them
-    has to answer and most cannot. Ticking the box is the only way to see the field at all.
-
-    Nothing is credited for a referral. The Affiliates panel says so in words, and this hint does
-    not promise otherwise -- it says the code is attached, which is exactly what the code does.
--->
-<div class="auth-row auth-referral" id="account-referral-row" hidden>
-    <label class="check-row" for="account-has-referral">
-        <input type="checkbox" id="account-has-referral">
-        <span>I have a referral code</span>
-    </label>
-    <div class="auth-referral-field" id="account-referral-field" hidden>
-        <label class="form-label" for="account-referral">Referral code</label>
-        <input class="form-control" id="account-referral" type="text" maxlength="17"
-               autocomplete="off" spellcheck="false" autocapitalize="off"
-               placeholder="Enter referral code" aria-describedby="account-referral-hint">
-        <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
-    </div>
-</div>
-
-<!--
-    Terms, register only.
-
-    Not `required` on the element, because a hidden `required` field blocks submission with a
-    message about a box the reader cannot see. Checked here instead, in `connectAccount`, where
-    the message can be about the box it belongs to.
--->
-<div class="auth-row" id="account-terms-row" hidden>
-    <label class="check-row" for="account-terms">
-        <input type="checkbox" id="account-terms">
-        <span>I agree to the <a href="/terms">Terms &amp; Conditions</a> and the <a href="/privacy">Privacy Policy</a></span>
-    </label>
-</div>
-
-            <label class="form-label" for="account-email">Email</label>
-            <input class="form-control" id="account-email" type="email" maxlength="254" autocomplete="email" required>
-
-            <label class="form-label" for="account-password" id="account-password-label">Password</label>
-            <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
-            <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
-
-            <p id="account-message" class="form-message" role="status"></p>
-            <button class="button button-accent button-wide" id="connect-submit" type="submit">Sign in</button>
-            <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>
-
-            <div id="verify-step" class="verify-step" hidden>
-                <p class="verify-title">Confirm your email</p>
-                <p class="verify-copy">
-                    We sent a 6-digit code to <strong id="verify-email">your address</strong>.
-                    <span id="verify-expiry"></span>
-                </p>
-                <label class="visually-hidden" for="verify-code">6-digit confirmation code</label>
-                <input class="form-control verify-code" id="verify-code" type="text"
-                       inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
-                       maxlength="6" placeholder="000000" spellcheck="false">
-                <p id="verify-message" class="form-message" role="status"></p>
-                <button class="button button-accent button-wide" id="verify-submit" type="button">Confirm email</button>
-                <div class="verify-actions">
-                    <button class="link-button" id="verify-resend" type="button">Send a new code</button>
-                    <button class="link-button" id="verify-magic-link" type="button">Send me a magic link instead</button>
-                    <button class="link-button" id="verify-back" type="button">Use a different email</button>
-                </div>
+            <div class="form-field">
+                <label class="form-label" for="profile-avatar-upload">Profile photo</label>
+                <input type="file" id="profile-avatar-upload" accept="image/*" hidden>
+                <button type="button" class="button button-ghost" id="profile-avatar-choose">Choose file</button>
+                <p class="form-hint">JPG or PNG, max 2MB. Square crops best.</p>
+            </div>
+            <div class="dialog-actions">
+                <button type="button" class="button button-light" data-close="profile-dialog">Cancel</button>
+                <button type="submit" class="button button-accent">Save changes</button>
             </div>
         </form>
     </dialog>
-
-    <!-- Deposit credited -->
-    <dialog class="dialog dialog-receipt" id="deposit-success-dialog" aria-labelledby="deposit-success-title">
-        <div class="dialog-panel">
-            <div class="deposit-success">
-                <span class="confirmation-mark" aria-hidden="true"></span>
-                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Payment received</p>
-                <h2 class="display" id="deposit-success-title">Deposit credited</h2>
-                <p class="credited-amount" id="deposit-success-amount">$0.00</p>
-                <p class="receipt-lead" id="deposit-success-lead">Your balance has been updated.</p>
-
-                <dl class="receipt-facts" id="deposit-success-facts"></dl>
-
-                <p class="credited-balance">New balance <strong id="deposit-success-balance">--</strong></p>
-
-                <div class="receipt-actions">
-                    <a class="button button-accent button-wide" id="deposit-success-receipt" href="#">View receipt</a>
-                    <button class="button button-light button-wide" id="deposit-success-close" type="button">Done</button>
-                </div>
-            </div>
-        </div>
-</dialog>
 
     <!-- Unified Cashier Dialog -->
     <dialog class="dialog dialog-cashier" id="cashier-dialog" aria-labelledby="cashier-title">
@@ -1684,6 +837,7 @@ The balance is not repeated here either: the balance card at the top of the
                             <div class="cashier-amount-header">
                                 <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
                                 <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                                <span class="cashier-balance-badge" id="cashier-withdraw-badge" title="Your USD balance can be withdrawn as any supported cryptocurrency">USD</span>
                             </div>
                             <div class="cashier-amount-input-wrapper">
                                 <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
@@ -1692,7 +846,7 @@ The balance is not repeated here either: the balance card at the top of the
                             </div>
                             <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
                                 <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" src="" alt="" aria-hidden="true">
-                                <span class="cashier-conversion-label">≈</span>
+                                <span class="cashier-conversion-label">\u2248</span>
                                 <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
                             </div>
                             <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
@@ -1792,117 +946,165 @@ The balance is not repeated here either: the balance card at the top of the
         </div>
     </dialog>
 
-    <!-- Wallet Settings Dialog -->
-    <dialog class="dialog dialog-settings" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
-        <form class="dialog-panel" id="wallet-settings">
+    <!-- Deposit success dialog -->
+    <dialog class="dialog dialog-receipt" id="deposit-success-dialog" aria-labelledby="deposit-success-title">
+        <div class="dialog-panel">
+            <div class="deposit-success">
+                <span class="confirmation-mark" aria-hidden="true"></span>
+                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Payment received</p>
+                <h2 class="display" id="deposit-success-title">Deposit credited</h2>
+                <p class="credited-amount" id="deposit-success-amount">$0.00</p>
+                <p class="receipt-lead" id="deposit-success-lead">Your balance has been updated.</p>
+                <dl class="receipt-facts" id="deposit-success-facts"></dl>
+                <p class="credited-balance">New balance <strong id="deposit-success-balance">--</strong></p>
+                <div class="receipt-actions">
+                    <a class="button button-accent button-wide" id="deposit-success-receipt" href="#">View receipt</a>
+                    <button class="button button-light button-wide" id="deposit-success-close" type="button">Done</button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Withdrawal success dialog -->
+    <dialog class="dialog dialog-receipt" id="withdrawal-success-dialog" aria-labelledby="withdrawal-success-title">
+        <div class="dialog-panel">
+            <div class="withdrawal-success">
+                <span class="confirmation-mark" aria-hidden="true"></span>
+                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Withdrawal sent</p>
+                <h2 class="display" id="withdrawal-success-title">Withdrawal sent</h2>
+                <p class="credited-amount" id="withdrawal-success-amount">$0.00</p>
+                <p class="receipt-lead" id="withdrawal-success-lead">The network will confirm it shortly.</p>
+                <dl class="receipt-facts" id="withdrawal-success-facts"></dl>
+                <p class="credited-balance">New balance <strong id="withdrawal-success-balance">--</strong></p>
+                <div class="receipt-actions">
+                    <a class="button button-accent button-wide" id="withdrawal-success-receipt" href="#">View receipt</a>
+                    <button class="button button-light button-wide" id="withdrawal-success-close" type="button">Done</button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Account dialog (sign in) -->
+    <dialog class="dialog" id="account-dialog" aria-labelledby="account-title">
+        <form class="dialog-panel" id="account-form">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Account</p>
+                    <h2 id="account-title">Welcome back</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="account-dialog" aria-label="Close">&times;</button>
+            </div>
+            <div class="auth-mode" role="tablist" aria-label="Account access">
+                <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
+                <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
+            </div>
+            <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
+            <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
+                   maxlength="254" spellcheck="false" autocapitalize="off"
+                   placeholder="you@example.com or yourusername" required>
+            <label class="form-label" for="account-password" id="account-password-label">Password</label>
+            <div class="auth-password">
+                <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
+                <button class="auth-password-toggle" id="account-password-toggle" type="button"
+                        aria-pressed="false" aria-controls="account-password" aria-label="Show password">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </button>
+            </div>
+            <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+            <p id="account-message" class="form-message" role="status"></p>
+            <button class="button button-accent button-wide" id="connect-submit" type="submit">Sign in</button>
+            <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>
+            <div id="verify-step" class="verify-step" hidden>
+                <p class="verify-title">Confirm your email</p>
+                <p class="verify-copy">
+                    We sent a 6-digit code to <strong id="verify-email">your address</strong>.
+                    <span id="verify-expiry"></span>
+                </p>
+                <label class="visually-hidden" for="verify-code">6-digit confirmation code</label>
+                <input class="form-control verify-code" id="verify-code" type="text"
+                       inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+                       maxlength="6" placeholder="000000" spellcheck="false">
+                <p id="verify-message" class="form-message" role="status"></p>
+                <button class="button button-accent button-wide" id="verify-submit" type="button">Confirm email</button>
+                <div class="verify-actions">
+                    <button class="link-button" id="verify-resend" type="button">Send a new code</button>
+                    <button class="link-button" id="verify-magic-link" type="button">Send me a magic link instead</button>
+                    <button class="link-button" id="verify-back" type="button">Use a different email</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Wallet settings dialog -->
+    <dialog class="dialog" id="wallet-settings-dialog" aria-labelledby="wallet-settings-title">
+        <div class="dialog-panel">
             <div class="dialog-heading">
                 <div>
                     <p class="eyebrow">Wallet</p>
                     <h2 id="wallet-settings-title">Wallet settings</h2>
                 </div>
-                <button type="button" class="icon-button" id="wallet-settings-close" aria-label="Close wallet settings">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                </button>
+                <button class="icon-button" type="button" data-close="wallet-settings-dialog" aria-label="Close">&times;</button>
             </div>
-
-            <div class="wallet-setting-list">
-                <label class="wallet-setting">
-                    <span class="wallet-setting-text">
-                        <span class="wallet-setting-name">Hide empty balances</span>
-                        <span class="wallet-setting-note">Only show coins you hold something of.</span>
-                    </span>
-                    <input type="checkbox" class="wallet-switch" id="wallet-hide-zero">
-                </label>
-
-                <label class="wallet-setting">
-                    <span class="wallet-setting-text">
-                        <span class="wallet-setting-name">Show USD value</span>
-                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
-                    </span>
-                    <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
-                </label>
-
-                <label class="wallet-setting">
-                    <span class="wallet-setting-text">
-                        <span class="wallet-setting-name">Sounds</span>
-                        <span class="wallet-setting-note">Play a tone when money arrives or leaves.</span>
-                    </span>
-                    <input type="checkbox" class="wallet-switch" id="wallet-sounds">
-                </label>
-
-                <label class="wallet-setting">
-                    <span class="wallet-setting-text">
-                        <span class="wallet-setting-name">Require withdrawal code</span>
-                        <span class="wallet-setting-note">Require a 6-digit email code for every withdrawal.</span>
-                    </span>
-                    <input type="checkbox" class="wallet-switch" id="wallet-require-withdrawal-code">
-                </label>
+            <div class="wallet-settings-grid">
+                <div class="wallet-setting-card">
+                    <h3>Default deposit coin</h3>
+                    <dark-select id="wallet-default-deposit-coin" placeholder="Select coin"></dark-select>
+                </div>
+                <div class="wallet-setting-card">
+                    <h3>Default withdrawal coin</h3>
+                    <dark-select id="wallet-default-withdraw-coin" placeholder="Select coin"></dark-select>
+                </div>
+                <div class="wallet-setting-card">
+                    <h3>Default network</h3>
+                    <dark-select id="wallet-default-network" placeholder="Select network"></dark-select>
+                </div>
+                <div class="wallet-setting-card">
+                    <h3>Auto-copy address</h3>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="wallet-auto-copy" aria-label="Auto-copy deposit address">
+                        <span class="toggle-slider" aria-hidden="true"></span>
+                    </label>
+                </div>
             </div>
-
-            <div class="dialog-actions">
-                <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>
-            </div>
-            <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>
-        </form>
+        </div>
     </dialog>
 
-    <!-- Contact support -->
-    <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">
+    <!-- Passkeys dialog -->
+    <dialog class="dialog" id="passkeys-dialog" aria-labelledby="passkeys-title">
         <div class="dialog-panel">
             <div class="dialog-heading">
                 <div>
-                    <p class="eyebrow">Support</p>
-                    <h2 id="contact-title">Contact us</h2>
+                    <p class="eyebrow">Security</p>
+                    <h2 id="passkeys-title">Passkeys</h2>
                 </div>
-                <button class="icon-button" type="button" data-close="contact-dialog" aria-label="Close">&times;</button>
+                <button class="icon-button" type="button" data-close="passkeys-dialog" aria-label="Close">&times;</button>
             </div>
-                        <form id="contact-form" novalidate>
-                <!--
-                    The fields scroll; the status line and the button do not.
+            <p class="body-text is-muted" id="passkeys-intro">Passkeys let you sign in with Face ID, Touch ID, Windows Hello, or a security key. They are synced across your devices and never leave them.</p>
+            <div class="passkeys-list" id="passkeys-list" aria-label="Your passkeys">
+                <p class="passkeys-empty" id="passkeys-empty">No passkeys yet.</p>
+            </div>
+            <button type="button" class="button button-accent button-wide" id="passkeys-add">Add a passkey</button>
+            <p class="form-message" id="passkeys-message" role="status"></p>
+        </div>
+    </dialog>
 
-                    This form is taller than a phone screen -- five fields, a hint under two of
-                    them, and a message box -- and the dialog caps its height to the viewport.
-                    Without this split the whole thing scrolls, which put the "Send message"
-                    button 45-50px below the visible area at every size measured: 360x640,
-                    360x800, and 1280x800 alike. A submit button you have to go looking for is
-                    a submit button people do not press, and on a contact form that means a
-                    support request that is never filed.
-
-                    So the body scrolls and the action row is a sibling below it. The button is
-                    now on screen the moment the dialog opens, at any height, and the status
-                    line that reports the result sits directly above it where it is read.
-                -->
-                <div class="contact-form-body">
-                    <p class="form-note" id="contact-note">We reply by email, usually within one business day. Use the address you can actually read.</p>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-name">Your name</label>
-                        <input class="form-input" type="text" id="contact-name" name="name" required maxlength="200" autocomplete="name">
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-email">Reply-to email</label>
-                        <input class="form-input" type="email" id="contact-email" name="email" required maxlength="254" autocomplete="email" aria-describedby="contact-email-hint">
-                        <p class="field-hint" id="contact-email-hint">Where our answer goes. It is not shared with anyone else.</p>
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label" for="contact-subject">Subject</label>
-                        <input class="form-input" type="text" id="contact-subject" name="subject" required maxlength="200">
-                    </div>
-                    <div class="form-field">
-                        <div class="field-heading">
-                            <label class="form-label" for="contact-message">Message</label>
-                            <span class="field-count" id="contact-count" aria-live="polite"></span>
-                        </div>
-                        <textarea class="form-input" id="contact-message" name="message" rows="6" required maxlength="2000" aria-describedby="contact-count"></textarea>
-                    </div>
+    <!-- Sessions dialog -->
+    <dialog class="dialog" id="sessions-dialog" aria-labelledby="sessions-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Security</p>
+                    <h2 id="sessions-title">Active sessions</h2>
                 </div>
-                <div class="contact-form-actions">
-                    <p id="contact-form-message" class="form-message" role="status" aria-live="polite"></p>
-                    <button class="button button-accent button-wide button-lg" id="contact-submit" type="submit">Send message</button>
-                </div>
-            </form>
+                <button class="icon-button" type="button" data-close="sessions-dialog" aria-label="Close">&times;</button>
+            </div>
+            <div class="sessions-list" id="sessions-list" aria-label="Your active sessions">
+                <p class="sessions-loading">Loading&hellip;</p>
+            </div>
+            <button type="button" class="button button-ghost is-danger button-wide" id="sessions-revoke-all">Sign out everywhere</button>
         </div>
     </dialog>
 </body>

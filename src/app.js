@@ -13,6 +13,7 @@ const { methodsFor } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
 const { isDemoModeEnabled } = require('./services/demoMode');
 const { reportServiceConfiguration } = require('./services/startupDiagnostics');
+const pool = require('./config/db');
 
 const app = express();
 
@@ -214,9 +215,12 @@ app.get(['/casino/originals/:game', '/casino/originals/:game/'], (req, res) => {
     sendHtml(res, 'index.html');
 });
 
-// The bare `/` and the legacy `/offers` both resolve to the casino lobby so old
-// links and bookmarks land on the product rather than a 404.
-app.get(['/', '/offers', '/offers/'], (req, res) => {
+// The bare `/` serves the casino landing page (home.html).
+// The legacy `/offers` redirects to the casino lobby for backward compatibility.
+app.get('/', (req, res) => {
+    sendHtml(res, 'home.html');
+});
+app.get(['/offers', '/offers/'], (req, res) => {
     res.redirect(301, '/casino/originals');
 });
 
@@ -306,26 +310,38 @@ app.get(['/account', '/account/'], (req, res) => {
  * The account page's other sections have addresses too, for the same reason the transaction lists
  * do: a tab is a place, and a place is a path.
  *
- * `?tab=profile` would have been shorter and worse. A query string is not something a person can
- * read out or recognise in a link preview, it is not what a browser's address bar highlights as
- * the current page, and it survives into every referrer header on the site. The tab a reader is on
- * is part of where they are, not a parameter on it.
+ * The tab a reader is on is part of where they are, not a parameter on it.
  *
- * `/transactions` and its sub-paths live in the handler above, because that list is a different
- * thing from a tab on this page: it is the one a reader arrives at from a notification or an
- * email, and it has filters of its own. The tab strip here selects it too, so a reader who lands
- * on `/transactions` sees the same four sections as a reader who landed on `/account` -- with
- * Transactions already open.
+ * `/account/profile` - Profile tab
+ * `/account/settings` - Settings tab
+ * `/account/history` - History tab (bets sub-tab by default)
+ * `/account/history/bets` - Bets sub-tab
+ * `/account/history/deposits` - Deposits sub-tab
+ * `/account/history/withdrawals` - Withdrawals sub-tab
+ * `/account/history/tips` - Tips sub-tab
  */
 app.get([
     '/account/profile',
     '/account/profile/',
-    '/account/affiliates',
-    '/account/affiliates/',
-    '/account/transactions',
-    '/account/transactions/'
+    '/account/settings',
+    '/account/settings/',
+    '/account/history',
+    '/account/history/',
+    '/account/history/bets',
+    '/account/history/bets/',
+    '/account/history/deposits',
+    '/account/history/deposits/',
+    '/account/history/withdrawals',
+    '/account/history/withdrawals/',
+    '/account/history/tips',
+    '/account/history/tips/'
 ], (req, res) => {
     sendHtml(res, 'account.html');
+});
+
+// Its own page, not `account.html` with a dialog on top.
+app.get(['/referral', '/referral/'], (req, res) => {
+    sendHtml(res, 'referral.html');
 });
 
 // Its own page, not `account.html` with a dialog on top.
@@ -450,11 +466,16 @@ app.get(['/aml', '/aml/'], (req, res) => {
     sendHtml(res, 'aml.html');
 });
 
+app.get(['/fairness', '/fairness/'], (req, res) => {
+    sendHtml(res, 'fairness.html');
+});
+
 // Same reason as `/index.html` and `/login.html` above: the file is real and static would serve
 // it directly, giving the same content a second URL with no canonical form and no redirect
 // behaviour, so a link that arrives at the file form skips the route.
 app.get('/cookies.html', (req, res) => res.redirect(301, '/cookies'));
 app.get('/aml.html', (req, res) => res.redirect(301, '/aml'));
+app.get('/fairness.html', (req, res) => res.redirect(301, '/fairness'));
 
 // `/index.html` is a valid file in the public directory and static would serve
 // it directly, bypassing the route above. Redirected so the catalog has one
@@ -488,6 +509,120 @@ app.use(
 // secret is supplied. Hoisting the registry above them answered 405 to anyone, which turned
 // an operator-only path into one an unauthenticated caller could enumerate and probe.
 app.use(maintenanceRoutes);
+
+// Public casino live bets API (no auth required)
+app.get('/api/casino/live-bets', async (req, res) => {
+    try {
+        const tab = String(req.query.tab || 'all-bets').toLowerCase();
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));
+
+        // Base query: recent casino bets with user info
+        let whereClause = '';
+        const params = [limit];
+        let paramIndex = 2;
+
+        switch (tab) {
+            case 'high-wins':
+                whereClause = 'AND cb.multiplier >= 50';
+                break;
+            case 'lucky-wins':
+                whereClause = 'AND cb.multiplier >= 100';
+                break;
+            case 'my-bets':
+            case 'my-trades':
+                // These require auth - return empty for public endpoint
+                return res.json({ bets: [], tab, total: 0, timestamp: new Date().toISOString() });
+            case 'all-trades':
+                // For trades, filter to crash/limbo games which are "trade-like"
+                whereClause = "AND cb.game IN ('crash', 'limbo')";
+                break;
+            default: // all-bets
+                // No additional filter
+                break;
+        }
+
+        const query = `
+            SELECT cb.game, cb.bet, cb.multiplier, cb.payout, cb.win, cb.created_at,
+                   cb.bet_number,
+                   u.username, u.display_name
+            FROM casino_bets cb
+            JOIN users u ON u.id = cb.user_id
+            WHERE 1=1 ${whereClause}
+            ORDER BY cb.created_at DESC
+            LIMIT $1
+        `;
+
+        const result = await pool.query(query, params);
+        const bets = result.rows.map(row => ({
+            game: row.game,
+            player: row.display_name || row.username,
+            bet: Number(row.bet),
+            multiplier: Number(row.multiplier),
+            payout: Number(row.payout),
+            win: row.win,
+            betNumber: row.bet_number,
+            createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at
+        }));
+
+        return res.json({ bets, tab, total: bets.length, timestamp: new Date().toISOString() });
+    } catch (err) {
+        console.error('Live bets error:', err);
+        res.status(500).json({ error: 'Failed to fetch live bets' });
+    }
+});
+
+// Public casino games list API (no auth required)
+app.get('/api/casino/games', async (req, res) => {
+    try {
+        const GAME_META = {
+            dice: { name: 'Dice', icon: '🎲', desc: 'Roll under your target.', grad: 'linear-gradient(135deg,#0f2027,#203a43,#2c5364)' },
+            coinflip: { name: 'Coinflip', icon: '🪙', desc: 'Heads or tails.', grad: 'linear-gradient(135deg,#3a1c0b,#7a3b12,#b5651d)' },
+            limbo: { name: 'Limbo', icon: '🚀', desc: 'Pick a target multiplier.', grad: 'linear-gradient(135deg,#1a0b3a,#3b1c7a,#5b2bb5)' },
+            crash: { name: 'Crash', icon: '📈', desc: 'Cash out before the crash.', grad: 'linear-gradient(135deg,#0b1d2a,#123a52,#1c5a7a)' },
+            plinko: { name: 'Plinko', icon: '🔻', desc: 'Drop a ball, hit a multiplier.', grad: 'linear-gradient(135deg,#2a0b1a,#5b1c3a,#8a2b5b)' },
+            slots: { name: 'Slots', icon: '🎰', desc: 'Match 3 symbols to win.', grad: 'linear-gradient(135deg,#0b2a1a,#1c5b34,#2b8a4a)' },
+            roulette: { name: 'Roulette', icon: '🎡', desc: 'Number, colour or parity.', grad: 'linear-gradient(135deg,#2a1c0b,#5b3a1c,#8a5b2b)' },
+            wheel: { name: 'Wheel', icon: '🎯', desc: 'Spin for a multiplier.', grad: 'linear-gradient(135deg,#0b1a2a,#1c3a5b,#2b5b8a)' },
+            keno: { name: 'Keno', icon: '🔢', desc: 'Pick numbers, match the draw.', grad: 'linear-gradient(135deg,#0b1a2a,#123a5b,#1c5b8a)' },
+            dragon_tiger: { name: 'Dragon Tiger', icon: '🐉', desc: 'Dragon, Tiger or Tie.', grad: 'linear-gradient(135deg,#2a0b0b,#5b1c1c,#8a2b2b)' },
+            sic_bo: { name: 'Sic Bo', icon: '🎲', desc: 'Three dice, big or small.', grad: 'linear-gradient(135deg,#0b2a1a,#1c5b3a,#2b8a5b)' },
+            baccarat: { name: 'Baccarat', icon: '🃝', desc: 'Player, Banker or Tie.', grad: 'linear-gradient(135deg,#1a0b2a,#3b1c5b,#5b2b8a)' },
+            rps: { name: 'Rock Paper Scissors', icon: '✂️', desc: 'Best of one, winner takes 1.97×.', grad: 'linear-gradient(135deg,#0b1a1a,#1c5b5b,#2b8a8a)' }
+        };
+
+        const GAME_ART = {
+            dice: `<svg viewBox="0 0 120 120" role="img" aria-label="Dice"><defs><linearGradient id="dA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c7d2fe"/></linearGradient><linearGradient id="dB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#047857"/></linearGradient><radialGradient id="dg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6366f1" stop-opacity=".5"/><stop offset="1" stop-color="#6366f1" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="64" r="52" fill="url(#dg)"/><ellipse cx="60" cy="104" rx="40" ry="7" fill="#000" opacity=".35"/><g transform="rotate(-16 42 48)"><rect x="16" y="22" width="52" height="52" rx="13" fill="url(#dA)" stroke="#a5b4fc" stroke-width="2"/><g fill="#4338ca"><circle cx="29" cy="35" r="4.2"/><circle cx="55" cy="61" r="4.2"/><circle cx="42" cy="48" r="4.2"/></g></g><g transform="rotate(14 82 80)"><rect x="56" y="54" width="48" height="48" rx="12" fill="url(#dB)" stroke="#065f46" stroke-width="2"/><g fill="#022c22"><circle cx="68" cy="66" r="3.8"/><circle cx="80" cy="66" r="3.8"/><circle cx="92" cy="66" r="3.8"/><circle cx="68" cy="90" r="3.8"/><circle cx="92" cy="90" r="3.8"/></g></g></svg>`,
+            coinflip: `<svg viewBox="0 0 120 120" role="img" aria-label="Coinflip"><defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset=".5" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/></linearGradient></defs><ellipse cx="60" cy="106" rx="34" ry="6" fill="#000" opacity=".35"/><circle cx="60" cy="60" r="42" fill="url(#cg)" stroke="#92400e" stroke-width="3"/><circle cx="60" cy="60" r="33" fill="none" stroke="#92400e" stroke-width="2" opacity=".55"/><g fill="#92400e"><rect x="58" y="18" width="4" height="6"/><rect x="58" y="96" width="4" height="6"/><rect x="18" y="58" width="6" height="4"/><rect x="96" y="58" width="6" height="4"/></g><text x="60" y="80" font-size="50" font-weight="900" text-anchor="middle" fill="#7c2d12" font-family="sans-serif">$</text><ellipse cx="44" cy="40" rx="15" ry="7" fill="#fff" opacity=".5" transform="rotate(-30 44 40)"/></svg>`,
+            limbo: `<svg viewBox="0 0 120 120" role="img" aria-label="Limbo"><defs><linearGradient id="lb" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient><linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><path d="M60 26 C80 46 80 78 60 100 C40 78 40 46 60 26 Z" fill="url(#lb)" stroke="#5b21b6" stroke-width="2"/><circle cx="60" cy="58" r="9" fill="#0b1020" stroke="#ddd6fe" stroke-width="3"/><path d="M52 96 L46 116 L60 106 L74 116 L68 96 Z" fill="url(#lf)"/><g fill="#fde68a"><circle cx="28" cy="30" r="2.4"/><circle cx="94" cy="40" r="2"/><circle cx="88" cy="22" r="1.6"/><circle cx="24" cy="60" r="1.6"/></g></svg>`,
+            crash: `<svg viewBox="0 0 120 120" role="img" aria-label="Crash"><defs><linearGradient id="crg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#a7f3d0"/></linearGradient></defs><path d="M14 102 L14 18" stroke="#334155" stroke-width="3"/><path d="M14 102 L110 102" stroke="#334155" stroke-width="3"/><path d="M16 98 C40 92 54 70 68 52 C82 34 94 26 106 18 L106 102 L16 102 Z" fill="#10b981" opacity=".12"/><path d="M16 98 C40 92 54 70 68 52 C82 34 94 26 106 18" fill="none" stroke="url(#crg)" stroke-width="5" stroke-linecap="round"/><g transform="translate(98 10) rotate(38)"><path d="M0 0 L12 5 L0 10 L4 5 Z" fill="#f8fafc"/><rect x="-7" y="3" width="9" height="4" rx="2" fill="#f59e0b"/></g><text x="66" y="84" font-size="22" font-weight="900" fill="#34d399" font-family="sans-serif">2.4×</text></svg>`,
+            plinko: `<svg viewBox="0 0 120 120" role="img" aria-label="Plinko"><g fill="#64748b"><circle cx="60" cy="22" r="3"/><circle cx="48" cy="38" r="3"/><circle cx="72" cy="38" r="3"/><circle cx="36" cy="54" r="3"/><circle cx="60" cy="54" r="3"/><circle cx="84" cy="54" r="3"/><circle cx="24" cy="70" r="3"/><circle cx="48" cy="70" r="3"/><circle cx="72" cy="70" r="3"/><circle cx="96" cy="70" r="3"/></g><circle cx="60" cy="14" r="7" fill="#22d3ee"/><path d="M60 14 L60 54 L48 70" stroke="#22d3ee" stroke-width="2" opacity=".4" fill="none"/><g><rect x="14" y="92" width="15" height="16" rx="3" fill="#ef4444"/><rect x="35" y="92" width="15" height="16" rx="3" fill="#f59e0b"/><rect x="56" y="92" width="15" height="16" rx="3" fill="#10b981"/><rect x="77" y="92" width="15" height="16" rx="3" fill="#f59e0b"/><rect x="98" y="92" width="15" height="16" rx="3" fill="#ef4444"/></g></svg>`,
+            slots: `<svg viewBox="0 0 120 120" role="img" aria-label="Slots"><defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/></linearGradient></defs><rect x="10" y="30" width="100" height="58" rx="12" fill="url(#sg)" stroke="#78350f" stroke-width="2"/><rect x="16" y="36" width="88" height="46" rx="8" fill="#0b1020"/><g><rect x="20" y="40" width="24" height="38" rx="5" fill="#f8fafc"/><rect x="48" y="40" width="24" height="38" rx="5" fill="#f8fafc"/><rect x="76" y="40" width="24" height="38" rx="5" fill="#f8fafc"/></g><g font-size="26" font-weight="900" text-anchor="middle" font-family="sans-serif"><text x="32" y="68" fill="#dc2626">7</text><text x="60" y="68" fill="#dc2626">7</text><text x="88" y="68" fill="#dc2626">7</text></g><g fill="#fef08a"><circle cx="18" cy="34" r="3"/><circle cx="102" cy="34" r="3"/><circle cx="60" cy="26" r="3"/></g><rect x="52" y="86" width="16" height="10" rx="3" fill="#78350f"/></svg>`,
+            roulette: `<svg viewBox="0 0 120 120" role="img" aria-label="Roulette"><circle cx="60" cy="60" r="46" fill="#0b1020" stroke="#b45309" stroke-width="4"/><g><path d="M60 60 L60 14 A46 46 0 0 1 106 60 Z" fill="#dc2626"/><path d="M60 60 L106 60 A46 46 0 0 1 60 106 Z" fill="#111827"/><path d="M60 60 L60 106 A46 46 0 0 1 14 60 Z" fill="#dc2626"/><path d="M60 60 L14 60 A46 46 0 0 1 60 14 Z" fill="#111827"/></g><circle cx="60" cy="60" r="18" fill="#065f46" stroke="#fbbf24" stroke-width="2"/><circle cx="60" cy="60" r="4" fill="#fbbf24"/><circle cx="90" cy="32" r="5" fill="#f8fafc"/></svg>`,
+            wheel: `<svg viewBox="0 0 120 120" role="img" aria-label="Wheel"><g><path d="M60 60 L60 12 A48 48 0 0 1 108 60 Z" fill="#10b981"/><path d="M60 60 L108 60 A48 48 0 0 1 60 108 Z" fill="#3b82f6"/><path d="M60 60 L60 108 A48 48 0 0 1 12 60 Z" fill="#8b5cf6"/><path d="M60 60 L12 60 A48 48 0 0 1 60 12 Z" fill="#f59e0b"/></g><circle cx="60" cy="60" r="15" fill="#0b1020" stroke="#f8fafc" stroke-width="3"/><path d="M60 4 L53 22 L67 22 Z" fill="#f8fafc"/></svg>`,
+            keno: `<svg viewBox="0 0 120 120" role="img" aria-label="Keno"><rect x="10" y="10" width="100" height="100" rx="14" fill="#0b1020" stroke="#1c5b8a" stroke-width="3"/><g font-family="sans-serif" font-weight="800" font-size="15" text-anchor="middle"><g fill="#334155"><circle cx="30" cy="34" r="12"/><circle cx="60" cy="34" r="12"/><circle cx="90" cy="34" r="12"/><circle cx="30" cy="64" r="12"/><circle cx="60" cy="64" r="12"/><circle cx="90" cy="64" r="12"/><circle cx="30" cy="94" r="12"/><circle cx="60" cy="94" r="12"/><circle cx="90" cy="94" r="12"/></g><g fill="#e2e8f0"><text x="30" y="39">7</text><text x="60" y="39">12</text><text x="90" y="39">23</text><text x="30" y="69">34</text><text x="60" y="69">45</text><text x="90" y="69">56</text><text x="30" y="99">68</text><text x="60" y="99">72</text><text x="90" y="99">80</text></g><circle cx="60" cy="64" r="12" fill="#10b981"/><text x="60" y="69" fill="#04130d">45</text></g></svg>`,
+            dragon_tiger: `<svg viewBox="0 0 120 120" role="img" aria-label="Dragon Tiger"><g transform="rotate(-12 40 60)"><rect x="12" y="28" width="46" height="64" rx="8" fill="#0b1020" stroke="#ef4444" stroke-width="3"/><text x="35" y="72" font-size="30" text-anchor="middle" font-family="sans-serif">🐉</text></g><g transform="rotate(12 82 60)"><rect x="62" y="28" width="46" height="64" rx="8" fill="#0b1020" stroke="#f59e0b" stroke-width="3"/><text x="85" y="72" font-size="30" text-anchor="middle" font-family="sans-serif">🐅</text></g><circle cx="60" cy="60" r="13" fill="#0b1020" stroke="#f8fafc" stroke-width="2"/><text x="60" y="65" font-size="12" font-weight="900" text-anchor="middle" fill="#f8fafc" font-family="sans-serif">VS</text></svg>`,
+            sic_bo: `<svg viewBox="0 0 120 120" role="img" aria-label="Sic Bo"><g><rect x="12" y="54" width="40" height="40" rx="8" fill="#f8fafc" stroke="#1c5b3a" stroke-width="2"/><g fill="#0b1020"><circle cx="24" cy="66" r="4"/><circle cx="40" cy="82" r="4"/></g></g><g><rect x="42" y="30" width="40" height="40" rx="8" fill="#f8fafc" stroke="#1c5b3a" stroke-width="2"/><g fill="#0b1020"><circle cx="54" cy="42" r="4"/><circle cx="70" cy="58" r="4"/></g></g><g><rect x="70" y="56" width="40" height="40" rx="8" fill="#f8fafc" stroke="#1c5b3a" stroke-width="2"/><g fill="#ef4444"><circle cx="82" cy="68" r="4"/><circle cx="98" cy="68" r="4"/><circle cx="90" cy="84" r="4"/></g></g></svg>`,
+            baccarat: `<svg viewBox="0 0 120 120" role="img" aria-label="Baccarat"><g transform="rotate(-10 40 60)"><rect x="12" y="26" width="46" height="66" rx="8" fill="#f8fafc" stroke="#5b2b8a" stroke-width="3"/><text x="35" y="56" font-size="20" font-weight="900" text-anchor="middle" fill="#dc2626" font-family="sans-serif">A</text><text x="35" y="82" font-size="22" text-anchor="middle" font-family="sans-serif">♠</text></g><g transform="rotate(10 82 60)"><rect x="62" y="26" width="46" height="66" rx="8" fill="#0b1020" stroke="#5b2b8a" stroke-width="3"/><text x="85" y="56" font-size="20" font-weight="900" text-anchor="middle" fill="#f8fafc" font-family="sans-serif">K</text><text x="85" y="82" font-size="22" text-anchor="middle" font-family="sans-serif">♣</text></g></svg>`,
+            rps: `<svg viewBox="0 0 120 120" role="img" aria-label="Rock Paper Scissors"><circle cx="60" cy="60" r="50" fill="none" stroke="#2b8a8a" stroke-width="2" stroke-dasharray="4 6"/><text x="30" y="54" font-size="32" text-anchor="middle" font-family="sans-serif">✊</text><text x="60" y="94" font-size="32" text-anchor="middle" font-family="sans-serif">✋</text><text x="90" y="54" font-size="32" text-anchor="middle" font-family="sans-serif">✌</text></svg>`
+        };
+
+        const ORDER = Object.keys(GAME_META);
+
+        const games = ORDER.map(slug => ({
+            slug,
+            name: GAME_META[slug].name,
+            desc: GAME_META[slug].desc,
+            grad: GAME_META[slug].grad,
+            icon: GAME_META[slug].icon,
+            art: GAME_ART[slug]
+        }));
+
+        res.json({ games });
+    } catch (err) {
+        console.error('Games list error:', err);
+        res.status(500).json({ error: 'Failed to fetch games list' });
+    }
+});
 
 // A known path reached with the wrong verb is 405, not 404.
     //

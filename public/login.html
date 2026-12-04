@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,9 +6,10 @@
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="description" content="Sign in to your RewardZone account.">
-    <title>Sign in | RewardZone</title>
+    <meta name="description" content="Sign in to your Hoodbits account.">
+    <title>Sign in | Hoodbits</title>
     <link rel="stylesheet" href="/style.css">
+    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png">
@@ -19,43 +20,43 @@
     <script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/clock.js" defer></script>
-<script src="/passkey-shared.js" defer></script>
-<script src="/passkeys.js" defer></script>
+    <script src="/passkey-shared.js" defer></script>
+    <script src="/passkeys.js" defer></script>
 </head>
-<!--
-    A page of its own, rather than the account page with a dialog on top of it.
-
-    That change is the whole point of this file. The sign-in URL used to serve `account.html`, so
-    the sign-in dialog floated over the dashboard: the balance card, the transaction history
-    and the header controls were all behind it, visible around the edges and legible in the
-    gaps. Closing the dialog -- Escape, the close button, a click on the backdrop -- left the
-    visitor standing on a page for an account they were not signed in to, with every control
-    greyed out and no way to use any of them.
-
-    A visitor who must sign in should not be able to see the thing they are signing in to
-    reach, and should not be able to dismiss the only thing on the page. So there is no
-    dialog here, no close button, and no page content behind it: this *is* the sign-in
-    screen, full stop. `app.js` wires the form by id and works unchanged, because everything
-    it reaches for is optional.
-
-    The ids are the contract with `app.js` and must not be renamed without changing it:
-    `account-form`, `account-email`, `account-password`, `connect-submit`, `forgot-password-link`,
-    `account-message`, `verify-step` and the auth-mode tabs.
--->
 <body class="login-page">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
     <main class="login-shell">
-        <a class="brand login-brand" href="/" aria-label="RewardZone home">
-            <img class="brand-mark" src="/brand.gif" alt="" width="48" height="48">
-            <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        <a class="brand login-brand" href="/casino/originals" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="56" height="56">
+                <defs>
+                    <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="0.5" stop-color="#10b981"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                    <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
+                        <stop offset="1" stop-color="#059669" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
+                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
+                <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
+                <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
+                <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
+                <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
+                <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
+            </svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
-        <form class="login-card" id="account-form">
+        <form class="login-card" id="account-form" novalidate>
             <div class="login-heading">
                 <p class="eyebrow">Account</p>
                 <h1 id="account-title">Welcome back</h1>
-                <p class="body-text is-muted" id="account-subtitle">Sign in to see your balance, complete offers, and move money.</p>
+                <p class="body-text is-muted" id="account-subtitle">Sign in to play, deposit, and cash out instantly.</p>
             </div>
 
             <div class="auth-mode" role="tablist" aria-label="Account access">
@@ -63,111 +64,88 @@
                 <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
             </div>
 
-<!--
-    Registration-only fields.
+            <!-- Registration-only fields -->
+            <div class="auth-row" id="account-username-row" hidden>
+                <label class="form-label" for="account-username">Username</label>
+                <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
+                       autocomplete="username" spellcheck="false" autocapitalize="off"
+                       pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint" placeholder="Choose a username">
+                <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
+            </div>
 
-    All three live in the same form rather than in a second form. A second form means a second
-    submit handler, a second validation path, and a second place for the email-verification step to
-    be launched from -- and this codebase already had a bug of exactly that shape, where the
-    confirmation screen was reachable from one path and not the other. One form, with the
-    register-only rows hidden and un-required in the other modes, keeps one path through the code.
+            <!-- Email/Username field -->
+            <div class="auth-row">
+                <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
+                <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
+                       maxlength="254" spellcheck="false" autocapitalize="off"
+                       placeholder="you@example.com" required>
+            </div>
 
-    `hidden` on each row rather than on a wrapper, because `required` has to move with the row. A
-    field that is visually gone but still required blocks submission with a message about an input
-    the reader cannot see, which is the single most confusing thing a sign-in form can do.
+            <!-- Password field with toggle -->
+            <div class="auth-row">
+                <label class="form-label" for="account-password" id="account-password-label">Password</label>
+                <div class="auth-password">
+                    <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required placeholder="Enter your password">
+                    <button class="auth-password-toggle" id="account-password-toggle" type="button"
+                            aria-pressed="false" aria-controls="account-password" aria-label="Show password">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                        </svg>
+                    </button>
+                </div>
+                <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+            </div>
 
-    The username is the account's permanent identifier and the database refuses to move it
-    (migration 035), so this is the one and only chance to set it. That is what the hint says.
--->
-<div class="auth-row" id="account-username-row" hidden>
-    <label class="form-label" for="account-username">Username</label>
-    <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
-           autocomplete="username" spellcheck="false" autocapitalize="off"
-           pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint">
-    <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
-</div>
+            <!-- Referral section (shown in create account mode) -->
+            <div class="auth-row auth-referral" id="account-referral-row" hidden>
+                <label class="check-row referral-check" for="account-has-referral">
+                    <input type="checkbox" id="account-has-referral">
+                    <span class="check-label">
+                        <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        </svg>
+                        <span>I have a referral code</span>
+                    </span>
+                </label>
+                <div class="auth-referral-field" id="account-referral-field" hidden>
+                    <label class="form-label" for="account-referral">Referral code</label>
+                    <input class="form-control" id="account-referral" type="text" maxlength="17"
+                           autocomplete="off" spellcheck="false" autocapitalize="off"
+                           placeholder="Enter referral code" aria-describedby="account-referral-hint">
+                    <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
+                </div>
+            </div>
 
-<!--
-    Referral, hidden unless the box is ticked.
-
-    A checkbox rather than a field that is simply there. The overwhelming majority of people are
-    referred by nobody, and an empty box labelled "referral code" is a question every one of them
-    has to answer and most cannot. Ticking the box is the only way to see the field at all.
-
-    Directly under the username, with the terms below it, rather than after the password. The two
-    extras and the username are the things a person deciding to *join* has an opinion about, and
-    the email and password are the things they have already decided. Putting the questions
-    between the credentials made a sign-in form read as a questionnaire, and on the account page's
-    dialog -- where the same markup is reused -- it pushed the terms box below the fold.
--->
-<div class="auth-row auth-referral" id="account-referral-row" hidden>
-    <label class="check-row" for="account-has-referral">
-        <input type="checkbox" id="account-has-referral">
-        <span>I have a referral code</span>
-    </label>
-    <div class="auth-referral-field" id="account-referral-field" hidden>
-        <label class="form-label" for="account-referral">Referral code</label>
-        <input class="form-control" id="account-referral" type="text" maxlength="17"
-               autocomplete="off" spellcheck="false" autocapitalize="off"
-               placeholder="Enter referral code" aria-describedby="account-referral-hint">
-        <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
-    </div>
-</div>
-
-<!--
-    Terms, register only.
-
-    Not `required` on the element, because a hidden `required` field blocks submission with a
-    message about a box the reader cannot see. Checked here instead, in
-    `connectAccount`, where the message can be about the box it belongs to.
--->
-<div class="auth-row" id="account-terms-row" hidden>
-    <label class="check-row" for="account-terms">
-        <input type="checkbox" id="account-terms">
-        <span>I agree to the <a href="/terms" data-legal-doc="terms">Terms &amp; Conditions</a> and the <a href="/privacy" data-legal-doc="privacy">Privacy Policy</a></span>
-    </label>
-</div>
-
-<label class="form-label" for="account-email" id="account-email-label">Email or username</label>
-    <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
-           maxlength="254" spellcheck="false" autocapitalize="off"
-           placeholder="you@example.com or yourusername" required>
-
-<label class="form-label" for="account-password" id="account-password-label">Password</label>
-<!--
-    The password box, with a reveal control inside it.
-
-    `aria-pressed` rather than a labelled "Show": the button's job is to be in one of two states,
-    and a screen reader announcing a changed label means the reader has to go back and re-locate the
-    control to hear what it now says. A pressed state is announced on the control itself.
-
-    `type` is flipped in `togglePasswordVisibility` rather than having two inputs, so there is
-    exactly one password field in the DOM and no chance of the two going out of sync.
--->
-<div class="auth-password">
-    <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
-    <button class="auth-password-toggle" id="account-password-toggle" type="button"
-            aria-pressed="false" aria-controls="account-password" aria-label="Show password">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
-        </svg>
-    </button>
-</div>
-<p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+            <!-- Terms checkbox (shown in create account mode) -->
+            <div class="auth-row" id="account-terms-row" hidden>
+                <label class="check-row terms-check" for="account-terms">
+                    <input type="checkbox" id="account-terms" required>
+                    <span class="check-label">
+                        <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M9 12l2 2 4-4"/>
+                        </svg>
+                        <span>I agree to the <a href="/terms" data-legal-doc="terms">Terms &amp; Conditions</a> and <a href="/privacy" data-legal-doc="privacy">Privacy Policy</a></span>
+                    </span>
+                </label>
+            </div>
 
             <p id="account-message" class="form-message" role="status"></p>
-            <button class="button button-accent button-wide button-lg" id="connect-submit" type="submit">Sign in</button>
+
+            <button class="button button-accent button-wide button-lg" id="connect-submit" type="submit">
+                <span class="btn-text">Sign in</span>
+                <span class="btn-loader" hidden>
+                    <svg class="spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" fill="none" stroke-dasharray="31.4 31.4" stroke-linecap="round">
+                            <animateTransform attributeName="transform" type="rotate" dur="1s" from="0 12 12" to="360 12 12" repeatCount="indefinite"/>
+                        </circle>
+                    </svg>
+                </span>
+            </button>
+
             <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>
 
-            <!--
-                Passkey sign-in, shown only when the browser actually has a WebAuthn
-                authenticator. The button is hidden by `passkeys.js` rather than rendered
-                disabled: a control that is permanently greyed out on a browser that cannot
-                use it is worse than no control, because it invites people to click through a
-                feature that will never work for them. `hidden` is the default here so a
-                browser with scripting disabled never shows a dead button.
-            -->
+            <!-- Passkey sign-in -->
             <div class="passkey-entry" id="passkey-entry" hidden>
                 <div class="passkey-divider"><span>or</span></div>
                 <button class="button button-ghost button-wide passkey-button" id="passkey-signin" type="button">
@@ -177,6 +155,7 @@
                 <p class="passkey-note" id="passkey-note">Face ID, Touch ID, or your device screen lock.</p>
             </div>
 
+            <!-- Email verification step -->
             <div id="verify-step" class="verify-step" hidden>
                 <p class="verify-title">Confirm your email</p>
                 <p class="verify-copy">
@@ -197,14 +176,8 @@
             </div>
         </form>
 
-        <!--
-            The only way off this page, and it goes somewhere public. A signed-in visitor
-            never sees it: the gate forwards them to wherever they were headed before this
-            page rendered, so by the time anything is clickable they either have a session or
-            they are here with a "Sign in" heading and no dashboard to peek at.
-        -->
         <p class="login-foot">
-            <a href="/">Back to the home page</a>
+            <a href="/casino/originals">Back to Hoodbits</a>
         </p>
     </main>
 
@@ -235,3 +208,4 @@
     </dialog>
 </body>
 </html>
+
