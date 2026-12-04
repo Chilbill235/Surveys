@@ -64,11 +64,21 @@ const GATED_ROUTES = ['/offers', '/account', '/receipt/deposit/1'];
  * The sign-in page, as one constant.
  *
  * The gate's whole job is to send a signed-out visitor to exactly this path, so the checks below
- * compare against it rather than spelling `/u/login` out at each site. Six copies of the literal
+ * compare against it rather than spelling `/identity/u/login` out at each site. Six copies of the literal
  * is six chances for the page to move and leave the assertion comparing the new address against
  * the old one -- which fails on every run, and reads as a broken gate rather than a moved page.
  */
-const LOGIN_PATH = '/u/login';
+const LOGIN_PATH = '/identity/u/login';
+
+/**
+ * The query parameter the gate puts the requested page in.
+ *
+ * Spelled once here because the gate owns the name (`RETURN_PARAM` in `session-gate.js`) and the
+ * checks below have to agree with it. This used to be `next`, which was the name an older gate
+ * used; the current one says `ReturnUrl`, so every assertion was looking for a parameter the
+ * redirect had stopped writing.
+ */
+const RETURN_PARAM = 'ReturnUrl';
 
 /**
  * A session token that the page will accept as a token.
@@ -297,8 +307,8 @@ function isOurOrigin(locationUrl) {
                     // dialog which has lost its Withdraw tab would satisfy a presence check on
                     // its own, so the tabs are counted rather than assumed.
                     wallet: firstPresent('header-wallet-btn', 'wallet-button', 'deposit-button'),
-                    walletTabs: [...document.querySelectorAll('[data-wallet-goto]')]
-                        .map((el) => el.dataset.walletGoto),
+                    walletTabs: [...document.querySelectorAll('[data-wallet-goto], [data-cashier-tab]')]
+                        .map((el) => el.dataset.walletGoto || el.dataset.cashierTab),
                         // The signed-out entry point is the header's "Connect account" button,
                         // `account-button` -- not a control in the balance card. Looking for an
                         // `account-connect-btn` that the page never had meant this check
@@ -592,9 +602,9 @@ function isOurOrigin(locationUrl) {
                 check(landed.pathname === LOGIN_PATH,
                     `${route}: a signed-out visitor is sent to sign in`,
                     `landed on ${landed.pathname}`);
-                check(landed.searchParams.get('next') === route,
+                check(landed.searchParams.get(RETURN_PARAM) === route,
                     `${route}: the sign-in page remembers where to come back to`,
-                    `next=${JSON.stringify(landed.searchParams.get('next'))}`);
+                    `${RETURN_PARAM}=${JSON.stringify(landed.searchParams.get(RETURN_PARAM))}`);
 
                 // The sign-in page is a document, not a dialog, so there is nothing to open
                 // and nothing to dismiss. What it must have is a usable form -- a redirect
@@ -640,7 +650,7 @@ function isOurOrigin(locationUrl) {
                 await page.mouse.click(4, 4);
                 await new Promise((r) => setTimeout(r, 150));
                 const afterEscape = new URL(page.url());
-                check(afterEscape.pathname === LOGIN_PATH && afterEscape.searchParams.get('next') === route,
+                check(afterEscape.pathname === LOGIN_PATH && afterEscape.searchParams.get(RETURN_PARAM) === route,
                     `${route}: Escape and a backdrop click do not dismiss the sign-in page`,
                     `landed on ${afterEscape.pathname}${afterEscape.search}`);
 

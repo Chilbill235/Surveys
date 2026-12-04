@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 /**
  * The two messages a deposit produces: the instructions to pay, and the receipt once it lands.
@@ -38,9 +38,8 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl')
  * deposit address, the exact amount, and the balance are the point, and none of them are links.
  */
 function siteUrl() {
-    const base = resolvePublicBaseUrl();
+    const base = resolvePublicSiteUrl();
     if (!base.ok || !base.baseUrl) return null;
-    if (!isPubliclyReachable(base.baseUrl)) return null;
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 

@@ -24,7 +24,7 @@
  * by name at cold start is the difference between a five-second fix and an afternoon.
  */
 const { emailConfiguration } = require('./mailer');
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicBaseUrl, resolvePublicSiteUrl, isPubliclyReachable } = require('./publicBaseUrl');
 
 /** Set by the first call, so a process with many entry points reports once. */
 let reported = false;
@@ -105,13 +105,21 @@ function serviceConfigurationProblems(env = process.env) {
     // on the stronger of the two: a well-formed `http://localhost:3001` resolves fine and is still
     // refused, because a link that only opens on the server that generated it is not a link.
     const baseUrl = resolvePublicBaseUrl(env);
+    const siteUrl = resolvePublicSiteUrl(env);
     if (!baseUrl.ok || !isPubliclyReachable(baseUrl.baseUrl)) {
         problems.push(
             'APP_BASE_URL is '
-            + (baseUrl.ok ? `"${env.APP_BASE_URL}", which is not reachable from the public internet`
+            + (baseUrl.ok ? `"${env.APP_BASE_URL}", whose first origin is not reachable from the public internet`
                 : (env.APP_BASE_URL ? `"${env.APP_BASE_URL}", which is not a usable URL` : 'not set'))
-            + '. Password reset and magic link emails are refused outright, because a link that '
-            + 'cannot be opened is worse than no message. Set it to the public HTTPS origin.'
+            + '. Provider callbacks (deposits, payouts) are built from that first origin, so a provider '
+            + 'cannot reach the app and a deposit can stay pending forever. Put the public HTTPS origin first.'
+        );
+    }
+    if (!siteUrl.ok && baseUrl.ok) {
+        problems.push(
+            'APP_BASE_URL has no origin that is reachable from the public internet. Password reset and '
+            + 'magic link emails are refused outright, because a link nobody can open is worse than no '
+            + 'message. Add the public HTTPS origin to APP_BASE_URL.'
         );
     }
 

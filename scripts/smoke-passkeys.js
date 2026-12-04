@@ -131,10 +131,12 @@ function check(name, ok, detail) {
         // anything, so the account page is not what loads here -- the redirect is the result.
         await page.goto(`${BASE}/account`, { waitUntil: 'load' });
         await new Promise((r) => setTimeout(r, 600));
-        // `/u/login` rather than a substring of `/login`: the old address still exists as a redirect, so
-        // a substring test would pass on a path the gate is no longer supposed to send anyone to.
+        // The gate's canonical sign-in address, spelled out rather than matched as a substring of
+        // `/login`: the old addresses still exist as redirects, so a substring test would pass on a
+        // path the gate is no longer supposed to send anyone to. Accepting the legacy `/u/login` as
+        // well would do the same, which is why only the current one is listed here.
         check('a signed-out visitor is sent away from the account page',
-            new URL(page.url()).pathname === '/u/login', page.url());
+            new URL(page.url()).pathname === '/identity/u/login', page.url());
 
         // --- Nothing threw ---------------------------------------------------
         const realErrors = consoleErrors.filter((text) => !/favicon|401|Unauthorized|token/i.test(text));

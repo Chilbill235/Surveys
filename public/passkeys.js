@@ -147,8 +147,17 @@
             // A full navigation rather than a history push: every page rebuilds its state
             // from the session on load, and a soft transition would leave the previous
             // page's DOM standing there under the new URL.
-            const next = new URLSearchParams(location.search).get('next');
-            window.location.assign(next && next.startsWith('/') ? next : '/offers');
+            const onward = window.RewardZoneSession?.consumeReturnTo?.();
+            if (onward) {
+                window.location.assign(onward);
+                return;
+            }
+            const params = new URLSearchParams(location.search);
+            const rawNext = params.get('ReturnUrl') || params.get('next') || '';
+            const safeNext = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')
+                ? rawNext
+                : '/account';
+            window.location.assign(safeNext);
         } catch (error) {
             cachedOptions = null;
             if (shared.isCancellation(error)) {

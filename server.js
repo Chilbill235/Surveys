@@ -210,6 +210,15 @@ app.listen(port, () => {
 
     async function runAutoPayoutsTick() {
         try {
+            const affiliatePayouts = require('./src/services/affiliatePayouts');
+            const affOutcome = await affiliatePayouts.processDueAffiliatePayouts();
+            if (affOutcome.paidCount > 0) {
+                console.log(`Affiliate auto-payouts (${affOutcome.periodKey}): credited ${affOutcome.paidCount} user(s).`);
+            }
+        } catch (affErr) {
+            console.error('Affiliate auto-payouts tick failed:', affErr.message);
+        }
+        try {
             const autoPayouts = require('./src/services/autoPayouts');
             const preflight = autoPayouts.preflight();
             if (!preflight.ready) return;

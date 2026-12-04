@@ -1,4 +1,4 @@
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 /**
  * Shared branded HTML for every message the app sends.
@@ -27,21 +27,27 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl')
  */
 
 const BRAND = {
-    heading: '#131c4a',
-    accent: '#2449d8',
-    accentDark: '#1b39ac',
-    paper: '#f5f2ea',
-    surface: '#fffdf8',
-    ink: '#171a2b',
-    inkSoft: '#3d4457',
-    muted: '#54586b',
-    line: '#ddd8cb',
-    success: '#1f6b45',
-    successBg: '#e2f2e6',
-    warning: '#8a5d20',
-    warningBg: '#fdf1dc',
-    danger: '#a52f28',
-    dangerBg: '#fbe6e2'
+    // A dark, crypto-casino palette: a near-black page behind a clean card, with the
+    // site's green→cyan accent carried through the button, the top rail and the code.
+    heading: '#0b1020',
+    accent: '#10b981',
+    accentDark: '#0e9f6e',
+    accent2: '#22d3ee',
+    paper: '#0b0f1a',
+    surface: '#ffffff',
+    surfaceAlt: '#f1f5f9',
+    ink: '#0f172a',
+    inkSoft: '#334155',
+    muted: '#64748b',
+    faint: '#94a3b8',
+    line: '#e2e8f0',
+    success: '#0e9f6e',
+    successBg: '#e6f7ef',
+    warning: '#b45309',
+    warningBg: '#fdf3e3',
+    danger: '#dc2626',
+    dangerBg: '#fdeaea',
+    rail: 'linear-gradient(90deg,#10b981,#22d3ee,#818cf8)'
 };
 
 /** Escapes text for interpolation into HTML. Used on every caller-supplied string. */
@@ -88,16 +94,13 @@ function safeUrl(value) {
  * So it is a normal image with a public URL, plus alt text, which is the combination that
  * degrades most quietly everywhere.
  *
- * Publicly reachable is required, not just well-formed. `resolvePublicBaseUrl` deliberately
- * falls back to localhost in development because that is the only thing that works before a
- * tunnel exists -- a useful accommodation for a provider callback the developer can watch
- * arrive, and a useless one for a link a recipient has to click. A localhost image in an
+ * Publicly reachable is required, not just well-formed. `resolvePublicSiteUrl` deliberately
+ * picks the public origin out of `APP_BASE_URL` -- a localhost image in an
  * email is broken for everyone except the person who sent it, so it is left out instead.
  */
 function brandGifUrl() {
-    const base = resolvePublicBaseUrl();
+    const base = resolvePublicSiteUrl();
     if (!base.ok || !base.baseUrl) return null;
-    if (!isPubliclyReachable(base.baseUrl)) return null;
     return `${String(base.baseUrl).replace(/\/+$/, '')}/brand.gif`;
 }
 
@@ -176,8 +179,8 @@ function renderEmail({
             rows.push(`<tr><td style="padding:24px 0 8px 0" align="center">
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
                     <tr>
-                        <td align="center" bgcolor="${BRAND.accent}" style="border-radius:12px">
-                            <a href="${href}" style="display:inline-block;padding:14px 30px;font-family:${stack()};font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px">${escapeHtml(action.label)}</a>
+                        <td align="center" bgcolor="${BRAND.accent}" style="border-radius:14px;box-shadow:0 8px 20px rgba(16,185,129,0.28)">
+                            <a href="${href}" style="display:inline-block;padding:15px 34px;font-family:${stack()};font-size:16px;font-weight:800;letter-spacing:0.01em;color:#ffffff;text-decoration:none;border-radius:14px;border:1px solid ${BRAND.accentDark}">${escapeHtml(action.label)}</a>
                         </td>
                     </tr>
                 </table>
@@ -238,13 +241,13 @@ function renderEmail({
         '    h1{font-size:23px!important;line-height:30px!important}',
         '  }',
         '  @media (prefers-color-scheme:dark){',
-        '    .surface{background:#161a2e!important;border-color:#2a3050!important}',
-        '    .ink{color:#eef1fb!important}',
-        '    .ink-soft{color:#c2c8dd!important}',
-        '    .muted{color:#9aa1b8!important}',
+        '    .surface{background:#141a2e!important;border-color:#2a3050!important}',
+        '    .ink{color:#e2e8f0!important}',
+        '    .ink-soft{color:#cbd5e1!important}',
+        '    .muted{color:#94a3b8!important}',
         '    .rule{border-color:#2a3050!important}',
-        '    .code-cell{background:#0f1428!important;border-color:#3a4267!important}',
-        '    .code-text{color:#c2c8dd!important}',
+        '    .code-cell{background:#0b1020!important;border-color:#3a4267!important}',
+        '    .code-text{color:#e2e8f0!important}',
         '  }',
         '</style>',
         '</head>',
@@ -262,6 +265,9 @@ function renderEmail({
         // The card. 600px is the width every major client lays out cleanly, and the percentage
         // fallback is what keeps it from overflowing a 360px phone.
         `<table role="presentation" class="wrap" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${BRAND.surface};border:1px solid ${BRAND.line};border-radius:20px">`,
+        // A thin casino-green rail across the top of the card. Solid colour first (every
+        // client renders it), gradient as an enhancement where supported.
+        `<tr><td height="6" style="height:6px;background:${BRAND.accent};background:${BRAND.rail};border-radius:20px 20px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>`,
         '<tr><td class="pad" style="padding:30px 32px 30px 32px">',
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">',
         rows.filter(Boolean).join('\n'),

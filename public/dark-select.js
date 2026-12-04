@@ -1,9 +1,18 @@
-// DarkSelect - Reusable custom dropdown component for the Cashier modal
+// DarkSelect - the cashier's coin and network picker.
+//
+// A native <select> cannot show a coin's artwork next to its name, and the first version of this
+// component could not show the artwork either: it drew 20px monograms and placed its list inside
+// the dialog's scroll box, so the last options were clipped by the dialog edge. This version is a
+// real combobox -- searchable, keyboard-driven, and positioned in the viewport rather than inside
+// the scroller -- so a list can extend past the dialog without being cut off.
+//
 // Usage: <dark-select id="currency-select" placeholder="Select coin" options="[]"></dark-select>
+// Options are objects: { value, label, description, badge, icon, iconFallback, color, monogram,
+// disabled }. `icon` is a URL to the real brand mark; the monogram is only a fallback.
 
 class DarkSelect extends HTMLElement {
     static get observedAttributes() {
-        return ['placeholder', 'disabled', 'value', 'options'];
+        return ['placeholder', 'disabled', 'value', 'options', 'searchable'];
     }
 
     constructor() {
@@ -13,28 +22,31 @@ class DarkSelect extends HTMLElement {
         this._disabled = false;
         this._options = [];
         this._open = false;
+        this._filter = '';
         this._focusedIndex = -1;
         this._rendered = false;
+        this._searchEnabled = false;
+        this._positionFrame = 0;
     }
 
     connectedCallback() {
-        this.render();
-        this.setupEventListeners();
+        if (!this._rendered) this.render();
+        this.bindEvents();
     }
 
     disconnectedCallback() {
-        this.removeEventListeners();
+        this.unbindEvents();
     }
 
     attributeChangedCallback(name, oldValue, newValue) {
         if (oldValue === newValue) return;
-        
         switch (name) {
             case 'placeholder':
                 this.renderTrigger();
                 break;
             case 'disabled':
                 this._disabled = this.hasAttribute('disabled');
+                if (this._disabled && this._open) this.close();
                 this.renderTrigger();
                 break;
             case 'value':
@@ -48,8 +60,17 @@ class DarkSelect extends HTMLElement {
                 } catch {
                     this._options = [];
                 }
-                this.renderOptions();
-                this.updateSelectedOption();
+                if (!Array.isArray(this._options)) this._options = [];
+                if (this._value && !this._options.some((option) => option.value === this._value)) {
+                    this._value = '';
+                    if (this.hasAttribute('value')) this.removeAttribute('value');
+                }
+                if (this._rendered) {
+                    this.renderOptions();
+                    this.renderTrigger();
+                }
+                break;
+            case 'searchable':
                 this.renderTrigger();
                 break;
         }
@@ -60,8 +81,9 @@ class DarkSelect extends HTMLElement {
     }
 
     set value(val) {
-        this._value = val || '';
-        this.setAttribute('value', this._value);
+        this._value = val == null ? '' : String(val);
+        if (this._value) this.setAttribute('value', this._value);
+        else this.removeAttribute('value');
         this.updateSelectedOption();
         this.renderTrigger();
     }
@@ -73,9 +95,11 @@ class DarkSelect extends HTMLElement {
     set options(opts) {
         this._options = Array.isArray(opts) ? opts : [];
         this.setAttribute('options', JSON.stringify(this._options));
-        this.renderOptions();
-        this.updateSelectedOption();
-        this.renderTrigger();
+        if (this._rendered) {
+            this.renderOptions();
+            this.updateSelectedOption();
+            this.renderTrigger();
+        }
     }
 
     get disabled() {
@@ -86,6 +110,7 @@ class DarkSelect extends HTMLElement {
         this._disabled = Boolean(val);
         if (val) this.setAttribute('disabled', '');
         else this.removeAttribute('disabled');
+        if (this._disabled && this._open) this.close();
         this.renderTrigger();
     }
 
@@ -98,695 +123,955 @@ class DarkSelect extends HTMLElement {
         this.renderTrigger();
     }
 
-    setupEventListeners() {
-        this._handleTriggerClick = (e) => this.toggle(e);
-        this._handleTriggerKeydown = (e) => this.handleTriggerKeydown(e);
-        this._handleOptionClick = (e) => this.handleOptionClick(e);
-        this._handleOptionKeydown = (e) => this.handleOptionKeydown(e);
-        this._handleOutsideClick = (e) => this.handleOutsideClick(e);
-        this._handleDocumentKeydown = (e) => this.handleDocumentKeydown(e);
-
-        const trigger = this.shadowRoot.querySelector('.dark-select-trigger');
-        if (trigger) {
-            trigger.addEventListener('click', this._handleTriggerClick);
-            trigger.addEventListener('keydown', this._handleTriggerKeydown);
-        }
-
-        const listbox = this.shadowRoot.querySelector('.dark-select-listbox');
-        if (listbox) {
-            listbox.addEventListener('click', this._handleOptionClick);
-            listbox.addEventListener('keydown', this._handleOptionKeydown);
-        }
-
-        document.addEventListener('click', this._handleOutsideClick);
-        document.addEventListener('keydown', this._handleDocumentKeydown);
+    get searchable() {
+        const attr = this.getAttribute('searchable');
+        if (attr === 'false') return false;
+        if (attr === 'true') return true;
+        return this._options.length > 6;
     }
 
-    removeEventListeners() {
-        const trigger = this.shadowRoot.querySelector('.dark-select-trigger');
-        if (trigger) {
-            trigger.removeEventListener('click', this._handleTriggerClick);
-            trigger.removeEventListener('keydown', this._handleTriggerKeydown);
-        }
-
-        const listbox = this.shadowRoot.querySelector('.dark-select-listbox');
-        if (listbox) {
-            listbox.removeEventListener('click', this._handleOptionClick);
-            listbox.removeEventListener('keydown', this._handleOptionKeydown);
-        }
-
-        document.removeEventListener('click', this._handleOutsideClick);
-        document.removeEventListener('keydown', this._handleDocumentKeydown);
+    set searchable(val) {
+        if (val === 'auto') this.removeAttribute('searchable');
+        else this.setAttribute('searchable', val ? 'true' : 'false');
     }
 
-    toggle(e) {
-        if (this._disabled) return;
-        e.stopPropagation();
-        this._open = !this._open;
-        this.updateTriggerState();
-        this.renderOptions();
-        
-        if (this._open) {
-            this._focusedIndex = this._options.findIndex(o => o.value === this._value);
-            if (this._focusedIndex === -1) this._focusedIndex = 0;
-            this.scrollToFocused();
-        }
-    }
-
-    close() {
-        this._open = false;
-        this._focusedIndex = -1;
-        this.updateTriggerState();
-        this.renderOptions();
-    }
-
-    updateTriggerState() {
-        const trigger = this.shadowRoot.querySelector('.dark-select-trigger');
-        const chevron = this.shadowRoot.querySelector('.dark-select-chevron');
-        if (trigger) {
-            trigger.setAttribute('aria-expanded', this._open);
-            if (this._open) {
-                trigger.classList.add('open');
-                trigger.style.borderColor = 'var(--success, #22c55e)';
-                trigger.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 30%, transparent)';
-            } else {
-                trigger.classList.remove('open');
-                trigger.style.borderColor = '';
-                trigger.style.boxShadow = '';
-            }
-        }
-        if (chevron) {
-            chevron.style.transform = this._open ? 'rotate(180deg)' : '';
-            chevron.style.color = this._open ? 'var(--success, #22c55e)' : '';
-        }
+    /** Options matching the current search text. */
+    filteredOptions() {
+        const query = this._filter.trim().toLowerCase();
+        if (!query) return this._options;
+        return this._options.filter((option) => {
+            const haystack = [
+                option.label,
+                option.value,
+                option.description,
+                option.badge,
+                option.monogram
+            ];
+            return haystack.some((value) => String(value || '').toLowerCase().includes(query));
+        });
     }
 
     render() {
         this.shadowRoot.innerHTML = `
             <style>
                 :host {
-                    display: inline-block;
-                    width: 100%;
-                    font-family: inherit;
-                }
-
-                .dark-select-trigger {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    width: 100%;
-                    min-height: 52px;
-                    padding: 0 14px 0 12px;
-                    border: 1px solid var(--line-strong, #374151);
-                    border-radius: 12px;
-                    background: var(--surface-2, #0a1016);
-                    color: var(--heading, #fff);
-                    font-size: 14px;
-                    font-family: inherit;
-                    font-weight: 500;
-                    cursor: pointer;
-                    transition: all 0.15s ease;
-                    gap: 10px;
-                    box-sizing: border-box;
-                }
-
-                .dark-select-trigger:hover:not(:disabled) {
-                    border-color: color-mix(in srgb, var(--success, #22c55e) 50%, var(--line, #374151));
-                    background: var(--surface-3, #162026);
-                }
-
-                .dark-select-trigger:focus {
-                    outline: none;
-                    border-color: var(--success, #22c55e);
-                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 25%, transparent);
-                }
-
-                .dark-select-trigger:disabled {
-                    background: var(--surface-2, #0a1016);
-                    color: var(--muted, #9ca3af);
-                    cursor: not-allowed;
-                    border-color: var(--line, #374151);
-                    opacity: 0.5;
-                }
-
-                .dark-select-trigger.open {
-                    border-color: var(--success, #22c55e);
-                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #22c55e) 25%, transparent);
-                }
-
-                .dark-select-trigger-content {
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    flex: 1;
-                    min-width: 0;
-                    overflow: hidden;
-                }
-
-                .dark-select-trigger-icon {
-                    width: 28px;
-                    height: 28px;
-                    flex-shrink: 0;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    border-radius: 50%;
-                }
-
-                .dark-select-icon {
-                    width: 28px;
-                    height: 28px;
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
-                    object-fit: cover;
-                }
-
-                .dark-select-icon-fallback {
-                    width: 28px;
-                    height: 28px;
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
-                    font-size: 12px;
-                    font-weight: 800;
-                    color: #fff;
-                }
-
-                .dark-select-label {
-                    font-weight: 700;
-                    font-size: 14px;
-                    color: var(--heading, #fff);
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    letter-spacing: 0.01em;
-                }
-
-                .dark-select-placeholder {
-                    color: var(--muted, #9ca3af);
-                    font-weight: 500;
-                }
-
-                .dark-select-chevron {
-                    width: 20px;
-                    height: 20px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
-                    color: var(--muted, #9ca3af);
-                    transition: all 0.15s ease;
-                }
-
-                .dark-select-chevron svg {
-                    width: 16px;
-                    height: 16px;
-                    stroke: currentColor;
-                }
-
-                .dark-select-trigger.open .dark-select-chevron {
-                    transform: rotate(180deg);
-                    color: var(--success, #22c55e);
-                }
-
-                .dark-select-dropdown {
-                    position: absolute;
-                    top: 100%;
-                    left: 0;
-                    right: 0;
-                    margin-top: 8px;
-                    z-index: 30;
-                    background: var(--surface-2, #0a1016);
-                    border: 1px solid var(--line, #374151);
-                    border-radius: 12px;
-                    box-shadow: 0 10px 25px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,0,0,0.3);
-                    overflow: hidden;
-                    display: none;
-                    max-height: 300px;
-                    overflow-y: auto;
-                }
-
-                .dark-select-dropdown.open {
                     display: block;
-                    animation: fadeIn 0.15s ease;
+                    width: 100%;
+                    font-family: inherit;
+                    color-scheme: dark;
                 }
 
-                @keyframes fadeIn {
-                    from { opacity: 0; transform: translateY(-4px); }
-                    to { opacity: 1; transform: translateY(0); }
-                }
+                *, *::before, *::after { box-sizing: border-box; }
 
-                .dark-select-listbox {
-                    padding: 4px;
-                    list-style: none;
-                    margin: 0;
-                }
+                .ds-root { position: relative; width: 100%; }
 
-                .dark-select-option {
+                .ds-trigger {
                     display: flex;
                     align-items: center;
-                    gap: 14px;
-                    padding: 12px 14px;
-                    border-radius: 10px;
+                    gap: 12px;
+                    width: 100%;
+                    min-height: 64px;
+                    padding: 10px 12px;
+                    border: 1px solid var(--cashier-line-strong, #263a43);
+                    border-radius: 14px;
+                    background:
+                        linear-gradient(180deg, var(--cashier-surface-3, #162026), var(--cashier-surface-2, #11191c));
+                    color: var(--cashier-text, #eaf4f1);
+                    font: inherit;
+                    text-align: left;
                     cursor: pointer;
-                    transition: background 0.1s ease;
-                    font-size: 14px;
-                    font-weight: 500;
-                    white-space: nowrap;
+                    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
+                    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
                 }
 
-                .dark-select-option:hover,
-                .dark-select-option.focused {
-                    background: var(--surface, #0e1419);
+                .ds-trigger:hover:not(:disabled) {
+                    border-color: color-mix(in srgb, var(--cashier-emerald, #10b981) 45%, var(--cashier-line-strong, #263a43));
+                    background:
+                        linear-gradient(180deg, var(--cashier-surface-3, #162026), var(--cashier-surface, #0b1012));
                 }
 
-                .dark-select-option.selected {
-                    background: color-mix(in srgb, var(--success, #22c55e) 18%, transparent);
-                    border: 1px solid color-mix(in srgb, var(--success, #22c55e) 35%, transparent);
+                .ds-trigger:focus-visible {
+                    outline: none;
+                    border-color: var(--cashier-emerald, #10b981);
+                    box-shadow: 0 0 0 4px color-mix(in srgb, var(--cashier-emerald, #10b981) 22%, transparent);
                 }
 
-                .dark-select-option-icon {
-                    width: 20px;
-                    height: 20px;
+                .ds-trigger.is-open {
+                    border-color: var(--cashier-emerald, #10b981);
+                    box-shadow:
+                        0 0 0 4px color-mix(in srgb, var(--cashier-emerald, #10b981) 18%, transparent),
+                        inset 0 1px 0 rgb(255 255 255 / 0.04);
+                }
+
+                .ds-trigger:disabled {
+                    opacity: 0.55;
+                    cursor: not-allowed;
+                    border-color: var(--cashier-line, #1b282f);
+                }
+
+                .ds-icon {
+                    display: grid;
+                    place-items: center;
+                    flex: none;
+                    overflow: hidden;
                     border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
+                    background: var(--cashier-surface, #0b1012);
+                    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+                }
+
+                .ds-icon-lg { width: 40px; height: 40px; }
+                .ds-icon-md { width: 36px; height: 36px; }
+
+                .ds-icon img {
+                    display: block;
+                    width: 100%;
+                    height: 100%;
                     object-fit: cover;
                 }
 
-                .dark-select-option-icon-fallback {
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
-                    font-size: 10px;
-                    font-weight: 700;
-                    color: #fff;
+                .ds-icon svg {
+                    width: 21px;
+                    height: 21px;
+                    color: var(--cashier-muted, #7e9592);
                 }
 
-                .dark-select-option-label {
+                .ds-icon-mono {
+                    display: grid;
+                    place-items: center;
+                    width: 100%;
+                    height: 100%;
+                    color: #fff;
+                    font-size: 11px;
+                    font-weight: 800;
+                    letter-spacing: 0.02em;
+                }
+
+                .ds-trigger-copy {
+                    display: flex;
                     flex: 1;
                     min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-weight: 500;
-                    color: var(--muted, #9ca3af);
+                    flex-direction: column;
+                    gap: 2px;
                 }
 
-                .dark-select-option.selected .dark-select-option-label {
-                    color: var(--success, #22c55e);
+                .ds-trigger-label {
+                    overflow: hidden;
+                    color: var(--cashier-text, #eaf4f1);
+                    font-size: 14px;
+                    font-weight: 700;
+                    line-height: 1.25;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .ds-trigger.is-placeholder .ds-trigger-label {
+                    color: var(--cashier-text-soft, #b6c9c6);
                     font-weight: 600;
                 }
 
-                .dark-select-checkmark {
-                    width: 20px;
-                    height: 20px;
+                .ds-trigger-sub {
+                    overflow: hidden;
+                    color: var(--cashier-muted, #7e9592);
+                    font-size: 11px;
+                    font-weight: 600;
+                    letter-spacing: 0.06em;
+                    line-height: 1.3;
+                    text-overflow: ellipsis;
+                    text-transform: uppercase;
+                    white-space: nowrap;
+                }
+
+                .ds-trigger.is-placeholder .ds-trigger-sub {
+                    font-weight: 500;
+                    letter-spacing: 0.01em;
+                    text-transform: none;
+                }
+
+                .ds-chevron {
+                    display: grid;
+                    place-items: center;
+                    flex: none;
+                    width: 28px;
+                    height: 28px;
+                    border: 1px solid var(--cashier-line, #1b282f);
+                    border-radius: 50%;
+                    background: color-mix(in srgb, var(--cashier-surface, #0b1012) 70%, transparent);
+                    color: var(--cashier-muted, #7e9592);
+                    transition: transform 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+                }
+
+                .ds-chevron svg { width: 14px; height: 14px; }
+
+                .ds-trigger.is-open .ds-chevron {
+                    transform: rotate(180deg);
+                    border-color: color-mix(in srgb, var(--cashier-emerald, #10b981) 45%, var(--cashier-line, #1b282f));
+                    color: var(--cashier-emerald, #10b981);
+                }
+
+                .ds-popover {
+                    position: fixed;
+                    z-index: 2147483640;
+                    display: flex;
+                    flex-direction: column;
+                    min-height: 0;
+                    padding: 6px;
+                    overflow: hidden;
+                    border: 1px solid var(--cashier-line-strong, #263a43);
+                    border-radius: 16px;
+                    background:
+                        linear-gradient(180deg, #151f23, var(--cashier-surface, #0b1012));
+                    box-shadow:
+                        0 24px 60px rgb(0 0 0 / 0.62),
+                        0 0 0 1px rgb(0 0 0 / 0.45);
+                }
+
+                .ds-popover[hidden] { display: none; }
+                .ds-popover.is-open { animation: ds-pop 0.15s ease-out; }
+                .ds-popover.is-up { transform-origin: bottom center; }
+
+                @keyframes ds-pop {
+                    from { opacity: 0; transform: translateY(-5px) scale(0.985); }
+                    to { opacity: 1; transform: none; }
+                }
+
+                .ds-head {
                     display: flex;
                     align-items: center;
-                    justify-content: center;
-                    color: var(--success, #22c55e);
-                    flex-shrink: 0;
+                    justify-content: space-between;
+                    gap: 10px;
+                    padding: 8px 10px 7px;
+                    color: var(--cashier-muted, #7e9592);
+                    font-size: 10px;
+                    font-weight: 800;
+                    letter-spacing: 0.1em;
+                    text-transform: uppercase;
                 }
 
-                .dark-select-checkmark svg {
-                    width: 16px;
-                    height: 16px;
-                    stroke: currentColor;
+                .ds-count {
+                    padding: 2px 8px;
+                    border: 1px solid var(--cashier-line, #1b282f);
+                    border-radius: 999px;
+                    background: var(--cashier-surface-2, #11191c);
+                    color: var(--cashier-text-soft, #b6c9c6);
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 0.03em;
+                    text-transform: none;
                 }
 
-                .dark-select-empty {
-                    padding: 16px;
-                    text-align: center;
-                    color: var(--muted, #9ca3af);
+                .ds-search-wrap {
+                    position: relative;
+                    padding: 2px 4px 7px;
+                }
+
+                .ds-search-wrap[hidden] { display: none; }
+
+                .ds-search-icon {
+                    position: absolute;
+                    top: 50%;
+                    left: 17px;
+                    width: 15px;
+                    height: 15px;
+                    color: var(--cashier-muted, #7e9592);
+                    pointer-events: none;
+                    transform: translateY(-42%);
+                }
+
+                .ds-search {
+                    width: 100%;
+                    height: 38px;
+                    padding: 0 12px 0 37px;
+                    border: 1px solid var(--cashier-line, #1b282f);
+                    border-radius: 10px;
+                    background: var(--cashier-surface, #0b1012);
+                    color: var(--cashier-text, #eaf4f1);
+                    font: inherit;
                     font-size: 13px;
                 }
 
-                /* Scrollbar styling */
-                .dark-select-dropdown::-webkit-scrollbar {
-                    width: 6px;
+                .ds-search::placeholder { color: var(--cashier-muted, #7e9592); }
+
+                .ds-search:focus {
+                    outline: none;
+                    border-color: var(--cashier-emerald, #10b981);
+                    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cashier-emerald, #10b981) 20%, transparent);
                 }
-                .dark-select-dropdown::-webkit-scrollbar-track {
-                    background: transparent;
+
+                .ds-listbox {
+                    min-height: 0;
+                    margin: 0;
+                    padding: 2px;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                    list-style: none;
+                    scrollbar-color: var(--cashier-line-strong, #263a43) transparent;
+                    scrollbar-width: thin;
                 }
-                .dark-select-dropdown::-webkit-scrollbar-thumb {
-                    background: var(--line, #374151);
+
+                .ds-listbox:focus { outline: none; }
+                .ds-listbox[hidden] { display: none; }
+
+                .ds-listbox::-webkit-scrollbar { width: 6px; }
+                .ds-listbox::-webkit-scrollbar-track { background: transparent; }
+                .ds-listbox::-webkit-scrollbar-thumb {
                     border-radius: 3px;
+                    background: var(--cashier-line-strong, #263a43);
                 }
-                .dark-select-dropdown::-webkit-scrollbar-thumb:hover {
-                    background: var(--muted, #9ca3af);
+
+                .ds-option {
+                    display: flex;
+                    align-items: center;
+                    gap: 11px;
+                    padding: 9px 10px;
+                    border: 1px solid transparent;
+                    border-radius: 11px;
+                    cursor: pointer;
+                    transition: background 0.12s ease, border-color 0.12s ease;
+                }
+
+                .ds-option + .ds-option { margin-top: 2px; }
+
+                .ds-option.is-focused { background: var(--cashier-surface-3, #162026); }
+
+                .ds-option.is-selected {
+                    border-color: color-mix(in srgb, var(--cashier-emerald, #10b981) 32%, transparent);
+                    background:
+                        linear-gradient(90deg, color-mix(in srgb, var(--cashier-emerald, #10b981) 15%, transparent), transparent 75%);
+                }
+
+                .ds-option.is-disabled {
+                    opacity: 0.4;
+                    cursor: not-allowed;
+                }
+
+                .ds-option-copy {
+                    display: flex;
+                    flex: 1;
+                    min-width: 0;
+                    flex-direction: column;
+                    gap: 1px;
+                }
+
+                .ds-option-label {
+                    overflow: hidden;
+                    color: var(--cashier-text, #eaf4f1);
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    line-height: 1.3;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .ds-option.is-selected .ds-option-label {
+                    color: var(--cashier-emerald, #10b981);
+                    font-weight: 700;
+                }
+
+                .ds-option-sub {
+                    overflow: hidden;
+                    color: var(--cashier-muted, #7e9592);
+                    font-size: 11px;
+                    font-weight: 500;
+                    line-height: 1.3;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .ds-option-badge {
+                    flex: none;
+                    padding: 3px 7px;
+                    border: 1px solid var(--cashier-line, #1b282f);
+                    border-radius: 999px;
+                    background: var(--cashier-surface, #0b1012);
+                    color: var(--cashier-text-soft, #b6c9c6);
+                    font-size: 9.5px;
+                    font-weight: 700;
+                    letter-spacing: 0.04em;
+                    text-transform: uppercase;
+                    white-space: nowrap;
+                }
+
+                .ds-check {
+                    display: grid;
+                    place-items: center;
+                    flex: none;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 50%;
+                    background: var(--cashier-emerald, #10b981);
+                    color: #03130d;
+                }
+
+                .ds-check svg { width: 11px; height: 11px; }
+
+                .ds-empty {
+                    padding: 20px 12px;
+                    color: var(--cashier-muted, #7e9592);
+                    font-size: 12.5px;
+                    line-height: 1.5;
+                    text-align: center;
+                }
+
+                .ds-empty[hidden] { display: none; }
+
+                .ds-foot {
+                    display: flex;
+                    justify-content: space-between;
+                    gap: 10px;
+                    margin-top: 4px;
+                    padding: 8px 10px 3px;
+                    border-top: 1px solid var(--cashier-line, #1b282f);
+                    color: var(--cashier-muted, #7e9592);
+                    font-size: 10px;
+                    letter-spacing: 0.02em;
+                }
+
+                .ds-foot kbd {
+                    padding: 1px 5px;
+                    border: 1px solid var(--cashier-line, #1b282f);
+                    border-radius: 4px;
+                    background: var(--cashier-surface-2, #11191c);
+                    color: var(--cashier-text-soft, #b6c9c6);
+                    font: inherit;
+                    font-size: 9.5px;
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .ds-popover.is-open { animation: none; }
+                    .ds-trigger, .ds-chevron, .ds-option { transition: none; }
                 }
             </style>
 
-            <div class="dark-select-wrapper" style="position: relative; width: 100%;">
-                <button 
-                    type="button" 
-                    class="dark-select-trigger" 
-                    aria-haspopup="listbox"
-                    aria-expanded="false"
-                    aria-label="${this.placeholder}"
-                    tabindex="${this._disabled ? -1 : 0}"
-                    ${this._disabled ? 'disabled' : ''}
-                >
-                    <div class="dark-select-trigger-content">
-                        <div class="dark-select-trigger-icon"></div>
-                        <span class="dark-select-trigger-label"></span>
-                    </div>
-                    <span class="dark-select-chevron" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <div class="ds-root">
+                <button type="button" class="ds-trigger is-placeholder"
+                    role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="ds-listbox">
+                    <span class="ds-icon ds-icon-lg ds-trigger-icon" aria-hidden="true"></span>
+                    <span class="ds-trigger-copy">
+                        <span class="ds-trigger-label"></span>
+                        <span class="ds-trigger-sub"></span>
+                    </span>
+                    <span class="ds-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                            stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="6 9 12 15 18 9"></polyline>
                         </svg>
                     </span>
                 </button>
-                <div class="dark-select-dropdown" role="listbox" aria-label="${this.placeholder}">
-                    <ul class="dark-select-listbox"></ul>
+
+                <div class="ds-popover" hidden>
+                    <div class="ds-head">
+                        <span class="ds-head-title"></span>
+                        <span class="ds-count"></span>
+                    </div>
+                    <div class="ds-search-wrap" hidden>
+                        <svg class="ds-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="7"></circle>
+                            <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+                        </svg>
+                        <input class="ds-search" type="text" autocomplete="off" spellcheck="false"
+                            aria-label="Search options">
+                    </div>
+                    <ul class="ds-listbox" id="ds-listbox" role="listbox" tabindex="-1"></ul>
+                    <div class="ds-empty" hidden></div>
+                    <div class="ds-foot">
+                        <span><kbd>↑</kbd> <kbd>↓</kbd> to browse</span>
+                        <span><kbd>Esc</kbd> to close</span>
+                    </div>
                 </div>
             </div>
         `;
+
+        this._trigger = this.shadowRoot.querySelector('.ds-trigger');
+        this._triggerIcon = this.shadowRoot.querySelector('.ds-trigger-icon');
+        this._triggerLabel = this.shadowRoot.querySelector('.ds-trigger-label');
+        this._triggerSub = this.shadowRoot.querySelector('.ds-trigger-sub');
+        this._popover = this.shadowRoot.querySelector('.ds-popover');
+        this._headTitle = this.shadowRoot.querySelector('.ds-head-title');
+        this._count = this.shadowRoot.querySelector('.ds-count');
+        this._searchWrap = this.shadowRoot.querySelector('.ds-search-wrap');
+        this._search = this.shadowRoot.querySelector('.ds-search');
+        this._list = this.shadowRoot.querySelector('.ds-listbox');
+        this._empty = this.shadowRoot.querySelector('.ds-empty');
 
         this._rendered = true;
         this.renderTrigger();
         this.renderOptions();
     }
 
-    renderTrigger() {
-        if (!this._rendered) return;
-
-        const trigger = this.shadowRoot.querySelector('.dark-select-trigger');
-        const iconContainer = this.shadowRoot.querySelector('.dark-select-trigger-icon');
-        const labelEl = this.shadowRoot.querySelector('.dark-select-trigger-label');
-        const chevron = this.shadowRoot.querySelector('.dark-select-chevron');
-
-        if (!trigger || !iconContainer || !labelEl) return;
-
-        // Update disabled state
-        if (this._disabled) {
-            trigger.setAttribute('disabled', '');
-            trigger.setAttribute('tabindex', '-1');
-        } else {
-            trigger.removeAttribute('disabled');
-            trigger.setAttribute('tabindex', '0');
-        }
-
-        // Update chevron
-        if (this._open) {
-            chevron.style.transform = 'rotate(180deg)';
-            chevron.style.color = 'var(--success, #22c55e)';
-            trigger.classList.add('open');
-        } else {
-            chevron.style.transform = '';
-            chevron.style.color = '';
-            trigger.classList.remove('open');
-        }
-
-        // Find selected option
-        const selectedOption = this._options.find(o => o.value === this._value);
-        
-        if (selectedOption) {
-            labelEl.textContent = selectedOption.label || selectedOption.value;
-            labelEl.classList.remove('dark-select-placeholder');
-            labelEl.classList.add('dark-select-label');
-            
-            // Render icon
-            iconContainer.innerHTML = '';
-            if (selectedOption.icon) {
-                const img = document.createElement('img');
-                img.src = selectedOption.icon;
-                img.alt = '';
-                img.className = 'dark-select-icon';
-                img.loading = 'lazy';
-                img.onerror = () => {
-                    img.style.display = 'none';
-                    this.renderFallbackIcon(iconContainer, selectedOption);
-                };
-                iconContainer.appendChild(img);
-            } else if (selectedOption.iconFallback) {
-                this.renderFallbackIcon(iconContainer, selectedOption);
+    bindEvents() {
+        this._onTriggerClick = (event) => {
+            event.stopPropagation();
+            this.toggle();
+        };
+        this._onTriggerKeydown = (event) => this.handleTriggerKeydown(event);
+        this._onSearchInput = () => {
+            this._filter = this._search.value;
+            this._focusedIndex = this.filteredOptions().length ? 0 : -1;
+            this.renderOptions();
+        };
+        this._onSearchKeydown = (event) => this.handleSearchKeydown(event);
+        this._onListKeydown = (event) => this.handleListKeydown(event);
+        this._onOutsidePointer = (event) => {
+            if (!this._open) return;
+            if (!event.composedPath().includes(this)) this.close();
+        };
+        this._onDocumentKeydown = (event) => {
+            if (this._open && event.key === 'Escape') {
+                event.preventDefault();
+                this.close({ focus: true });
             }
-        } else {
-            labelEl.textContent = this.placeholder;
-            labelEl.classList.remove('dark-select-label');
-            labelEl.classList.add('dark-select-placeholder');
-            iconContainer.innerHTML = '';
-        }
+        };
+        this._onViewportChange = () => {
+            if (!this._open) return;
+            if (this._positionFrame) return;
+            this._positionFrame = requestAnimationFrame(() => {
+                this._positionFrame = 0;
+                if (this._open) this.position();
+            });
+        };
+
+        this._trigger?.addEventListener('click', this._onTriggerClick);
+        this._trigger?.addEventListener('keydown', this._onTriggerKeydown);
+        this._search?.addEventListener('input', this._onSearchInput);
+        this._search?.addEventListener('keydown', this._onSearchKeydown);
+        this._list?.addEventListener('keydown', this._onListKeydown);
+        document.addEventListener('pointerdown', this._onOutsidePointer, true);
+        document.addEventListener('keydown', this._onDocumentKeydown);
+        window.addEventListener('scroll', this._onViewportChange, true);
+        window.addEventListener('resize', this._onViewportChange);
     }
 
-    renderFallbackIcon(container, option) {
-        const color = option.color || this.getDeterministicColor(option.value);
-        const text = option.monogram || option.value.slice(0, 3).toUpperCase();
-        
-        const div = document.createElement('div');
-        div.className = 'dark-select-icon-fallback dark-select-trigger-icon';
-        div.style.cssText = `
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            font-size: 10px;
-            font-weight: 700;
-            color: #fff;
-            background: ${color};
-        `;
-        div.textContent = text;
-        container.appendChild(div);
+    unbindEvents() {
+        this._trigger?.removeEventListener('click', this._onTriggerClick);
+        this._trigger?.removeEventListener('keydown', this._onTriggerKeydown);
+        this._search?.removeEventListener('input', this._onSearchInput);
+        this._search?.removeEventListener('keydown', this._onSearchKeydown);
+        this._list?.removeEventListener('keydown', this._onListKeydown);
+        document.removeEventListener('pointerdown', this._onOutsidePointer, true);
+        document.removeEventListener('keydown', this._onDocumentKeydown);
+        window.removeEventListener('scroll', this._onViewportChange, true);
+        window.removeEventListener('resize', this._onViewportChange);
+        if (this._positionFrame) cancelAnimationFrame(this._positionFrame);
+        this._positionFrame = 0;
+    }
+
+    /** A neutral glyph for an empty picker, so the control never looks like a broken image. */
+    placeholderIcon() {
+        const isNetwork = /network/i.test(this.placeholder);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.7');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.innerHTML = isNetwork
+            ? '<path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1"></path><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"></path>'
+            : '<ellipse cx="12" cy="6.5" rx="7.5" ry="3.2"></ellipse><path d="M4.5 6.5v5c0 1.8 3.4 3.2 7.5 3.2s7.5-1.4 7.5-3.2v-5"></path><path d="M4.5 11.5v5c0 1.8 3.4 3.2 7.5 3.2s7.5-1.4 7.5-3.2v-5"></path>';
+        return svg;
+    }
+
+    /** Put an option's real artwork, or its monogram, inside a tile. */
+    fillIcon(container, option) {
+        container.replaceChildren();
+        if (option.icon) {
+            const image = document.createElement('img');
+            image.src = option.icon;
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.addEventListener('error', () => {
+                image.remove();
+                container.appendChild(this.monogram(option));
+            }, { once: true });
+            container.appendChild(image);
+            return;
+        }
+        container.appendChild(this.monogram(option));
+    }
+
+    monogram(option) {
+        const span = document.createElement('span');
+        span.className = 'ds-icon-mono';
+        const color = /^#[0-9a-f]{3,8}$/i.test(String(option.color || ''))
+            ? option.color
+            : this.getDeterministicColor(option.value);
+        span.style.background = color;
+        span.textContent = option.monogram || String(option.value || '?').slice(0, 3).toUpperCase();
+        return span;
     }
 
     getDeterministicColor(str) {
         let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            hash = str.charCodeAt(i) + ((hash << 5) - hash);
+        const text = String(str || '');
+        for (let i = 0; i < text.length; i += 1) {
+            hash = text.charCodeAt(i) + ((hash << 5) - hash);
         }
-        
         const colors = [
             '#F7931A', '#627EEA', '#BFBBBB', '#8DC351', '#9945FF',
             '#C2A633', '#23292F', '#0033AD', '#E84142', '#F3BA2F',
-            '#E6007A', '#8247E5', '#0088CC', '#FF0000', '#2775CA',
-            '#26A17B', '#8DC351', '#FF0000', '#0055AA'
+            '#E6007A', '#8247E5', '#0088CC', '#FF060A', '#2775CA',
+            '#26A17B'
         ];
-        
         return colors[Math.abs(hash) % colors.length];
+    }
+
+    placeholderHint() {
+        const placeholder = this.placeholder;
+        if (/coin first/i.test(placeholder)) return 'Choose a coin first';
+        if (/network/i.test(placeholder)) return 'Pick the matching chain';
+        return 'Tap to choose';
+    }
+
+    renderTrigger() {
+        if (!this._rendered) return;
+
+        const trigger = this._trigger;
+        const selected = this._options.find((option) => option.value === this._value);
+
+        trigger.disabled = this._disabled;
+        trigger.setAttribute('aria-label', this.placeholder);
+        trigger.setAttribute('aria-expanded', String(this._open));
+        trigger.setAttribute('tabindex', this._disabled ? '-1' : '0');
+        trigger.classList.toggle('is-open', this._open);
+        trigger.classList.toggle('is-placeholder', !selected);
+
+        if (selected) {
+            this._triggerLabel.textContent = selected.label || selected.value;
+            this._triggerSub.textContent = selected.description || selected.badge || '';
+            this._triggerSub.hidden = !this._triggerSub.textContent;
+            this.fillIcon(this._triggerIcon, selected);
+        } else {
+            this._triggerLabel.textContent = this.placeholder;
+            this._triggerSub.textContent = this.placeholderHint();
+            this._triggerSub.hidden = false;
+            this._triggerIcon.replaceChildren(this.placeholderIcon());
+        }
     }
 
     renderOptions() {
         if (!this._rendered) return;
 
-        const listbox = this.shadowRoot.querySelector('.dark-select-listbox');
-        const dropdown = this.shadowRoot.querySelector('.dark-select-dropdown');
-        
-        if (!listbox || !dropdown) return;
+        const options = this.filteredOptions();
+        this._list.replaceChildren();
 
-        // Update dropdown visibility
-        if (this._open && this._options.length > 0) {
-            dropdown.classList.add('open');
-        } else {
-            dropdown.classList.remove('open');
-        }
-
-        if (this._options.length === 0) {
-            listbox.innerHTML = '<li class="dark-select-empty">No options available</li>';
-            return;
-        }
-
-        listbox.innerHTML = this._options.map((option, index) => {
+        options.forEach((option, index) => {
             const isSelected = option.value === this._value;
-            const isFocused = index === this._focusedIndex;
-            
-            let iconHtml = '';
-            if (option.icon) {
-                iconHtml = `<img src="${option.icon}" alt="" class="dark-select-option-icon" onerror="this.style.display='none'; this.nextElementSibling?.style.setProperty('display', 'flex', 'important');"><div class="dark-select-option-icon-fallback" style="display:none; width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
-            } else if (option.iconFallback) {
-                const color = option.color || this.getDeterministicColor(option.value);
-                const text = option.monogram || option.value.slice(0,3).toUpperCase();
-                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${option.color || this.getDeterministicColor(option.value)};">${option.monogram || option.value.slice(0,3).toUpperCase()}</div>`;
-            } else {
-                const color = this.getDeterministicColor(option.value);
-                const text = option.value.slice(0,3).toUpperCase();
-                iconHtml = `<div class="dark-select-option-icon-fallback" style="width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:10px;font-weight:700;color:#fff;background:${color};">${option.value.slice(0,3).toUpperCase()}</div>`;
+            const row = document.createElement('li');
+            row.className = 'ds-option';
+            row.id = `ds-option-${index}`;
+            row.dataset.value = option.value;
+            row.dataset.index = String(index);
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', String(isSelected));
+            if (option.disabled) row.setAttribute('aria-disabled', 'true');
+            if (isSelected) row.classList.add('is-selected');
+            if (option.disabled) row.classList.add('is-disabled');
+            if (index === this._focusedIndex) row.classList.add('is-focused');
+
+            const icon = document.createElement('span');
+            icon.className = 'ds-icon ds-icon-md';
+            icon.setAttribute('aria-hidden', 'true');
+            this.fillIcon(icon, option);
+            row.appendChild(icon);
+
+            const copy = document.createElement('span');
+            copy.className = 'ds-option-copy';
+            const label = document.createElement('span');
+            label.className = 'ds-option-label';
+            label.textContent = option.label || option.value;
+            copy.appendChild(label);
+            if (option.description) {
+                const sub = document.createElement('span');
+                sub.className = 'ds-option-sub';
+                sub.textContent = option.description;
+                copy.appendChild(sub);
+            }
+            row.appendChild(copy);
+
+            if (option.badge) {
+                const badge = document.createElement('span');
+                badge.className = 'ds-option-badge';
+                badge.textContent = option.badge;
+                row.appendChild(badge);
             }
 
-            return `
-                <li 
-                    class="dark-select-option ${isSelected ? 'selected' : ''} ${isFocused ? 'focused' : ''}"
-                    role="option"
-                    aria-selected="${isSelected}"
-                    data-value="${option.value}"
-                    data-index="${index}"
-                    tabindex="-1"
-                >
-                    ${iconHtml}
-                    <span class="dark-select-option-label">${option.label || option.value}</span>
-                    ${isSelected ? '<span class="dark-select-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg></span>' : ''}
-                </li>
-            `;
-        }).join('');
+            if (isSelected) {
+                const check = document.createElement('span');
+                check.className = 'ds-check';
+                check.setAttribute('aria-hidden', 'true');
+                check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+                row.appendChild(check);
+            }
 
-        // Scroll focused option into view
-        if (this._open && this._focusedIndex >= 0) {
-            this.scrollToFocused();
+            row.addEventListener('mouseenter', () => {
+                if (!option.disabled) this.setFocus(index, { scroll: false });
+            });
+            row.addEventListener('click', () => this.select(option.value));
+            this._list.appendChild(row);
+        });
+
+        this._list.hidden = options.length === 0;
+        this._empty.hidden = options.length > 0;
+        this._empty.textContent = this._filter
+            ? `No matches for “${this._filter}”. Try a ticker or a full name.`
+            : 'No options available.';
+
+        this._headTitle.textContent = this.placeholder;
+        if (this._filter && options.length !== this._options.length) {
+            this._count.textContent = `${options.length} of ${this._options.length}`;
+        } else {
+            this._count.textContent = `${this._options.length}`;
+        }
+
+        this.setActiveDescendant();
+    }
+
+    setActiveDescendant() {
+        const options = this.filteredOptions();
+        const option = options[this._focusedIndex];
+        const id = option ? `ds-option-${this._focusedIndex}` : '';
+        for (const target of [this._search, this._list]) {
+            if (!target) continue;
+            if (id) target.setAttribute('aria-activedescendant', id);
+            else target.removeAttribute('aria-activedescendant');
         }
     }
 
-    scrollToFocused() {
-        const option = this.shadowRoot.querySelector(`.dark-select-option.focused`);
-        if (option) {
-            option.scrollIntoView({ block: 'nearest' });
+    setFocus(index, { scroll = true } = {}) {
+        const options = this.filteredOptions();
+        if (!options.length) {
+            this._focusedIndex = -1;
+            return;
+        }
+        const next = Math.max(0, Math.min(index, options.length - 1));
+        this._focusedIndex = next;
+        [...this._list.children].forEach((row, rowIndex) => {
+            row.classList.toggle('is-focused', rowIndex === next);
+        });
+        this.setActiveDescendant();
+        if (scroll) this.scrollFocused();
+    }
+
+    moveFocus(delta) {
+        const options = this.filteredOptions();
+        if (!options.length) return;
+        let next = this._focusedIndex + delta;
+        if (next < 0) next = options.length - 1;
+        if (next >= options.length) next = 0;
+        this.setFocus(next);
+    }
+
+    scrollFocused() {
+        const row = this._list.children[this._focusedIndex];
+        if (!row) return;
+        const listRect = this._list.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        if (rowRect.top < listRect.top) {
+            this._list.scrollTop -= (listRect.top - rowRect.top) + 6;
+        } else if (rowRect.bottom > listRect.bottom) {
+            this._list.scrollTop += (rowRect.bottom - listRect.bottom) + 6;
         }
     }
 
-    handleOptionClick(e) {
-        const option = e.target.closest('.dark-select-option');
-        if (!option) return;
-        
-        const value = option.dataset.value;
-        this.selectOption(value);
-    }
-
-    handleOptionKeydown(e) {
-        const option = e.target.closest('.dark-select-option');
-        if (!option) return;
-
-        const index = parseInt(option.dataset.index, 10);
-        
-        switch (e.key) {
-            case 'ArrowDown':
-                e.preventDefault();
-                this.focusNext(index);
-                break;
-            case 'ArrowUp':
-                e.preventDefault();
-                this.focusPrev(index);
-                break;
-            case 'Enter':
-            case ' ':
-                e.preventDefault();
-                this.selectOption(option.dataset.value);
-                break;
-            case 'Escape':
-                e.preventDefault();
-                this.close();
-                this.focusTrigger();
-                break;
-        }
-    }
-
-    focusNext(currentIndex) {
-        const nextIndex = Math.min(currentIndex + 1, this._options.length - 1);
-        this._focusedIndex = nextIndex;
-        this.renderOptions();
-    }
-
-    focusPrev(currentIndex) {
-        const prevIndex = Math.max(currentIndex - 1, 0);
-        this._focusedIndex = prevIndex;
-        this.renderOptions();
-    }
-
-    selectOption(value) {
+    select(value) {
+        const option = this._options.find((entry) => entry.value === value);
+        if (!option || option.disabled) return;
         this._value = value;
         this.setAttribute('value', value);
         this.updateSelectedOption();
         this.renderTrigger();
-        this.close();
-        
-        // Dispatch change event
+        this.close({ focus: true });
         this.dispatchEvent(new CustomEvent('change', {
-            detail: { value },
+            detail: { value, option },
             bubbles: true,
             composed: true
         }));
     }
 
     updateSelectedOption() {
-        const options = this.shadowRoot.querySelectorAll('.dark-select-option');
-        options.forEach(opt => {
-            const isSelected = opt.dataset.value === this._value;
-            opt.classList.toggle('selected', isSelected);
-            opt.setAttribute('aria-selected', isSelected);
-            
-            const checkmark = opt.querySelector('.dark-select-checkmark');
-            if (checkmark) {
-                checkmark.style.display = isSelected ? 'flex' : 'none';
-            }
-            
-            const label = opt.querySelector('.dark-select-option-label');
-            if (label) {
-                label.style.color = isSelected ? 'var(--success, #22c55e)' : 'var(--muted, #9ca3af)';
-                label.style.fontWeight = isSelected ? '600' : '500';
-            }
+        [...this._list.children].forEach((row) => {
+            const isSelected = row.dataset.value === this._value;
+            row.classList.toggle('is-selected', isSelected);
+            row.setAttribute('aria-selected', String(isSelected));
+            const label = row.querySelector('.ds-option-label');
+            if (label) label.style.color = '';
+            const check = row.querySelector('.ds-check');
+            if (check) check.remove();
+        });
+        // The tick is part of the selected row's structure, so the list is rebuilt rather than
+        // patched. It only runs on a selection, not on every keystroke.
+        if (this._rendered) this.renderOptions();
+    }
+
+    open() {
+        if (this._disabled || this._open) return;
+        this._open = true;
+        this._filter = '';
+        this._search.value = '';
+        this._searchEnabled = this.searchable;
+        this._searchWrap.hidden = !this._searchEnabled;
+
+        const options = this.filteredOptions();
+        const selectedIndex = options.findIndex((option) => option.value === this._value);
+        this._focusedIndex = selectedIndex >= 0 ? selectedIndex : (options.length ? 0 : -1);
+        this.renderOptions();
+
+        this._popover.hidden = false;
+        this._popover.classList.add('is-open');
+        this._trigger.setAttribute('aria-expanded', 'true');
+        this._trigger.classList.add('is-open');
+        this.position();
+        this.scrollFocused();
+
+        requestAnimationFrame(() => {
+            if (!this._open) return;
+            this.position();
+            if (this._searchEnabled) this._search.focus({ preventScroll: true });
+            else this._list.focus({ preventScroll: true });
         });
     }
 
-    handleOutsideClick(e) {
+    close({ focus = false } = {}) {
         if (!this._open) return;
-        if (!this.contains(e.target) && !this.shadowRoot.contains(e.target)) {
-            this.close();
-        }
+        this._open = false;
+        this._popover.classList.remove('is-open');
+        this._popover.hidden = true;
+        this._trigger.setAttribute('aria-expanded', 'false');
+        this._trigger.classList.remove('is-open');
+        this._filter = '';
+        this._focusedIndex = -1;
+        this._search.value = '';
+        this._search.removeAttribute('aria-activedescendant');
+        this._list.removeAttribute('aria-activedescendant');
+        if (focus) this._trigger.focus({ preventScroll: true });
     }
 
-    handleDocumentKeydown(e) {
-        if (!this._open) return;
-        
-        if (e.key === 'Escape') {
-            this.close();
-            this.focusTrigger();
-        }
+    toggle() {
+        if (this._open) this.close();
+        else this.open();
     }
 
-    handleTriggerKeydown(e) {
+    /**
+     * Place the list in the viewport rather than in the dialog's scroll box.
+     *
+     * The cashier dialog is `overflow: hidden` and its body scrolls, so an absolutely positioned
+     * list was clipped at the dialog edge -- the bottom coins were unreachable. A fixed element
+     * is not clipped by an ancestor's overflow, and measuring the trigger lets the list flip above
+     * the field when there is more room there.
+     */
+    position() {
+        if (!this._open) return;
+        const rect = this._trigger.getBoundingClientRect();
+        const margin = 10;
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const viewportHeight = window.innerHeight;
+
+        const width = Math.min(Math.max(rect.width, 280), viewportWidth - margin * 2);
+        const dialog = this.closest('dialog');
+        const dialogRect = dialog ? dialog.getBoundingClientRect() : null;
+        const maxRight = dialogRect ? Math.min(viewportWidth - margin, dialogRect.right - margin) : viewportWidth - margin;
+        const minLeft = dialogRect ? Math.max(margin, dialogRect.left + margin) : margin;
+        let left = rect.left;
+        if (left + width > maxRight) {
+            left = Math.max(minLeft, rect.right - width);
+        }
+        if (left + width > viewportWidth - margin) left = viewportWidth - margin - width;
+        if (left < margin) left = margin;
+
+        const spaceBelow = viewportHeight - rect.bottom - margin - 8;
+        const spaceAbove = rect.top - margin - 8;
+        const placeUp = spaceBelow < 230 && spaceAbove > spaceBelow;
+        const available = Math.max(170, placeUp ? spaceAbove : spaceBelow);
+        const maxHeight = Math.min(380, available);
+
+        this._popover.style.width = `${Math.round(width)}px`;
+        this._popover.style.left = `${Math.round(left)}px`;
+        this._popover.style.maxHeight = `${Math.round(maxHeight)}px`;
+
+        const height = Math.min(this._popover.offsetHeight || maxHeight, maxHeight);
+        const top = placeUp
+            ? Math.max(margin, rect.top - height - 8)
+            : Math.min(rect.bottom + 8, viewportHeight - margin - height);
+
+        this._popover.style.top = `${Math.round(top)}px`;
+        this._popover.classList.toggle('is-up', placeUp);
+    }
+
+    handleTriggerKeydown(event) {
         if (this._disabled) return;
-        
-        switch (e.key) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (this._open) this.moveFocus(event.key === 'ArrowUp' ? -1 : 1);
+            else this.open();
+            return;
+        }
+        if (event.key === 'Escape' && this._open) {
+            event.preventDefault();
+            this.close({ focus: true });
+        }
+    }
+
+    handleSearchKeydown(event) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.moveFocus(event.key === 'ArrowDown' ? 1 : -1);
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            this.selectFocused();
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.close({ focus: true });
+            return;
+        }
+        if (event.key === 'Tab') this.close();
+    }
+
+    handleListKeydown(event) {
+        switch (event.key) {
             case 'ArrowDown':
-            case ' ':
-                e.preventDefault();
-                if (!this._open) {
-                    this.toggle(e);
-                } else {
-                    this._focusedIndex = 0;
-                    this.renderOptions();
-                }
+                event.preventDefault();
+                this.moveFocus(1);
                 break;
             case 'ArrowUp':
-                e.preventDefault();
-                if (!this._open) {
-                    this.toggle(e);
-                } else {
-                    this._focusedIndex = this._options.length - 1;
-                    this.renderOptions();
-                }
+                event.preventDefault();
+                this.moveFocus(-1);
                 break;
-            case 'Escape':
-                this.close();
+            case 'Home':
+                event.preventDefault();
+                this.setFocus(0);
+                break;
+            case 'End':
+                event.preventDefault();
+                this.setFocus(this.filteredOptions().length - 1);
                 break;
             case 'Enter':
-                if (this._open) {
-                    e.preventDefault();
-                    if (this._focusedIndex >= 0) {
-                        this.selectOption(this._options[this._focusedIndex].value);
-                    }
-                } else {
-                    this.toggle(e);
-                }
+            case ' ':
+                event.preventDefault();
+                this.selectFocused();
+                break;
+            case 'Escape':
+                event.preventDefault();
+                this.close({ focus: true });
+                break;
+            case 'Tab':
+                this.close();
                 break;
         }
+    }
+
+    selectFocused() {
+        const option = this.filteredOptions()[this._focusedIndex];
+        if (option) this.select(option.value);
     }
 
     focusTrigger() {
-        const trigger = this.shadowRoot.querySelector('.dark-select-trigger');
-        if (trigger) trigger.focus();
+        this._trigger?.focus({ preventScroll: true });
     }
 }
 
@@ -794,7 +1079,6 @@ if (!customElements.get('dark-select')) {
     customElements.define('dark-select', DarkSelect);
 }
 
-// Export for module usage
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = DarkSelect;
 }

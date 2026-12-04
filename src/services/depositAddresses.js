@@ -196,6 +196,21 @@ async function saveMintedAddress(userId, currency, payment, { logger = console }
     return winner;
 }
 
+/** The wallet whose address matches `pay_address` from a provider callback. */
+async function findWalletByPayAddress(payAddress) {
+    const addr = String(payAddress ?? '').trim();
+    if (!addr || addr.toLowerCase() === 'null' || addr.toLowerCase() === 'undefined') return null;
+
+    const result = await pool.query(
+        `SELECT id, user_id, currency, deposit_address, nowpayments_wallet_id,
+                pay_amount, payin_extra_id, network, created_at
+           FROM user_wallets
+          WHERE deposit_address = $1`,
+        [addr]
+    );
+    return result.rows[0] || null;
+}
+
 /** The wallet whose address was handed out by this specific minting payment. */
 async function findWalletByPaymentId(providerPaymentId) {
     const key = String(providerPaymentId ?? '').trim();
@@ -250,8 +265,11 @@ const MIN_CREDITABLE_DEPOSIT_USD = 1;
  */
 async function openRepeatDeposit(wallet, {
     providerPaymentId,
+    parentPaymentId = null,
     usdAmount,
     coinAmount,
+    actuallyPaid = null,
+    rawPayload = null,
     logger = console,
 } = {}) {
     const paymentId = String(providerPaymentId || '').trim();
@@ -266,19 +284,10 @@ async function openRepeatDeposit(wallet, {
     if (!Number.isFinite(amount) || amount <= 0) {
         return {
             ok: false,
-            reason: `the callback reports no positive USD amount (price_amount=${usdAmount})`
+            reason: `the callback reports no positive USD amount (usd=${usdAmount})`
         };
     }
 
-    // No floor here. A permanent address is the user's own, for life, and it accepts whatever
-    // arrives at it -- which is the whole point of giving one out. A minimum applied here gates
-    // money that has already landed, and the only effect is to leave a real deposit sitting in
-    // "waiting" forever while the provider waits for an amount the app will never credit. The
-    // provider's own per-coin minimum is what stops a payment being created at all, and that is
-    // enforced before the address is minted, not after the money has arrived.
-    //
-    // Dust is still refused, but "dust" is under a cent: below that there is no deposit, only
-    // noise, and crediting it would mean paying chain fees to move a balance nobody can spend.
     if (amount < MIN_CREDITABLE_DEPOSIT_USD) {
         return {
             ok: false,
@@ -289,28 +298,31 @@ async function openRepeatDeposit(wallet, {
     }
 
     const coin = Number(coinAmount);
+    const paidCoin = Number(actuallyPaid);
+    const normalizedParent = parentPaymentId !== null && parentPaymentId !== undefined
+        && String(parentPaymentId).trim() !== '' && String(parentPaymentId).trim().toLowerCase() !== 'null'
+        ? String(parentPaymentId).trim()
+        : null;
     const insert = await pool.query(
-        // No `expires_at`. This row is money that arrived at an address this app gave out permanently,
-        // and the address does not expire -- so the row has no deadline to meet and must not be
-        // given one. A provider `expiration_estimate_date` belongs to a *freshly minted* address,
-        // which is valid for a few minutes while the visitor sends to it; a repeat send to a
-        // permanent address has no such window, and writing a deadline here would mark a row that
-        // is genuinely settled as about to lapse, which is how permanent addresses started showing
-        // as expired in the history list.
         `INSERT INTO deposits
-             (user_id, provider, provider_payment_id, amount, asset_code, deposit_address,
-              currency_code, pay_amount, payin_extra_id, status)
-         VALUES ($1, 'nowpayments', $2, $3, $4, $5, 'USD', $6, $7, 'pending')
+             (user_id, provider, provider_payment_id, parent_payment_id, user_wallet_id,
+              amount, usd_credited, asset_code, deposit_address, currency_code,
+              pay_amount, actually_paid, payin_extra_id, raw_payload, status)
+         VALUES ($1, 'nowpayments', $2, $3, $4, $5, $5, $6, $7, 'USD', $8, $9, $10, $11, 'pending')
          ON CONFLICT (provider_payment_id) DO NOTHING
          RETURNING id`,
         [
             wallet.user_id,
             paymentId,
+            normalizedParent,
+            wallet.id || null,
             amount,
             wallet.currency,
             wallet.deposit_address,
             Number.isFinite(coin) && coin > 0 ? coin : null,
-            wallet.payin_extra_id || null
+            Number.isFinite(paidCoin) && paidCoin > 0 ? paidCoin : null,
+            wallet.payin_extra_id || null,
+            rawPayload ? JSON.stringify(rawPayload) : null
         ]
     );
     if (insert.rows.length > 0) {
@@ -339,6 +351,7 @@ module.exports = {
     findWallet,
     findWalletByParentPaymentId,
     findWalletByPaymentId,
+    findWalletByPayAddress,
     getOrCreateDepositAddress,
     saveMintedAddress,
     openRepeatDeposit

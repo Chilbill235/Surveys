@@ -1,6 +1,6 @@
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 /**
  * The messages that follow a crypto payout leaving the platform or being refused.
@@ -19,9 +19,8 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl')
 
 /** The site root, or null when there is nowhere public to point a link. */
 function siteUrl() {
-    const base = resolvePublicBaseUrl();
+    const base = resolvePublicSiteUrl();
     if (!base.ok || !base.baseUrl) return null;
-    if (!isPubliclyReachable(base.baseUrl)) return null;
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 
@@ -84,7 +83,7 @@ async function sendWithdrawalStartedEmail({ to, amount, assetCode, network, dest
     const method = networkLabel ? `${assetLabel} (${networkLabel})` : assetLabel;
 
     const blocks = [
-        { type: 'callout', tone: 'success', text: `${money} is on its way to your wallet.` },
+        { type: 'callout', tone: 'success', text: `${money || 'Your withdrawal'} is on its way to your wallet.` },
         { type: 'details', items: [
             { label: 'Amount', value: money || 'Unknown' },
             { label: 'Method', value: method },
@@ -100,7 +99,7 @@ async function sendWithdrawalStartedEmail({ to, amount, assetCode, network, dest
 
     return sendEmail({
         to,
-        subject: `${money} withdrawal is on its way`,
+        subject: `${money || 'Your'} withdrawal is on its way`,
         text: renderEmailText({
             intro: `We have accepted your withdrawal of ${money || 'an unknown amount'} and sent it to your wallet.`,
             blocks,
@@ -108,7 +107,7 @@ async function sendWithdrawalStartedEmail({ to, amount, assetCode, network, dest
             footnote: 'We will email you again as soon as the transfer is confirmed on the blockchain. Nothing more is needed from you.'
         }),
         html: renderEmail({
-            preheader: `${money} is being sent to your wallet.`,
+            preheader: `${money || 'Your withdrawal'} is being sent to your wallet.`,
             heading: 'Withdrawal on its way',
             intro: `We have accepted your withdrawal of ${money || 'an unknown amount'} and sent it to your wallet.`,
             blocks,
@@ -132,7 +131,7 @@ async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destina
     const method = networkLabel ? `${assetLabel} (${networkLabel})` : assetLabel;
 
     const blocks = [
-        { type: 'callout', tone: 'success', text: `${money} has been sent to your wallet.` },
+        { type: 'callout', tone: 'success', text: `${money || 'Your withdrawal'} has been sent to your wallet.` },
         { type: 'details', items: [
             { label: 'Amount', value: money || 'Unknown' },
             { label: 'Method', value: method },
@@ -148,7 +147,7 @@ async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destina
 
     return sendEmail({
         to,
-        subject: `${money} withdrawn from your account`,
+        subject: money ? `${money} withdrawn from your account` : 'Your withdrawal was sent',
         text: renderEmailText({
             intro: `Your withdrawal of ${money || 'an unknown amount'} has been sent.`,
             blocks,
@@ -156,7 +155,7 @@ async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destina
             footnote: 'If you did not request this withdrawal, contact support immediately.'
         }),
         html: renderEmail({
-            preheader: `${money} has been withdrawn to your wallet.`,
+            preheader: `${money || 'Your withdrawal'} has been withdrawn to your wallet.`,
             heading: 'Withdrawal sent',
             intro: `Your withdrawal of ${money || 'an unknown amount'} has been sent to your wallet.`,
             blocks,
@@ -280,7 +279,7 @@ async function sendWithdrawalRefundedEmail({ to, amount, reason }) {
 
     return sendEmail({
         to,
-        subject: `${money} returned to your account`,
+        subject: `${money || 'Your withdrawal'} returned to your account`,
         text: renderEmailText({
             intro: `Your withdrawal of ${money || 'an unknown amount'} was not sent and the money has been returned to your balance.`,
             blocks,
@@ -288,7 +287,7 @@ async function sendWithdrawalRefundedEmail({ to, amount, reason }) {
             footnote: 'If you would like to try again, you can submit a new withdrawal request.'
         }),
         html: renderEmail({
-            preheader: `${money} has been returned to your balance.`,
+            preheader: `${money || 'Your withdrawal'} has been returned to your balance.`,
             heading: 'Withdrawal returned',
             intro: `Your withdrawal of ${money || 'an unknown amount'} was not sent, so the money has been returned to your balance.`,
             blocks,

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { isOwnerEmail } = require('./owner');
 
 // ---------------------------------------------------------------------------
 // Profile: display name and picture
@@ -321,7 +322,9 @@ async function loadProfile(userId) {
         // today, so it is 0.00 for every account -- but it is read from the database rather
         // than hardcoded, so the moment a payout is wired up the panel shows the real number
         // without a markup edit. See migration 036.
-        referralEarnings: Number(row.referral_earnings ?? 0)
+        referralEarnings: Number(row.referral_earnings ?? 0),
+        isOwner: isOwnerEmail(row.email),
+        accountStatus: isOwnerEmail(row.email) ? 'owner' : 'member'
     };
 }
 
@@ -426,7 +429,7 @@ const REFERRALS_PAGE_SIZE = 20;
 async function listReferrals(userId, limit = REFERRALS_PAGE_SIZE) {
     const capped = Math.min(Math.max(Number(limit) || REFERRALS_PAGE_SIZE, 1), 100);
     const result = await pool.query(
-        `SELECT id, username, display_name, created_at
+        `SELECT id, username, display_name, created_at, email_verified_at
          FROM users
          WHERE referred_by = $1
          ORDER BY created_at DESC, id DESC
@@ -439,6 +442,7 @@ async function listReferrals(userId, limit = REFERRALS_PAGE_SIZE) {
             id: row.id,
             username: row.username,
             displayName: row.display_name || null,
+            emailVerified: Boolean(row.email_verified_at),
             joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at
         }))
     };

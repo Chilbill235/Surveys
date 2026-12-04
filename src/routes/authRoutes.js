@@ -3,15 +3,9 @@ const authController = require('../controllers/authController');
 const { rateLimitByIp } = require('../services/security');
 const requireAuth = require('../middlewares/requireAuth');
 const { register: registerMethod } = require('./methodRegistry');
+const pool = require('../config/db');
 
 const router = express.Router();
-
-// The previous version counted attempts in a module-level Map. On a serverless host
-// that Map is per instance and disappears on every cold start, so it neither limited
-// an attacker across instances nor survived a redeploy. These limiters keep the
-// counter in the database instead.
-const forgotLimit = rateLimitByIp({ name: 'forgot-password', maxAttempts: 5, windowSeconds: 60 * 60 });
-const resetLimit = rateLimitByIp({ name: 'reset-password', maxAttempts: 10, windowSeconds: 60 * 60 });
 
 // Registration was 5 per hour. Because the bucket is keyed on IP, a shared address
 // (an office, a university, or a carrier-grade NAT on mobile) exhausted that budget
@@ -24,7 +18,30 @@ const registerLimit = rateLimitByIp({ name: 'register', maxAttempts: 10, windowS
 // search -- the token is 32 random bytes -- so this is only here to cap the query rate.
 const magicLinkConsumeLimit = rateLimitByIp({ name: 'magic-link-consume', maxAttempts: 10, windowSeconds: 15 * 60 });
 
-router.post('/register', registerLimit, authController.register);
+// The forgot/reset limiters were removed during an earlier edit and must stay.
+const forgotLimit = rateLimitByIp({ name: 'forgot-password', maxAttempts: 5, windowSeconds: 60 * 60 });
+const resetLimit = rateLimitByIp({ name: 'reset-password', maxAttempts: 10, windowSeconds: 60 * 60 });
+
+// Registration can be disabled by the operator via the site_features table.
+async function checkRegistrationFeature(req, res, next) {
+    try {
+        const result = await pool.query(
+            `SELECT enabled FROM site_features WHERE name = 'registration'`
+        );
+        if (result.rows.length === 0 || result.rows[0].enabled !== true) {
+            return res.status(403).json({
+                error: 'Feature disabled',
+                message: 'New account creation is currently disabled by the site operator.'
+            });
+        }
+        next();
+    } catch (err) {
+        console.error('checkRegistrationFeature error:', err);
+        return res.status(500).json({ error: 'Could not verify feature status.' });
+    }
+}
+
+router.post('/register', registerLimit, checkRegistrationFeature, authController.register);
 // The login route is not fronted by an IP rate limiter middleware. Failed credentials are
 // counted inside the controller after the password check, so only actual authentication
 // failures consume a slot -- successful logins and the unconfirmed-account 403 do not,

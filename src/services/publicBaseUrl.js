@@ -136,4 +136,36 @@ function isPubliclyReachable(baseUrl) {
     return !isLocalAddress(parsed.hostname);
 }
 
-module.exports = { resolvePublicBaseUrl, isPubliclyReachable, isLocalAddress, defaultPort };
+/**
+ * The first origin in `APP_BASE_URL` a recipient on the public internet can actually open.
+ *
+ * `resolvePublicBaseUrl` deliberately returns the *first* origin, because that is the one used
+ * for provider callbacks and local development wants `http://localhost:3001` there. Email is a
+ * different audience: a reset link that points at localhost is not a degraded message, it is a
+ * dead one, and the senders refuse to send at all. A deployment that lists both its public
+ * origin and its local one -- `APP_BASE_URL=https://app.example,http://localhost:3001` -- should
+ * get the public link in an inbox and the local one in a provider callback. This picks the
+ * public link from the same list without changing callback behaviour.
+ *
+ * Returns `ok: false` when no origin in the list is publicly reachable, which is what tells the
+ * reset and magic-link senders to log the reason instead of sending a link nobody can open.
+ */
+function resolvePublicSiteUrl(env = process.env) {
+    const resolved = resolvePublicBaseUrl(env);
+    if (!resolved.ok) return resolved;
+    const candidates = Array.isArray(resolved.baseUrls) && resolved.baseUrls.length
+        ? resolved.baseUrls
+        : [resolved.baseUrl];
+    const baseUrl = candidates.find((candidate) => isPubliclyReachable(candidate));
+    if (!baseUrl) {
+        return {
+            ok: false,
+            error: 'APP_BASE_URL has no origin that is reachable from the public internet.',
+            baseUrl: resolved.baseUrl,
+            baseUrls: resolved.baseUrls
+        };
+    }
+    return { ok: true, baseUrl, baseUrls: resolved.baseUrls };
+}
+
+module.exports = { resolvePublicBaseUrl, resolvePublicSiteUrl, isPubliclyReachable, isLocalAddress, defaultPort };

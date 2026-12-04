@@ -120,7 +120,7 @@ The balance is not repeated here either: the balance card at the top of the
                          </button>
                      </div>
                  </div>
-                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Wallet</button>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
              </div>
              <!-- The account menu. -->
              <div class="account-menu" id="account-menu" hidden>
@@ -135,10 +135,28 @@ The balance is not repeated here either: the balance card at the top of the
                 </button>
                 <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
                     <div class="account-menu-header">
-                        <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="56" height="56">
-                        <div class="account-menu-header-text">
-                            <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
-                            <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                        <div class="account-menu-header-top">
+                            <div class="account-menu-avatar-wrap">
+                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
+                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                            </div>
+                            <div class="account-menu-header-text">
+                                <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
+                                <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                            </div>
+                        </div>
+                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
+                            <div class="account-menu-level-info">
+                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            </div>
+                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
+                            </div>
+                            <div class="account-menu-level-meta">
+                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
+                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                            </div>
                         </div>
                     </div>
                         <!--
@@ -158,7 +176,7 @@ The balance is not repeated here either: the balance card at the top of the
                     -->
                     <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -223,6 +241,12 @@ The balance is not repeated here either: the balance card at the top of the
                 <button type="button" class="account-tab" role="tab"
                         id="account-tab-transactions" data-account-tab="transactions"
                         aria-controls="account-panel-transactions" aria-selected="false" tabindex="-1">Transactions</button>
+                <button type="button" class="account-tab account-tab-owner" role="tab"
+                        id="account-tab-owner" data-account-tab="owner"
+                        aria-controls="account-panel-owner" aria-selected="false" tabindex="-1" hidden>Owner</button>
+                <button type="button" class="account-tab account-tab-promo" role="tab"
+                        id="account-tab-promo-codes" data-account-tab="promo-codes"
+                        aria-controls="account-panel-promo-codes" aria-selected="false" tabindex="-1" hidden>Promo Codes</button>
             </div>
 
             <div class="account-panel" id="account-panel-account" role="tabpanel" tabindex="0"
@@ -247,7 +271,7 @@ The balance is not repeated here either: the balance card at the top of the
             <div class="account-identity">
                 <img class="account-identity-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview src="/brand.gif" alt="" width="48" height="48">
                 <div class="account-identity-text">
-                    <p class="eyebrow">Profile</p>
+                    <p class="eyebrow">Profile <span class="owner-badge" id="account-owner-badge" hidden>Owner</span></p>
                     <h2 class="section-title" id="account-identity-name">Your account</h2>
                 </div>
                 <button type="button" class="button button-ghost account-identity-edit" id="profile-edit-open">Edit Profile</button>
@@ -314,6 +338,93 @@ The balance is not repeated here either: the balance card at the top of the
                 -->
                 <div class="activity-more" id="activity-more" hidden>
                     <a class="link-button activity-more-link" id="activity-more-link" href="/account/transactions">See all transactions</a>
+                </div>
+            </section>
+
+
+            <!--
+                Level & progress. The account page's answer to "where am I, and what do I do
+                next?" -- the header menu carries a compact version of the same figures, and
+                both are painted from the one /api/user/level answer by updateAccountMenuLevel.
+                The earn list is server-supplied so its XP numbers come from the same constants
+                awardXp uses, rather than a second copy in the client.
+            -->
+            <section class="account-level" id="account-level" aria-labelledby="account-level-title" hidden>
+                <div class="account-level-card">
+                    <header class="account-level-head">
+                        <div class="account-level-medallion" id="account-level-medallion" aria-hidden="true">
+                            <span class="account-level-emoji" id="account-level-emoji">🪙</span>
+                            <span class="account-level-number" id="account-level-number">1</span>
+                        </div>
+                        <div class="account-level-heading">
+                            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Level &amp; progress</p>
+                            <h2 class="account-level-title" id="account-level-title">Coin Flipper</h2>
+                            <p class="account-level-sub" id="account-level-sub">Level 1 &middot; 1 of 5 in this tier</p>
+                        </div>
+                        <span class="account-level-xp-chip" id="account-level-xp-chip">0 XP</span>
+                    </header>
+
+                    <div class="account-level-progress">
+                        <div class="account-level-progress-labels">
+                            <span id="account-level-progress-copy">0 / 1,000 XP this level</span>
+                            <span id="account-level-progress-percent">0%</span>
+                        </div>
+                        <div class="account-level-bar" id="account-level-bar" role="progressbar"
+                             aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                            <div class="account-level-fill" id="account-level-fill"></div>
+                        </div>
+                        <p class="account-level-next-level" id="account-level-next-level">1,000 XP to Level 2</p>
+                    </div>
+
+                    <dl class="account-level-stats">
+                        <div class="account-level-stat">
+                            <dt>Lifetime XP</dt>
+                            <dd id="account-level-lifetime">0</dd>
+                        </div>
+                        <div class="account-level-stat">
+                            <dt>Rakeback boost</dt>
+                            <dd id="account-level-rakeback">1.0&times;</dd>
+                        </div>
+                        <div class="account-level-stat">
+                            <dt>Level</dt>
+                            <dd id="account-level-level-stat">1 / 50</dd>
+                        </div>
+                    </dl>
+
+                    <div class="account-level-next" id="account-level-next" hidden>
+                        <span class="account-level-next-icon" id="account-level-next-icon" aria-hidden="true">🃏</span>
+                        <p class="account-level-next-text" id="account-level-next-text"></p>
+                    </div>
+
+                    <div class="account-level-earn">
+                        <div class="account-level-earn-head">
+                            <h3 class="account-level-earn-title">Ways to earn XP</h3>
+                            <p class="account-level-earn-sub">Every deposit, offer and wager moves the bar.</p>
+                        </div>
+                        <ul class="account-level-earn-list" id="account-level-earn-list"></ul>
+                    </div>
+                </div>
+            </section>
+
+            <!--
+                Rewards & Rakeback. This section shows all available reward tiers and their
+                claim status. It is powered by the same /api/user/rewards endpoint that feeds
+                the header popover, but presented as a persistent section on the account page.
+            -->
+            <section class="account-rewards" id="account-rewards" aria-labelledby="account-rewards-title" hidden>
+                <div class="account-rewards-head">
+                    <div>
+                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Rewards &amp; Rakeback</p>
+                        <h2 class="account-rewards-title" id="account-rewards-title">Earn from your play</h2>
+                        <p class="account-rewards-sub" id="account-rewards-sub">Your claimable rewards, cooldowns and pending rakeback in one place.</p>
+                    </div>
+                    <div class="account-rewards-summary" id="account-rewards-summary" hidden>
+                        <span class="account-rewards-summary-label">Ready to claim</span>
+                        <span class="account-rewards-summary-value" id="account-rewards-summary-value">$0.00</span>
+                    </div>
+                </div>
+                <div class="account-rewards-grid" id="account-rewards-grid">
+                    <!-- Populated by renderAccountRewards() in app.js -->
                 </div>
             </section>
 
@@ -643,6 +754,367 @@ The balance is not repeated here either: the balance card at the top of the
             </div>
             </div><!-- /account-panel-transactions -->
 
+            <div class="account-panel" id="account-panel-owner" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-owner" data-account-panel="owner" hidden>
+                <section class="owner-shell" aria-labelledby="owner-panel-title">
+                    <div class="owner-head">
+                        <div>
+                            <p class="eyebrow">Owner Console</p>
+                            <h2 class="section-title" id="owner-panel-title">Site &amp; gambling controls</h2>
+                        </div>
+                    </div>
+
+                    <div class="owner-kpis" id="owner-kpis">
+                        <div class="owner-kpi">
+                            <span class="owner-kpi-label">Total users</span>
+                            <strong class="owner-kpi-val" id="owner-stat-users">--</strong>
+                        </div>
+                        <div class="owner-kpi">
+                            <span class="owner-kpi-label">Active promos</span>
+                            <strong class="owner-kpi-val" id="owner-stat-promos">--</strong>
+                        </div>
+                        <div class="owner-kpi">
+                            <span class="owner-kpi-label">Total wagered</span>
+                            <strong class="owner-kpi-val" id="owner-stat-wagered">$0.00</strong>
+                        </div>
+                        <div class="owner-kpi">
+                            <span class="owner-kpi-label">Pending withdrawals</span>
+                            <strong class="owner-kpi-val" id="owner-stat-withdrawals">--</strong>
+                        </div>
+                    </div>
+
+                    <div class="owner-grid">
+                        <div class="owner-col owner-col-wide">
+                            <div class="owner-card owner-site-controls-card">
+                                <div class="owner-card-head">
+                                    <div>
+                                        <h3 class="owner-card-title">Site controls</h3>
+                                        <p class="owner-card-sub">Enable or disable site-wide features for all players.</p>
+                                    </div>
+                                </div>
+                                <div class="owner-control-list">
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Offers &amp; surveys</span>
+                                            <span class="owner-control-desc">Players can complete offers and surveys</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-offers">
+                                            <input id="owner-feature-offers" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Deposits</span>
+                                            <span class="owner-control-desc">Players can add funds to their balance</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-deposits">
+                                            <input id="owner-feature-deposits" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Withdrawals</span>
+                                            <span class="owner-control-desc">Players can request payouts</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-withdrawals">
+                                            <input id="owner-feature-withdrawals" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Tipping</span>
+                                            <span class="owner-control-desc">Players can send tips to each other</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-tipping">
+                                            <input id="owner-feature-tipping" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Referrals</span>
+                                            <span class="owner-control-desc">Players can use referral codes</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-referrals">
+                                            <input id="owner-feature-referrals" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                    <div class="owner-control-row">
+                                        <div class="owner-control-info">
+                                            <span class="owner-control-label">Registration</span>
+                                            <span class="owner-control-desc">New accounts can be created</span>
+                                        </div>
+                                        <label class="owner-switch" for="owner-feature-registration">
+                                            <input id="owner-feature-registration" type="checkbox" checked>
+                                            <span class="owner-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="owner-card owner-gambling-controls-card">
+                                <div class="owner-card-head">
+                                    <div>
+                                        <h3 class="owner-card-title">Gambling controls</h3>
+                                        <p class="owner-card-sub">Set platform-wide limits on deposits, withdrawals, and wagering.</p>
+                                    </div>
+                                </div>
+                                <form id="owner-gambling-form" class="owner-form" novalidate>
+                                    <p id="owner-gambling-message" class="form-feedback owner-gambling-message" role="status" hidden></p>
+                                    <div class="owner-field-row owner-field-row-3">
+                                        <div class="owner-field">
+                                            <label for="owner-min-deposit">Minimum deposit ($)</label>
+                                            <input id="owner-min-deposit" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="1.00" required>
+                                        </div>
+                                        <div class="owner-field">
+                                            <label for="owner-min-withdrawal">Minimum withdrawal ($)</label>
+                                            <input id="owner-min-withdrawal" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="5.00" required>
+                                        </div>
+                                        <div class="owner-field">
+                                            <label for="owner-max-withdrawal">Maximum withdrawal ($)</label>
+                                            <input id="owner-max-withdrawal" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="10000.00" required>
+                                        </div>
+                                    </div>
+                                    <div class="owner-field-row owner-field-row-3">
+                                        <div class="owner-field">
+                                            <label for="owner-daily-limit">Daily wager limit ($)</label>
+                                            <input id="owner-daily-limit" class="form-control" type="number" min="0" max="10000000" step="0.01" placeholder="0.00">
+                                            <span class="owner-field-hint">0 means no daily limit.</span>
+                                        </div>
+                                        <div class="owner-field">
+                                            <label for="owner-weekly-limit">Weekly wager limit ($)</label>
+                                            <input id="owner-weekly-limit" class="form-control" type="number" min="0" max="10000000" step="0.01" placeholder="0.00">
+                                            <span class="owner-field-hint">0 means no weekly limit.</span>
+                                        </div>
+                                        <div class="owner-field">
+                                            <label for="owner-cooldown">Spin cooldown (seconds)</label>
+                                            <input id="owner-cooldown" class="form-control" type="number" min="0" max="3600" step="1" placeholder="0">
+                                            <span class="owner-field-hint">0 means no cooldown between plays.</span>
+                                        </div>
+                                    </div>
+                                    <button type="submit" class="button button-accent" id="owner-gambling-submit">Save gambling limits</button>
+                                </form>
+                            </div>
+                        </div>
+
+</div>
+
+                <!-- User balance & bonus control (owner tab) -->
+                <div class="promo-balance-card owner-inline-card">
+                    <div class="promo-card-head">
+                        <p class="eyebrow">Owner controls</p>
+                        <h2 class="section-title">User balance &amp; bonus control</h2>
+                        <p class="section-lead">Search for a user and credit or deduct bonus from their account.</p>
+                    </div>
+                    <div class="promo-body">
+                        <form id="owner-user-search-form" class="owner-search-row" novalidate>
+                            <label class="visually-hidden" for="owner-user-query">Search username or email</label>
+                            <input id="owner-user-query" class="form-control" type="text" placeholder="Search username or email...">
+                            <button type="submit" class="button button-ghost" id="owner-user-search-btn">Find</button>
+                        </form>
+                        <div id="owner-users-list" class="owner-users-list"></div>
+
+                        <form id="owner-credit-form" class="owner-form" novalidate>
+                            <p id="owner-credit-message" class="form-feedback" role="status" hidden></p>
+                            <input type="hidden" id="owner-credit-user-id" value="">
+                            <p class="owner-selected-user" id="owner-selected-user">Select a user above to adjust balance.</p>
+                            <div class="subtab-strip" role="tablist" aria-label="User controls">
+                                <button type="button" class="subtab is-active" data-subtab="balance" role="tab" aria-selected="true">Balance</button>
+                                <button type="button" class="subtab" data-subtab="moderation" role="tab" aria-selected="false">Moderation</button>
+                            </div>
+                            <div class="subtab-panel" data-subtab-panel="balance">
+                                <div class="promo-field select-wrapper">
+                                    <label for="owner-credit-action">Action</label>
+                                    <select id="owner-credit-action" class="form-control">
+                                        <option value="credit">Credit bonus (+)</option>
+                                        <option value="deduct">Deduct adjustment (-)</option>
+                                    </select>
+                                </div>
+                                <div class="promo-field">
+                                    <label for="owner-credit-amount">Amount ($ USD)</label>
+                                    <input id="owner-credit-amount" class="form-control" type="number" min="0.01" max="10000" step="0.01" placeholder="10.00" required>
+                                </div>
+                                <div class="promo-field">
+                                    <label for="owner-credit-reason">Note (optional)</label>
+                                    <input id="owner-credit-reason" class="form-control" type="text" maxlength="140" placeholder="Owner bonus or adjustment">
+                                </div>
+                            </div>
+                            <div class="subtab-panel" data-subtab-panel="moderation" hidden>
+                                <div class="promo-field select-wrapper status-field" id="owner-status-field" data-status="none">
+                                    <label for="owner-user-status">Account status</label>
+                                    <span class="status-dot" id="owner-status-dot" aria-hidden="true"></span>
+                                    <select id="owner-user-status" class="form-control status-select" disabled>
+                                        <option value="active">Active</option>
+                                        <option value="frozen">Frozen (read-only, can withdraw if balance > 0)</option>
+                                        <option value="under_investigation">Under investigation (read-only, can withdraw if balance > 0)</option>
+                                        <option value="banned">Banned (no access)</option>
+                                    </select>
+                                    <p class="field-hint">Changes apply immediately. Frozen/Under investigation blocks all actions except withdrawals.</p>
+                                </div>
+                                <div class="promo-field" id="owner-status-reason-field" hidden>
+                                    <label for="owner-status-reason">Reason (shown to the user)</label>
+                                    <input id="owner-status-reason" class="form-control" type="text" maxlength="200" placeholder="e.g. Chargebacks, multi-accounting, abusive behaviour">
+                                    <p class="field-hint">Included in the user's notification and ban screen.</p>
+                                </div>
+                                <div class="promo-field">
+                                    <label>Session control</label>
+                                    <button type="button" class="button button-ghost button-wide" id="owner-revoke-sessions" disabled>Sign out all sessions</button>
+                                    <p class="field-hint">Logs the user out of every device immediately. Use for a compromised or shared account.</p>
+                                </div>
+                            </div>
+                            <button type="submit" class="button button-accent" id="owner-credit-submit" disabled>Apply to user</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Recent adjustments (credit grants / removals) -->
+                <div class="promo-balance-card owner-inline-card">
+                    <div class="promo-card-head">
+                        <p class="eyebrow">Owner controls</p>
+                        <h2 class="section-title">Recent credit grants &amp; removals</h2>
+                        <p class="section-lead">Every owner/admin balance adjustment across all accounts, newest first.</p>
+                    </div>
+                    <div class="promo-body">
+                        <p id="owner-adjustments-message" class="form-feedback" role="status" hidden></p>
+                        <div id="owner-adjustments-list" class="promo-list" aria-label="Recent balance adjustments">
+                            <div class="promo-list-empty">Loading adjustments…</div>
+                        </div>
+                        <div id="owner-adjustments-pager" class="owner-pager" hidden></div>
+                    </div>
+                </div>
+                </section>
+            </div><!-- /account-panel-owner -->
+
+            <div class="account-panel" id="account-panel-promo-codes" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-promo-codes" data-account-panel="promo-codes" hidden>
+                <div class="promo-create-card">
+                    <div class="promo-card-head">
+                        <p class="eyebrow">Promo Codes</p>
+                        <h2 class="section-title">Create Promo Code</h2>
+                        <p class="section-lead">Set a code and who can claim it. Players who don't meet every requirement below will be blocked at redemption.</p>
+                    </div>
+
+                    <div class="promo-body">
+                        <form id="promo-create-form" class="promo-create-form" novalidate>
+                            <p id="promo-create-message" class="form-feedback" role="status" hidden></p>
+
+                            <div class="promo-field">
+                                <label for="promo-code">Promo code</label>
+                                <div class="promo-code-input-wrap">
+                                    <input id="promo-code" class="form-control" type="text" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="HOODBIT10" required>
+                                    <button type="button" class="button button-ghost" id="promo-generate">Random</button>
+                                </div>
+                            </div>
+
+                            <div class="promo-field">
+                                <label for="promo-amount">Reward ($)</label>
+                                <input id="promo-amount" class="form-control" type="number" min="0.01" max="10000" step="0.01" placeholder="5.00" required>
+                            </div>
+
+                            <div class="promo-field">
+                                <label for="promo-max-uses">Max uses</label>
+                                <input id="promo-max-uses" class="form-control" type="number" min="1" max="1000000" step="1" placeholder="Unlimited">
+                                <p class="field-hint">Leave blank for unlimited uses.</p>
+                            </div>
+
+                            <div class="promo-field select-wrapper">
+                                <label for="promo-expires">Expires</label>
+                                <select id="promo-expires" class="form-control">
+                                    <option value="">Never expires</option>
+                                    <option value="7">7 days</option>
+                                    <option value="30">30 days</option>
+                                    <option value="90">90 days</option>
+                                    <option value="365">1 year</option>
+                                </select>
+                            </div>
+
+                            <div class="promo-require-switch promo-field-full">
+                                <label class="owner-switch" for="promo-require">
+                                    <input id="promo-require" type="checkbox">
+                                    <span class="owner-switch-track" aria-hidden="true"></span>
+                                </label>
+                                <label class="promo-require-label" for="promo-require">Require players to meet all conditions below before claiming</label>
+                            </div>
+
+                            <p class="promo-req-help promo-field-full" id="promo-req-help">Off: any signed-in player can redeem this code once.</p>
+
+                            <div class="promo-requirements-grid promo-field-full" id="promo-requirements" hidden>
+                                <div class="promo-req-field">
+                                    <label for="promo-min-deposit">Minimum deposit ($)</label>
+                                    <input id="promo-min-deposit" class="form-control" type="number" min="0" max="1000000" step="0.01" placeholder="0.00">
+                                    <p class="field-hint">Player must have deposited at least this much.</p>
+                                </div>
+                                <div class="promo-req-field">
+                                    <label for="promo-min-offers">Offers completed</label>
+                                    <input id="promo-min-offers" class="form-control" type="number" min="0" max="1000000" step="1" placeholder="0">
+                                    <p class="field-hint">Player must have completed this many offers.</p>
+                                </div>
+                                <div class="promo-req-field">
+                                    <label for="promo-min-level">Minimum level</label>
+                                    <input id="promo-min-level" class="form-control" type="number" min="1" max="50" step="1" placeholder="1">
+                                    <p class="field-hint">Player must have reached this level.</p>
+                                </div>
+                                <div class="promo-req-field">
+                                    <label for="promo-min-age">Min account age (days)</label>
+                                    <input id="promo-min-age" class="form-control" type="number" min="0" max="36500" step="1" placeholder="0">
+                                    <p class="field-hint">Account must be at least this many days old.</p>
+                                </div>
+                                <div class="promo-req-field">
+                                    <label for="promo-max-age">Max account age (days)</label>
+                                    <input id="promo-max-age" class="form-control" type="number" min="1" max="36500" step="1" placeholder="No limit">
+                                    <p class="field-hint">Account must be no older than this many days.</p>
+                                </div>
+                                <div class="promo-req-field">
+                                    <label class="owner-check-label" for="promo-verified">
+                                        <input id="promo-verified" type="checkbox">
+                                        Must verify email address
+                                    </label>
+                                </div>
+                            </div>
+
+                            <p class="promo-req-summary promo-field-full" id="promo-req-summary" aria-live="polite"></p>
+
+                            <div class="promo-field promo-active-field promo-field-full">
+                                <label class="owner-check-label" for="promo-active">
+                                    <input id="promo-active" type="checkbox" checked>
+                                    Code is active (can be claimed)
+                                </label>
+                            </div>
+
+                            <div class="promo-preview promo-field-full" id="promo-preview" aria-live="polite">
+                                <div class="promo-preview-head">
+                                    <span class="promo-preview-label">What players see</span>
+                                    <span class="promo-preview-reward" id="promo-preview-reward">$5.00</span>
+                                </div>
+                                <div class="promo-preview-code" id="promo-preview-code">HOODBIT10</div>
+                                <p class="promo-preview-notes" id="promo-preview-notes">No requirements — any signed-in player can claim once.</p>
+                                <p class="promo-preview-req-line" id="promo-preview-req-line" hidden></p>
+                            </div>
+
+                            <button type="submit" class="button button-accent button-wide promo-field-full" id="promo-create-submit">Create promo code</button>
+                        </form>
+                    </div>
+</div>
+                <!-- Promo Code List -->
+                <div class="promo-balance-card">
+                    <div class="promo-card-head">
+                        <p class="eyebrow">Owner controls</p>
+                        <h2 class="section-title">Existing Promo Codes</h2>
+                        <p class="section-lead">Manage existing promo codes. Click a code to edit, or delete to remove.</p>
+                    </div>
+                    <div class="promo-body">
+                        <p id="promo-list-message" class="form-feedback" role="status" hidden></p>
+                        <div class="promo-list" id="promo-list" aria-label="Promo codes">
+                            <div class="promo-list-empty">Loading promo codes…</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!--
                 The profile editor, as a dialog.
 
@@ -741,103 +1213,134 @@ The balance is not repeated here either: the balance card at the top of the
             -->
             <div class="account-panel account-panel-narrow" id="account-panel-affiliates" role="tabpanel" tabindex="0"
                  aria-labelledby="account-tab-affiliates" data-account-panel="affiliates" hidden>
-                <div class="home-section-heading">
+                <div class="aff-head">
                     <div>
                         <p class="eyebrow">Affiliates</p>
-                        <h2 class="section-title">Referring people</h2>
+                        <h2 class="section-title">Invite friends. Earn every time.</h2>
+                        <p class="aff-head-sub">
+                            Share your link. When someone signs up and verifies their email, you earn
+                            <strong>$1.00</strong>. Unpaid earnings auto-credit to your balance every two
+                            weeks on Friday.
+                        </p>
                     </div>
+                    <span class="aff-head-badge" id="affiliate-head-badge">$1.00 per verified signup</span>
                 </div>
 
-<!--
-                    The share card: the link and code in one beautiful card.
-                    The link auto-fills on click, the code is for manual entry.
-                -->
-                <div class="affiliate-hero">
-                    <div class="affiliate-hero-text">
-                        <p class="affiliate-hero-eyebrow">Your affiliate link</p>
-                        <h3 class="affiliate-hero-title">Share this link — they get the code auto-filled</h3>
-                    </div>
-                    <div class="affiliate-hero-copy">
-                        <div class="affiliate-share">
-                            <a class="affiliate-share-link" id="affiliate-link" href="#" aria-label="Referral link" hidden></a>
-                            <button type="button" class="affiliate-copy-btn" id="affiliate-copy-link" aria-label="Copy your referral link" hidden>
+                <div class="aff-hero">
+                    <div class="aff-hero-copy">
+                        <p class="aff-eyebrow">Your referral link</p>
+                        <h3 class="aff-hero-title">One link. Their code fills in automatically.</h3>
+                        <div class="aff-share" id="affiliate-share-row">
+                            <a class="aff-share-link" id="affiliate-link" href="#" aria-label="Referral link" hidden></a>
+                            <button type="button" class="aff-copy-btn" id="affiliate-copy-link" aria-label="Copy your referral link" hidden>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <rect x="9" y="9" width="12" height="12" rx="2"></rect>
                                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                                 </svg>
                             </button>
                         </div>
-                        <div class="affiliate-code-row">
-                            <span class="affiliate-code-label">Code</span>
-                            <code class="affiliate-code" id="account-referral-code-inline"></code>
-                            <button type="button" class="affiliate-copy-btn" id="account-referral-copy-code" aria-label="Copy your referral code" hidden>
+                        <div class="aff-code-row" id="affiliate-code-row">
+                            <span class="aff-code-label">Code</span>
+                            <code class="aff-code" id="account-referral-code-inline"></code>
+                            <button type="button" class="aff-copy-btn" id="account-referral-copy-code" aria-label="Copy your referral code" hidden>
                                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <rect x="9" y="9" width="12" height="12" rx="2"></rect>
                                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                                 </svg>
                             </button>
                         </div>
+                        <p class="aff-hint" id="affiliate-hint">
+                            Send the link — their code fills in automatically. Or share the code directly.
+                        </p>
                     </div>
-                    <p class="affiliate-hint" id="affiliate-hint">
-                        Send the link — their code fills in automatically. Or share the code directly.
-                    </p>
+                    <div class="aff-steps-box">
+                        <p class="aff-steps-title">How it works</p>
+                        <ol class="aff-steps">
+                            <li class="aff-step">
+                                <span class="aff-step-num" aria-hidden="true">1</span>
+                                <span class="aff-step-text">Share your link or code with a friend.</span>
+                            </li>
+                            <li class="aff-step">
+                                <span class="aff-step-num" aria-hidden="true">2</span>
+                                <span class="aff-step-text">They sign up and verify their email.</span>
+                            </li>
+                            <li class="aff-step">
+                                <span class="aff-step-num" aria-hidden="true">3</span>
+                                <span class="aff-step-text">You earn $1.00 for each verified signup.</span>
+                            </li>
+                        </ol>
+                    </div>
                 </div>
 
-                <!--
-                    Earnings, and when the next one lands.
+                <div class="aff-stats">
+                    <div class="aff-stat aff-stat-primary">
+                        <span class="aff-stat-label">Total earned</span>
+                        <strong class="aff-stat-value" id="affiliate-earnings-value">$0.00</strong>
+                        <span class="aff-stat-note">Lifetime referral earnings</span>
+                    </div>
+                    <div class="aff-stat">
+                        <span class="aff-stat-label">Pending payout</span>
+                        <strong class="aff-stat-value is-accent" id="affiliate-pending-payout">$0.00</strong>
+                        <span class="aff-stat-note">Auto-credits to your balance</span>
+                    </div>
+                    <div class="aff-stat">
+                        <span class="aff-stat-label">Paid out</span>
+                        <strong class="aff-stat-value" id="affiliate-paid-out">$0.00</strong>
+                        <span class="aff-stat-note">Already in your balance</span>
+                    </div>
+                    <div class="aff-stat">
+                        <span class="aff-stat-label">Referred users</span>
+                        <strong class="aff-stat-value" id="affiliate-referred-count">0</strong>
+                        <span class="aff-stat-note" id="affiliate-verified-note">0 verified</span>
+                    </div>
+                </div>
 
-                    The payout schedule sits on the same card as the total rather than three
-                    squares across the top, because the reader's question is never "what have I
-                    earned" alone -- it is "what have I earned and when does the rest arrive", and
-                    answering them on separate rows makes the reader join them up themselves.
-                -->
-                <div class="affiliate-card">
-                    <h3 class="affiliate-card-title">Earnings</h3>
-                    <div class="affiliate-stat-line">
-                        <span class="affiliate-stat-label">Total earned</span>
-                        <span class="affiliate-stat-value" id="affiliate-earnings-value">$0.00</span>
+                <div class="aff-payout">
+                    <div class="aff-payout-head">
+                        <div>
+                            <p class="aff-payout-title">Next auto-payout</p>
+                            <p class="aff-payout-sub" id="affiliate-next-payout">Every 2 weeks on Friday</p>
+                        </div>
+                        <span class="aff-payout-count" id="affiliate-payout-countdown">—</span>
                     </div>
-                    <div class="affiliate-stat-line">
-                        <span class="affiliate-stat-label">Next payout</span>
-                        <span class="affiliate-stat-value" id="affiliate-next-payout">None scheduled</span>
+                    <div class="aff-payout-bar" id="affiliate-payout-bar" role="progressbar"
+                         aria-label="Time until next affiliate payout" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div class="aff-payout-fill" id="affiliate-payout-fill"></div>
                     </div>
-                    <div class="affiliate-stat-line">
-                        <span class="affiliate-stat-label">Referred users</span>
-                        <span class="affiliate-stat-value" id="affiliate-referred-count">0</span>
-                    </div>
-                    <p class="affiliate-hint" id="account-referral-earning-note">
+                    <p class="aff-hint" id="account-referral-earning-note">
                         You earn $1.00 for every person who signs up with your link and confirms their
-                        email address. The credit is added when they confirm, not when they
-                        register -- a signup that never opens its email is not a referral.
+                        email address. Unpaid affiliate earnings auto-credit to your balance every 2 weeks on Friday.
                     </p>
                 </div>
 
-                <!--
-                    Who the code has brought.
-
-                    A table, because the answer to this is three columns -- who, how much, and
-                    when -- and a list of terms and definitions makes a screen reader announce each
-                    cell without saying which column it belongs to.
-                -->
-                <div class="affiliate-card">
-                    <h3 class="affiliate-card-title">Referred users</h3>
-                    <p class="affiliate-hint" id="affiliate-referrals-empty" hidden>
+                <div class="aff-card aff-referrals">
+                    <div class="aff-card-head">
+                        <div>
+                            <h3 class="aff-card-title">Referred users</h3>
+                            <p class="aff-hint">Everyone who signed up with your code.</p>
+                        </div>
+                        <span class="aff-count-pill" id="affiliate-referrals-pill">0</span>
+                    </div>
+                    <p class="aff-hint aff-empty" id="affiliate-referrals-empty" hidden>
                         Nobody has signed up with your code yet. Share the link above and this
                         table will fill in.
                     </p>
-                    <p class="affiliate-hint is-error" id="affiliate-referrals-error" hidden>
+                    <p class="aff-hint is-error" id="affiliate-referrals-error" hidden>
                         Could not load your referrals.
                     </p>
-                    <table class="affiliate-table" id="affiliate-referrals-table" hidden>
-                        <thead>
-                            <tr>
-                                <th scope="col">Player</th>
-                                <th scope="col" class="affiliate-numeric">Total earned</th>
-                                <th scope="col">Joined</th>
-                            </tr>
-                        </thead>
-                        <tbody id="affiliate-referrals-list"></tbody>
-                    </table>
+                    <div class="aff-table-wrap">
+                        <table class="aff-table" id="affiliate-referrals-table" hidden>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Player</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col" class="aff-numeric">Earned</th>
+                                    <th scope="col">Joined</th>
+                                </tr>
+                            </thead>
+                            <tbody id="affiliate-referrals-list"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             <!-- /account-panel-affiliates -->
@@ -877,7 +1380,7 @@ The balance is not repeated here either: the balance card at the top of the
             <a href="/">Home</a>
             <a href="/offers">Offers</a>
             <a href="/account">Your account</a>
-            <a href="/u/login">Sign in</a>
+            <a href="/identity/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
@@ -1063,7 +1566,7 @@ The balance is not repeated here either: the balance card at the top of the
             <!-- Cashier Header -->
             <div class="cashier-header">
                     <div class="cashier-title-block">
-                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5M12 13r1'/%3E%3C/svg%3E" alt="" aria-hidden="true">
+                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5'/%3E%3C/svg%3E" alt="" aria-hidden="true">
                     <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
                     <div class="cashier-balance">
                         <span class="cashier-balance-label">Balance:</span>
@@ -1089,6 +1592,7 @@ The balance is not repeated here either: the balance card at the top of the
             <!-- Deposit Panel -->
             <div class="cashier-tabpanel is-active" id="cashier-panel-deposit" role="tabpanel" aria-labelledby="cashier-tab-deposit">
                 <form id="cashier-deposit-form" novalidate>
+                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-section">
                         <div class="cashier-field-row">
                             <div class="cashier-field">
@@ -1124,7 +1628,6 @@ The balance is not repeated here either: the balance card at the top of the
                         </div>
                     </div>
 
-                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
                     <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
                 </form>
             </div>
@@ -1132,11 +1635,18 @@ The balance is not repeated here either: the balance card at the top of the
             <!-- Withdraw Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
                 <form id="cashier-withdraw-form" novalidate>
+                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
                     <!-- The editable half of the flow. Hiding this wrapper -- rather than the
                          form -- is what lets the confirmation panel below stay visible: it used
                          to be a child of the form, so hiding the form to show it hid the panel
                          too, and the withdrawal could never be confirmed. -->
                     <div class="cashier-withdraw-entry" id="cashier-withdraw-entry">
+                        <div class="cashier-section">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-source">Withdraw from</label>
+                                <dark-select id="cashier-withdraw-source" placeholder="Cash (USD)"></dark-select>
+                            </div>
+                        </div>
                         <div class="cashier-section">
                             <div class="cashier-field-row">
                                 <div class="cashier-field">
@@ -1214,13 +1724,13 @@ The balance is not repeated here either: the balance card at the top of the
 
                     <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
 
-                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
                 </form>
             </div>
 
             <!-- Tip Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-tip" role="tabpanel" aria-labelledby="cashier-tab-tip" hidden>
                 <form id="cashier-tip-form" novalidate>
+                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-section">
                         <label class="cashier-field-label" for="cashier-tip-username">To username</label>
                         <input class="cashier-field-input" id="cashier-tip-username" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Their username" required>
@@ -1247,7 +1757,6 @@ The balance is not repeated here either: the balance card at the top of the
                         <button type="button" class="cashier-quick-amount-btn" data-amount="25">$25</button>
                     </div>
 
-                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-submit-section">
                         <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">
                             <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12l-4 6M22 12l-4-6M22 12H4"/></svg>
@@ -1396,7 +1905,5 @@ The balance is not repeated here either: the balance card at the top of the
             </form>
         </div>
     </dialog>
-
-    <script src="/contact.js" defer></script>
 </body>
 </html>

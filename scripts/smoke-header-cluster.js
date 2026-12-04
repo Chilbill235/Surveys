@@ -17,6 +17,7 @@ const puppeteer = require('puppeteer-core');
  * Only the browser can tell the difference between a rule existing and a rule winning.
  */
 
+const BASE = process.env.BASE_URL || 'http://localhost:3001';
 const CANDIDATES = [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
@@ -204,7 +205,7 @@ let problems = 0;
 
     for (const width of [1440, 1280, 1024, 900, 860, 768, 720, 560, 430, 414, 401, 390, 360, 320]) {
         await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
-        await page.goto('http://localhost:3001/account', { waitUntil: 'networkidle2' });
+        await page.goto(`${BASE}/account`, { waitUntil: 'networkidle2' });
         await new Promise((resolve) => setTimeout(resolve, 700));
         await page.evaluate(CONTRAST_FN);
 

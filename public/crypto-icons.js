@@ -1,143 +1,170 @@
-// Crypto Icons - Dynamic icon resolver for crypto currencies and networks
-// Provides SVG icons for all supported currencies with deterministic fallback
+// Crypto Icons - brand artwork for coins and the chains they move on.
+//
+// The artwork lives in `/crypto/*.svg` rather than in this file. It used to be a map of
+// hand-drawn inline SVGs that only approximated each logo -- a bar chart for Ethereum, a circle
+// for Litecoin -- so the wallet and the cashier showed placeholder shapes next to real coin
+// names. These are the published brand marks, served as files so the browser can cache them and
+// so the same icon is used by the balance list, the pickers, and the receipt.
+//
+// The map is deliberately small and explicit: a code with no file falls back to a coloured
+// monogram, which is a better failure than showing one coin's logo for another.
 
-// SVG icons for major cryptocurrencies (inline, no external dependencies)
-const CRYPTO_ICONS = {
-    BTC: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#F7931A" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-2.7-91.1c-.9 0-1.7.5-2.1 1.3L29.9 59c-1.1.9-1.8 2.2-1.8 3.6 0 2.4 1.4 4.5 3.5 5.2 2.5.8 4.7-1.1 5.6-3.4l2.3-4.6h30.2c2.8 0 5.2-1.6 6.1-4.1l.7-2.3c.4-1.5-.2-3.1-1.4-4.2-1.4-1.3-3.4-2.1-5.8-2.1-2.1 0-4.1.6-5.5 1.8L53 62.2c-.7.5-1.4.8-2.3.8zm0 31c-.9 0-1.7-.5-2.1-1.3l-15-30.9c-.4-.9-.6-1.9-.6-3.1 0-2.4 1.4-4.5 3.5-5.2 2.5-.8 4.7 1.1 5.6 3.4l2.3 4.6h30.2c2.8 0 5.2 1.6 6.1 4.1l.7 2.3c.4 1.5-.2 3.1-1.4 4.2-1.4 1.3-3.4 2.1-5.8 2.1-2.1 0-4.1-.6-5.5-1.8L53 97.9c-.7-.5-1.4-.8-2.3-.8z"/></svg>',
-    ETH: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#627EEA" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5-32.5c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5zm0-19c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5z"/></svg>',
-    LTC: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#BFBBBB" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-40.5c0 2.6 2.1 4.7 4.7 4.7h9.3v19c0 2.6 2.1 4.7 4.7 4.7s4.7-2.1 4.7-4.7v-19h9.3c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7h-9.3v-19c0-2.6-2.1-4.7-4.7-4.7s-4.7 2.1-4.7 4.7v19h-9.3c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7z"/></svg>',
-    BCH: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#8DC351" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-41.5-32.5c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H39c-2.6 0-4.7 2.1-4.7 4.7zm41.5 0c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H80.5c-2.6 0-4.7 2.1-4.7 4.7zm0 19c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H80.5c-2.6 0-4.7 2.1-4.7 4.7z"/></svg>',
-    SOL: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#9945FF" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-33.5-40.5c-2.1 3.7-6.1 5.6-9.8 4.2-3.7-1.4-5.6-5.4-4.2-9.1l10.5-18.7c1.4-3.7 5.4-5.6 9.1-4.2 3.7 1.4 5.6 5.4 4.2 9.1l-10.5 18.7z"/><path fill="#14F195" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm19.5-40.5c2.1 3.7 6.1 5.6 9.8 4.2 3.7-1.4 5.6-5.4 4.2-9.1l-10.5-18.7c-1.4-3.7-5.4-5.6-9.1-4.2-3.7 1.4-5.6 5.4-4.2 9.1l10.5 18.7z"/></svg>',
-    DOGE: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#C2A633" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-8.5-47c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7 4.7-2.1 4.7-4.7-2.1-4.7-4.7-4.7zm17 0c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7 4.7-2.1 4.7-4.7-2.1-4.7-4.7-4.7zm-8.5-23.5c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    XRP: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#23292F" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5 0c0 2.6 2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5c-2.6 0-4.7 2.1-4.7 4.7z"/><path fill="#00A9E0" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-47c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    ADA: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#0033AD" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-33.5-40.5c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    AVAX: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#E84142" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-32.5-47c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7h65c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H31.5zm0 31c-2.6 0-4.7 2.1-4.7 4.7s2.1 4.7 4.7 4.7h65c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H31.5z"/></svg>',
-    BNB: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#F3BA2F" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-41.5-32.5c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H39c-2.6 0-4.7 2.1-4.7 4.7zm41.5 0c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H80.5c-2.6 0-4.7 2.1-4.7 4.7zm0 19c0 2.6 2.1 4.7 4.7 4.7h13.5c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H80.5c-2.6 0-4.7 2.1-4.7 4.7z"/></svg>',
-    DOT: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#E6007A" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-33.5-40.5c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    POL: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#8247E5" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-33.5-40.5c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    TON: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#0088CC" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5 0c0 2.6 2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5c-2.6 0-4.7 2.1-4.7 4.7z"/><path fill="#0055AA" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-47c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    TRX: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#FF0000" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5 0c0 2.6 2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5c-2.6 0-4.7 2.1-4.7 4.7z"/><path fill="#E60000" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-47c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    USDC: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#2775CA" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5 0c0 2.6 2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5c-2.6 0-4.7 2.1-4.7 4.7z"/><path fill="#1A5BB8" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-47c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    USDT: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#26A17B" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-47.5 0c0 2.6 2.1 4.7 4.7 4.7h95c2.6 0 4.7-2.1 4.7-4.7s-2.1-4.7-4.7-4.7H16.5c-2.6 0-4.7 2.1-4.7 4.7z"/><path fill="#1A8C65" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-16.5-47c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm33 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-    MATIC: '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg"><path fill="#8247E5" d="M64 128C28.7 128 0 99.3 0 64S28.7 0 64 0s64 28.7 64 64-28.7 64-64 64zm-33.5-40.5c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7zm19.5 0c0 2.6-2.1 4.7-4.7 4.7s-4.7-2.1-4.7-4.7 2.1-4.7 4.7-4.7 4.7 2.1 4.7 4.7z"/></svg>',
-};
-
-// Network icons
-const NETWORK_ICONS = {
-    bitcoin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/><path d="M12 6v6l4 2"/></svg>',
-    ethereum: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>',
-    litecoin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6M12 9v6"/></svg>',
-solana: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>',
-    bsc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M6 12h12"/></svg>',
-    polygon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5"/></svg>',
-    tron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>',
-    cardano: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
-    avalanche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>',
-    polkadot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
-    ton: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>',
-    dogecoin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>',
-    xrp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>',
-};
-
-// Currency metadata
+/** Full names and brand colours, keyed by the ticker the API uses. */
 const CURRENCY_META = {
-    BTC: { label: 'Bitcoin', symbol: '₿', color: '#F7931A' },
-    ETH: { label: 'Ethereum', symbol: 'Ξ', color: '#627EEA' },
-    LTC: { label: 'Litecoin', symbol: 'Ł', color: '#BFBBBB' },
+    BTC: { label: 'Bitcoin', symbol: 'BTC', color: '#F7931A' },
+    ETH: { label: 'Ethereum', symbol: 'ETH', color: '#627EEA' },
+    LTC: { label: 'Litecoin', symbol: 'LTC', color: '#BFBBBB' },
     BCH: { label: 'Bitcoin Cash', symbol: 'BCH', color: '#8DC351' },
-    SOL: { label: 'Solana', symbol: '◎', color: '#9945FF' },
-    DOGE: { label: 'Dogecoin', symbol: 'Ð', color: '#C2A633' },
+    SOL: { label: 'Solana', symbol: 'SOL', color: '#9945FF' },
+    DOGE: { label: 'Dogecoin', symbol: 'DOGE', color: '#C2A633' },
     XRP: { label: 'XRP', symbol: 'XRP', color: '#23292F' },
     ADA: { label: 'Cardano', symbol: 'ADA', color: '#0033AD' },
     AVAX: { label: 'Avalanche', symbol: 'AVAX', color: '#E84142' },
     BNB: { label: 'BNB', symbol: 'BNB', color: '#F3BA2F' },
     DOT: { label: 'Polkadot', symbol: 'DOT', color: '#E6007A' },
     POL: { label: 'Polygon', symbol: 'POL', color: '#8247E5' },
-    TON: { label: 'Toncoin', symbol: 'TON', color: '#0088CC' },
-    TRX: { label: 'TRON', symbol: 'TRX', color: '#FF0000' },
-    USDC: { label: 'USD Coin', symbol: 'USDC', color: '#2775CA' },
-    USDT: { label: 'Tether', symbol: 'USDT', color: '#26A17B' },
     MATIC: { label: 'Polygon', symbol: 'MATIC', color: '#8247E5' },
+    TON: { label: 'Toncoin', symbol: 'TON', color: '#0098EA' },
+    TRX: { label: 'TRON', symbol: 'TRX', color: '#FF060A' },
+    USDC: { label: 'USD Coin', symbol: 'USDC', color: '#2775CA' },
+    USDT: { label: 'Tether', symbol: 'USDT', color: '#26A17B' }
 };
 
-// Helper functions
-function getCryptoIcon(code) {
-    const upperCode = code?.toUpperCase();
-    return CRYPTO_ICONS[upperCode] || null;
-}
+/**
+ * Ticker to artwork file.
+ *
+ * POL and MATIC are the same chain and the same mark, so both point at `matic.svg`; the file is
+ * named after the artwork, not after whichever spelling the provider happens to send today.
+ */
+const COIN_FILES = {
+    BTC: 'btc',
+    ETH: 'eth',
+    LTC: 'ltc',
+    BCH: 'bch',
+    SOL: 'sol',
+    DOGE: 'doge',
+    XRP: 'xrp',
+    ADA: 'ada',
+    AVAX: 'avax',
+    BNB: 'bnb',
+    DOT: 'dot',
+    POL: 'matic',
+    MATIC: 'matic',
+    TON: 'ton',
+    TRX: 'trx',
+    USDC: 'usdc',
+    USDT: 'usdt'
+};
 
-function getNetworkIcon(code) {
-    const lowerCode = code?.toLowerCase();
-    return NETWORK_ICONS[lowerCode] || null;
+/** Chain identifiers used by the payout catalogue, mapped to the mark for that chain. */
+const NETWORK_FILES = {
+    bitcoin: 'btc',
+    ethereum: 'eth',
+    tron: 'trx',
+    polygon: 'matic',
+    bsc: 'bnb',
+    'bnb-smart-chain': 'bnb',
+    litecoin: 'ltc',
+    'bitcoin-cash': 'bch',
+    solana: 'sol',
+    dogecoin: 'doge',
+    ripple: 'xrp',
+    ton: 'ton',
+    cardano: 'ada',
+    avalanche: 'avax',
+    polkadot: 'dot'
+};
+
+/**
+ * The ticker a code ultimately refers to.
+ *
+ * The deposit catalogue uses bare tickers, but provider spellings such as `usdttrc20` reach the
+ * browser through older rows and cached responses. Reducing those to the token they start with
+ * means a USDT-on-TRON deposit still shows the Tether mark instead of a grey monogram.
+ */
+function resolveCode(code) {
+    const upper = String(code || '').trim().toUpperCase();
+    if (!upper) return '';
+    if (CURRENCY_META[upper] || COIN_FILES[upper]) return upper;
+    const composite = upper.match(/^(USDT|USDC|BTC|ETH)([A-Z0-9]+)$/);
+    if (composite) return composite[1];
+    return upper;
 }
 
 function getCurrencyMeta(code) {
-    const upperCode = code?.toUpperCase();
-    return CURRENCY_META[upperCode] || { label: code, symbol: code, color: '#6B7280' };
+    const resolved = resolveCode(code);
+    const meta = CURRENCY_META[resolved];
+    if (meta) return { ...meta, code: resolved };
+    return { label: String(code || ''), symbol: String(code || '').toUpperCase(), color: '#6B7280', code: resolved };
 }
 
-function getCryptoIconDataUrl(code) {
-    const svg = getCryptoIcon(code);
-    if (!svg) return null;
-    return 'data:image/svg+xml;base64,' + btoa(svg);
+/** `/crypto/bitcoin.svg` for `BTC`, or null when there is no artwork for the code. */
+function getCryptoIconUrl(code) {
+    const file = COIN_FILES[resolveCode(code)];
+    return file ? `/crypto/${file}.svg` : null;
 }
 
-function getNetworkIconDataUrl(code) {
-    const svg = getNetworkIcon(code);
-    if (!svg) return null;
-    return 'data:image/svg+xml;base64,' + btoa(svg);
+/** The chain mark for a payout network identifier such as `ethereum` or `bitcoin-cash`. */
+function getNetworkIconUrl(code) {
+    const key = String(code || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!key) return null;
+    if (NETWORK_FILES[key]) return `/crypto/${NETWORK_FILES[key]}.svg`;
+    // A provider may name a network `ethereum-erc20` or `tron-trc20`; the chain is the first
+    // segment, and that is the part the icon belongs to.
+    const head = key.split('-')[0];
+    if (NETWORK_FILES[head]) return `/crypto/${NETWORK_FILES[head]}.svg`;
+    return getCryptoIconUrl(head);
 }
 
-// Deterministic color for fallback monograms
+/** Deterministic colour for a monogram when a code has no artwork. */
 function getDeterministicColor(str) {
     let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-        hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    const text = String(str || '');
+    for (let i = 0; i < text.length; i += 1) {
+        hash = text.charCodeAt(i) + ((hash << 5) - hash);
     }
-    
     const colors = [
         '#F7931A', '#627EEA', '#BFBBBB', '#8DC351', '#9945FF',
         '#C2A633', '#23292F', '#0033AD', '#E84142', '#F3BA2F',
-        '#E6007A', '#8247E5', '#0088CC', '#FF0000', '#2775CA',
-        '#26A17B', '#8DC351', '#FF0000', '#0055AA'
+        '#E6007A', '#8247E5', '#0088CC', '#FF060A', '#2775CA',
+        '#26A17B'
     ];
-    
     return colors[Math.abs(hash) % colors.length];
 }
 
-// Get monogram (1-3 chars) for fallback
+/** One to three characters for a fallback tile. */
 function getMonogram(code) {
-    const upper = code?.toUpperCase() || '';
-    if (upper.length <= 3) return upper;
-    // For longer codes, take first 3 chars
-    return upper.slice(0, 3);
+    const upper = String(code || '').toUpperCase();
+    return upper.length <= 3 ? upper : upper.slice(0, 3);
 }
 
-// Export for module usage
+// Legacy names kept as aliases so a page that has not been updated yet still gets a working URL
+// rather than `undefined`. They return paths now, not data URLs; every current caller uses
+// `getCryptoIconUrl` / `getNetworkIconUrl` directly.
+const getCryptoIcon = getCryptoIconUrl;
+const getNetworkIcon = getNetworkIconUrl;
+const getCryptoIconDataUrl = getCryptoIconUrl;
+const getNetworkIconDataUrl = getNetworkIconUrl;
+
+const catalogue = {
+    CURRENCY_META,
+    COIN_FILES,
+    NETWORK_FILES,
+    getCryptoIcon,
+    getNetworkIcon,
+    getCryptoIconUrl,
+    getNetworkIconUrl,
+    getCryptoIconDataUrl,
+    getNetworkIconDataUrl,
+    getCurrencyMeta,
+    getDeterministicColor,
+    getMonogram
+};
+
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {
-        CRYPTO_ICONS,
-        NETWORK_ICONS,
-        CURRENCY_META,
-        getCryptoIcon,
-        getNetworkIcon,
-        getCurrencyMeta,
-        getCryptoIconDataUrl,
-        getNetworkIconDataUrl,
-        getDeterministicColor,
-        getMonogram
-    };
+    module.exports = catalogue;
 }
 
-// Also expose globally
 if (typeof window !== 'undefined') {
-    window.CryptoIcons = {
-        getCryptoIcon,
-        getNetworkIcon,
-        getCurrencyMeta,
-        getCryptoIconDataUrl,
-        getNetworkIconDataUrl,
-        getDeterministicColor,
-        getMonogram
-    };
+    window.CryptoIcons = catalogue;
 }

@@ -1,6 +1,7 @@
 const { createHash, randomInt, timingSafeEqual } = require('node:crypto');
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
+const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 /**
  * Six-digit email verification.
@@ -107,7 +108,12 @@ function buildMessage({ code, minutes = CODE_LIFETIME_MINUTES }) {
     const shared = {
         heading: 'Confirm your email',
         intro: 'Enter this 6-digit code to finish creating your RewardZone account.',
-        blocks
+        blocks,
+        action: (() => {
+            const base = resolvePublicSiteUrl();
+            const url = base?.ok && base.baseUrl ? String(base.baseUrl).replace(/\/+$/, '') : '';
+            return url ? { label: 'Open RewardZone', url, note: 'Enter the code above on the site to confirm your email.' } : null;
+        })()
     };
 
     return {

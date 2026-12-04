@@ -1,5 +1,7 @@
 const pool = require('../config/db');
 const { PAYMENT_STATUSES, PAYOUT_STATUSES } = require('./nowPayments');
+const { awardXp, XP_SOURCES, calculateDepositXp } = require('./levels');
+const { formatUsd } = require('./money');
 
 /**
  * The only provider statuses that credit a balance.
@@ -124,7 +126,7 @@ async function creditConfirmedDeposit(client, deposit, description) {
              updated_at = NOW(),
              provider_payment_id = COALESCE(provider_payment_id, $2)
          WHERE id = $1 AND credited_at IS NULL
-         RETURNING user_id, amount`,
+         RETURNING user_id, amount, asset_code, COALESCE(actually_paid, pay_amount, 0) AS coin_amount`,
         [deposit.id, deposit.provider_payment_id || null]
     );
 
@@ -132,7 +134,7 @@ async function creditConfirmedDeposit(client, deposit, description) {
         return { credited: false, amount: null };
     }
 
-    const { user_id: userId, amount } = claimed.rows[0];
+    const { user_id: userId, amount, asset_code: assetCode, coin_amount: coinAmount } = claimed.rows[0];
 
     const balanceUpdate = await client.query(
         'UPDATE users SET balance = balance + $1 WHERE id = $2',
@@ -141,6 +143,17 @@ async function creditConfirmedDeposit(client, deposit, description) {
 
     if (balanceUpdate.rowCount !== 1) {
         throw new Error(`Deposit ${deposit.id} was claimed but user ${userId} could not be credited.`);
+    }
+
+    // Award XP for deposit
+    try {
+        const xpAmount = await calculateDepositXp(amount);
+        if (xpAmount > 0) {
+            await awardXp(userId, XP_SOURCES.DEPOSIT, xpAmount, deposit.id, `Deposit of ${formatUsd(amount)}`, client);
+        }
+    } catch (xpError) {
+        // Log but don't fail the deposit
+        console.error('Failed to award XP for deposit:', xpError.message);
     }
 
     const ledgerInsert = await client.query(
@@ -157,6 +170,22 @@ async function creditConfirmedDeposit(client, deposit, description) {
 
     if (ledgerInsert.rowCount !== 1) {
         throw new Error(`Deposit ${deposit.id} conflicts with an existing ledger entry for ${deposit.ledger_source_id}.`);
+    }
+
+    // Keep per-coin holdings in sync with confirmed crypto deposits
+    const normalizedAsset = String(assetCode || '').trim().toUpperCase();
+    const numericCoin = Number(coinAmount);
+    const numericFiat = Number(amount);
+    if (normalizedAsset && normalizedAsset !== 'USD' && Number.isFinite(numericCoin) && numericCoin > 0) {
+        await client.query(
+            `INSERT INTO user_coin_balances (user_id, asset_code, amount, fiat_amount, updated_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (user_id, asset_code) DO UPDATE
+             SET amount = user_coin_balances.amount + EXCLUDED.amount,
+                 fiat_amount = COALESCE(user_coin_balances.fiat_amount, 0) + EXCLUDED.fiat_amount,
+                 updated_at = NOW()`,
+            [userId, normalizedAsset, numericCoin, Number.isFinite(numericFiat) ? numericFiat : null]
+        );
     }
 
     return { credited: true, amount };

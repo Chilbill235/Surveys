@@ -15,8 +15,9 @@ const {
     CODE_LIFETIME_MINUTES,
     MAX_ATTEMPTS
 } = require('../services/verificationEmail');
-const { resolvePublicBaseUrl } = require('../services/publicBaseUrl');
+const { resolvePublicSiteUrl } = require('../services/publicBaseUrl');
 const { sendMagicLinkEmail } = require('../services/magicLinkEmail');
+const ipBan = require('../services/ipBan');
 const passkeys = require('../services/passkeys');
 const eventNotifications = require('../services/eventNotifications');
 const {
@@ -319,7 +320,7 @@ function resetTokenFromBody(body) {
  * headers.
  */
 function buildResetUrl(token) {
-    const publicBaseUrl = resolvePublicBaseUrl();
+    const publicBaseUrl = resolvePublicSiteUrl();
     if (!publicBaseUrl.ok) return null;
     const url = new URL('/reset-password', publicBaseUrl.baseUrl);
     url.hash = `token=${token}`;
@@ -437,6 +438,10 @@ const authController = {
         }
         if (!isValidUsername(username)) {
             return res.status(400).json({ error: USERNAME_ADVICE, field: 'username' });
+        }
+        // A banned network cannot create a new account to get around a ban.
+        if (await ipBan.isIpBanned(clientIp(req))) {
+            return res.status(403).json({ error: 'This network has been blocked. Contact support if you believe this is a mistake.' });
         }
         if (!process.env.JWT_SECRET) {
             return res.status(503).json({ error: 'Account login is not configured.' });
@@ -820,6 +825,12 @@ await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.co
             return res.status(503).json({ error: 'Account login is not configured.' });
         }
 
+        // A network that has been banned (because a banned account kept trying to get
+        // back in) cannot sign in at all, before any credential work is done.
+        if (await ipBan.isIpBanned(clientIp(req))) {
+            return res.status(403).json({ error: 'This network has been blocked. Contact support if you believe this is a mistake.' });
+        }
+
         try {
             // One query, one index. The email unique index and the username unique index
             // (migration 035) both lower-case their key, so `LOWER(...)` matches whichever the
@@ -836,6 +847,12 @@ await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.co
             // so the response time does not reveal registration status.
             const matches = await verifyPassword(password, user?.password_hash);
             if (!user || !matches || user.is_banned) {
+                // A banned account trying to sign in is the signal to block its network:
+                // the account is already dead, so the only thing left to stop is a new one
+                // being created from the same place.
+                if (user?.is_banned) {
+                    await ipBan.banIp(clientIp(req), 'banned account sign-in attempt');
+                }
                 // Rate limiting lives here, not in middleware, so only a failed credential
                 // check counts against the budget. Successful logins and the 403 path for
                 // an unconfirmed account must not consume an attempt: a user retrying their

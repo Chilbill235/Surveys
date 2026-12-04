@@ -364,7 +364,7 @@ const expectations = [
     ['phone', '.topbar', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr) auto', 'laptop 1280': 'minmax(0, 1fr) auto' }],
     ['phone', '.topbar', 'grid-template-rows', { 'phone 390 (modern)': 'auto auto', 'laptop 1280': 'auto auto' }],
     ['phone', '.topbar > .account-tools', 'grid-column', { 'phone 390 (modern)': '2', 'laptop 1280': '2' }],
-    ['phone', '.topbar > .live-indicator', 'grid-row', { 'laptop 1280': '2' }],
+    ['phone', '.topbar > .live-indicator', 'grid-row', { 'laptop 1280': '1' }],
 
     // The navigation sat 8px left of true centre on every width and every page that has both a
     // nav and an account cluster. `justify-self: center` centres the *margin box*, and the nav
@@ -474,7 +474,7 @@ const expectations = [
 // The status indicator moves to row 3 because the clock took row 2. It is normally absent -- a
 // signed-out visitor has nothing to be live about -- so it costs the header a row only when it is
 // actually showing.
-['phone', '.topbar > .live-indicator', 'grid-row', { 'phone 390 (modern)': '3', 'laptop 1280': '2' }],
+['phone', '.topbar > .live-indicator', 'grid-row', { 'phone 390 (modern)': '3', 'laptop 1280': '1' }],
 
     // There is no header nav on any page any more -- the links it held are in the account menu --
     // so there is nothing to hide at 720px. Asserted as absent rather than as `display: none`

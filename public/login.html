@@ -55,7 +55,7 @@
             <div class="login-heading">
                 <p class="eyebrow">Account</p>
                 <h1 id="account-title">Welcome back</h1>
-                <p class="body-text is-muted">Sign in to see your balance, complete offers, and move money.</p>
+                <p class="body-text is-muted" id="account-subtitle">Sign in to see your balance, complete offers, and move money.</p>
             </div>
 
             <div class="auth-mode" role="tablist" aria-label="Account access">
@@ -124,7 +124,7 @@
 <div class="auth-row" id="account-terms-row" hidden>
     <label class="check-row" for="account-terms">
         <input type="checkbox" id="account-terms">
-        <span>I agree to the <a href="/terms">Terms &amp; Conditions</a> and the <a href="/privacy">Privacy Policy</a></span>
+        <span>I agree to the <a href="/terms" data-legal-doc="terms">Terms &amp; Conditions</a> and the <a href="/privacy" data-legal-doc="privacy">Privacy Policy</a></span>
     </label>
 </div>
 
@@ -207,5 +207,31 @@
             <a href="/">Back to the home page</a>
         </p>
     </main>
+
+    <dialog class="legal-modal" id="legal-modal" aria-labelledby="legal-modal-title">
+        <div class="dialog-panel legal-modal-panel">
+            <div class="legal-modal-head">
+            <div class="legal-modal-title-group">
+                <p class="eyebrow">Legal agreement</p>
+                <h2 id="legal-modal-title">Terms &amp; Conditions</h2>
+            </div>
+            <button type="button" class="legal-modal-close" id="legal-modal-close" aria-label="Close legal dialog">&times;</button>
+        </div>
+        <div class="legal-modal-tabs" role="tablist" aria-label="Legal documents">
+            <button type="button" class="legal-modal-tab is-active" role="tab" aria-selected="true" data-legal-tab="terms">Terms &amp; Conditions</button>
+            <button type="button" class="legal-modal-tab" role="tab" aria-selected="false" data-legal-tab="privacy">Privacy Policy</button>
+        </div>
+        <div class="legal-modal-body" id="legal-modal-body" tabindex="0">
+            <p class="legal-modal-loading">Loading document&hellip;</p>
+        </div>
+        <div class="legal-modal-foot">
+            <p class="legal-modal-note">Accepting confirms you have read both the Terms &amp; Conditions and Privacy Policy.</p>
+            <div class="legal-modal-actions">
+                <button type="button" class="button button-ghost" id="legal-modal-cancel">Close</button>
+                <button type="button" class="button button-accent" id="legal-modal-accept">I Agree &amp; Accept</button>
+            </div>
+        </div>
+        </div>
+    </dialog>
 </body>
 </html>

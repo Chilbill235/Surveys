@@ -201,14 +201,23 @@ function sendHtml(res, fileName) {
     });
 }
 
-app.get('/', (req, res) => sendHtml(res, 'home.html'));
+// The casino is the whole product now: the lobby and every individual game are the
+// one `index.html` document, and `casino.js` decides which to paint from the path.
+// `/casino/originals` is the lobby; `/casino/originals/<slug>` is a single game.
+// Keeping one document means one header, one cashier, one set of dialogs to keep
+// correct rather than a copy per game.
+app.get(['/casino/originals', '/casino/originals/'], (req, res) => sendHtml(res, 'index.html'));
 
-// The trailing-slash form is accepted for each of these because a URL a user
-// types by hand often ends in one, and Express's exact-match routing would
-// otherwise send it to the catch-all 404. `express.static` below does not save
-// it: the directory form looks for `offers/index.html`, which does not exist.
-app.get(['/offers', '/offers/'], (req, res) => {
+// A single original game. The slug is validated client-side against the known game
+// list; an unknown slug renders the lobby rather than a dead page.
+app.get(['/casino/originals/:game', '/casino/originals/:game/'], (req, res) => {
     sendHtml(res, 'index.html');
+});
+
+// The bare `/` and the legacy `/offers` both resolve to the casino lobby so old
+// links and bookmarks land on the product rather than a 404.
+app.get(['/', '/offers', '/offers/'], (req, res) => {
+    res.redirect(301, '/casino/originals');
 });
 
 app.get(['/reset-password', '/reset-password/'], (req, res) => {
@@ -326,7 +335,7 @@ app.get([
 // visitor who must sign in could see the page they are signing in to reach, and could stay
 // on it. `login.html` is the sign-in screen and nothing else: no page content behind it, and
 // no close control to dismiss.
-app.get(['/identity/u/login', '/identity/user/login/'], (req, res) => {
+app.get(['/identity/u/login', '/identity/u/login/'], (req, res) => {
     sendHtml(res, 'login.html');
 });
 
@@ -345,7 +354,7 @@ app.get(['/identity/u/login', '/identity/user/login/'], (req, res) => {
  * rather than a second copy of the page, so the address is shareable and the behaviour is
  * decided in one place (`checkReferralLinkReturn`).
  */
-app.get(['/identity/u/register', '/identity/user/register/'], (req, res) => {
+app.get(['/identity/u/register', '/identity/u/register/'], (req, res) => {
     // The query string is carried through, merged rather than appended. Appending with a second
     // `?` produces `/u/login?mode=register?ref=CODE`, which the browser parses as one parameter
     // named `mode` with a value of `register?ref=CODE` -- the code silently vanishes, and the
@@ -382,6 +391,34 @@ app.get(['/login', '/login/'], (req, res) => {
     const queryAt = req.originalUrl.indexOf('?');
     const search = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
     res.redirect(301, `/identity/u/login${search}`);
+});
+
+/**
+ * `/u/login` is the address every footer on the site still links to.
+ *
+ * The sign-in page has moved twice: it was `/login`, then `/u/login`, and now
+ * `/identity/u/login`. Each move left a redirect for the address before it, but the middle one
+ * was missed -- so the "Sign in" link at the bottom of every page, and a `next=` return address
+ * written by an older session gate, all landed on a 404. The route is a redirect rather than a
+ * second document so there is still one canonical sign-in URL, and the query string rides along
+ * because `?next=` is what returns a visitor to the page they were trying to read.
+ *
+ * Not limited to `GET /u/login/` either: a link typed with a trailing slash has to reach the same
+ * place rather than becoming a third address for the same page.
+ */
+app.get(['/u/login', '/u/login/'], (req, res) => {
+    const queryAt = req.originalUrl.indexOf('?');
+    const search = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
+    res.redirect(301, `/identity/u/login${search}`);
+});
+
+// The same compatibility hop for the registration address, which is quoted in older referral
+// links and in the frontend's own comments as `/u/register?ref=CODE`. The query string carries
+// the referral code, so it is preserved exactly rather than rebuilt.
+app.get(['/u/register', '/u/register/'], (req, res) => {
+    const queryAt = req.originalUrl.indexOf('?');
+    const search = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
+    res.redirect(301, `/identity/u/register${search}`);
 });
 
 // `login.html` is a real file in the public directory, so static would serve it directly at
@@ -422,7 +459,7 @@ app.get('/aml.html', (req, res) => res.redirect(301, '/aml'));
 // `/index.html` is a valid file in the public directory and static would serve
 // it directly, bypassing the route above. Redirected so the catalog has one
 // canonical URL and any tracking that lands on the file form goes through it.
-app.get('/index.html', (req, res) => res.redirect(301, '/offers'));
+app.get('/index.html', (req, res) => res.redirect(301, '/casino/originals'));
 
 // Same problem, same answer, for the history page. `/account` absorbed it: it serves
 // `account.html`, which already loads `history.js` and owns `#history-list` and the

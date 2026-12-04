@@ -5,12 +5,48 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('../services/publi
 const { amountsMatch, formatUsd } = require('../services/money');
 const nowPayments = require('../services/nowPayments');
 const depositAssets = require('../services/depositAssets');
-const { findWallet, findWalletByParentPaymentId, findWalletByPaymentId, saveMintedAddress, openRepeatDeposit } = require('../services/depositAddresses');
+const { findWallet, findWalletByParentPaymentId, findWalletByPaymentId, findWalletByPayAddress, saveMintedAddress, openRepeatDeposit } = require('../services/depositAddresses');
 const { applyPayoutCallback } = require('../services/autoPayouts');
 const { notifyDepositInstructions, notifyDepositCredited, notifyDepositFailed } = require('../services/depositEmails');
 const eventNotifications = require('../services/eventNotifications');
 const ipnLog = require('../services/ipnLog');
 const { realCredential, placeholderProblems } = require('../services/credentials');
+
+// Gambling limits from owner config (gambling_limits table), with app defaults as fallback.
+let _gwLimits = null;
+let _gwLimitsTs = 0;
+const GW_LIMITS_TTL_MS = 2000; // re-fetch at most once every two seconds
+
+async function _ensureGwLimits() {
+    const now = Date.now();
+    if (_gwLimits && now < _gwLimitsTs + GW_LIMITS_TTL_MS) return;
+    try {
+        // `pool.query` resolves to a Result object, not an array: `const [gl] = ...`
+        // throws "is not iterable" and silently used the defaults, so the owner's
+        // deposit limits were never enforced.
+        const gl = await pool.query(
+            `SELECT min_deposit, min_withdrawal, max_withdrawal FROM gambling_limits WHERE id = 1`
+        );
+        if (gl && gl.rows && gl.rows.length > 0) {
+            const row = gl.rows[0];
+            const storedMinDeposit = Number(row.min_deposit);
+            const storedMinWithdrawal = Number(row.min_withdrawal);
+            const storedMaxWithdrawal = Number(row.max_withdrawal);
+            _gwLimits = {
+                minDeposit: Number.isFinite(storedMinDeposit) && storedMinDeposit > 0 ? storedMinDeposit : 1,
+                minWithdrawal: Number.isFinite(storedMinWithdrawal) && storedMinWithdrawal > 0 ? storedMinWithdrawal : 1,
+                maxWithdrawal: Number.isFinite(storedMaxWithdrawal) && storedMaxWithdrawal > 0 ? storedMaxWithdrawal : 10000,
+            };
+        } else {
+            _gwLimits = { minDeposit: 1, minWithdrawal: 1, maxWithdrawal: 10000 };
+        }
+        _gwLimitsTs = now;
+    } catch (e) {
+        console.warn('_ensureGwLimits fetch failed, using defaults:', e.message);
+        _gwLimits = { minDeposit: 1, minWithdrawal: 1, maxWithdrawal: 10000 };
+        _gwLimitsTs = now;
+    }
+}
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -357,23 +393,17 @@ async function fetchCryptoDepositOptions() {
         if (effectiveMax > largest) largest = effectiveMax;
     });
 
+    await _ensureGwLimits();
+    const effectiveMinDeposit = Math.max(MIN_DEPOSIT_USD, _gwLimits?.minDeposit ?? MIN_DEPOSIT_USD);
+
     return {
         cryptoCurrencies: currencies,
-        // Always $1.
-        //
-        // The provider's per-coin floors used to be reported here, and they were the reason a $1
-        // deposit looked impossible: every coin in the catalogue quoted the same $18.57, because
-        // it is the provider's floor for a pair this app never negotiates. It is not this app's
-        // minimum and it never was -- the app's own floor is $1 and the address it issues is
-        // permanent, so anything that arrives is credited.
-        //
-        // The provider still refuses a payment below its own floor when it is asked to move the
-        // money, and that refusal comes back with the figure in it. Reporting the figure here
-        // instead turned a working deposit form into one that looked broken for $17 of every $18
-        // someone tried to send.
-        appMinimumUsd: MIN_DEPOSIT_USD,
+        // Always $1.  The owner may raise this via the Gambling limits panel.
+        // Reporting the owner-set floor prevents a form that looks broken when the
+        // owner has configured a $4 minimum, for example.
+        appMinimumUsd: effectiveMinDeposit,
         appMaximumUsd: MAX_DEPOSIT_USD,
-        minimumUsd: MIN_DEPOSIT_USD,
+        minimumUsd: effectiveMinDeposit,
         maximumUsd: MAX_DEPOSIT_USD,
         // The per-coin windows are still returned, because they are what the provider will
         // actually accept and a reader planning a large deposit is better served knowing it.
@@ -487,6 +517,16 @@ async function providerOptions(req, res) {
             cryptoAvailable: cryptoLive,
             callbacksReachable,
             publicBaseUrl: publicBaseUrl.ok ? publicBaseUrl.baseUrl.origin : null,
+            assets: (crypto.cryptoCurrencies || []).map((code) => {
+                const asset = depositAssets.assetForCode(code);
+                return {
+                    code: asset?.code || String(code).toUpperCase(),
+                    providerCode: String(code).toLowerCase(),
+                    label: asset?.label || String(code).toUpperCase(),
+                    symbol: asset?.symbol || String(code).toUpperCase(),
+                    networks: asset?.network ? [asset.network] : [],
+                };
+            }),
             ...crypto,
         });
     } catch (error) {
@@ -682,30 +722,47 @@ async function findResumableDeposit(userId, assetCode, amount) {
  * briefly unreadable does not turn into a payment creation it will refuse.
  */
 async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, cryptoOptions }) {
-    const quotedMinimum = Number(cryptoOptions?.minimums?.[payCurrency]);
-    const priceAmount = Number.isFinite(quotedMinimum) && quotedMinimum > 0
-        ? quotedMinimum
-        : MIN_CRYPTO_DEPOSIT_USD;
+    const liveMinUsd = await nowPayments.getCoinMinimumUsd(payCurrency).catch(() => null);
+    const quotedMinimum = Number(liveMinUsd ?? cryptoOptions?.minimums?.[payCurrency]);
+    const initialPrice = Math.max(5, Math.ceil((Number.isFinite(quotedMinimum) && quotedMinimum > 0 ? quotedMinimum : 5) * 1.15));
+    const ipnCallbackUrl = new URL('/api/payments/nowpayments/ipn', appBaseUrl).toString();
+    const orderId = `perm_${userId}_${payCurrency}`;
 
-    let payment;
-    try {
-        payment = await nowPayments.createPayment({
-            priceAmount,
-            priceCurrency: 'usd',
-            payCurrency,
-            // Namespaced and deliberately non-numeric. There is no `deposits` row for this call to
-            // name, and it would be wrong to invent one: `deposits.id` and `users.id` are different
-            // sequences, so passing a bare user id here would produce an `order_id` that looks
-            // like a deposit and resolves to somebody else's row. `wallet-<user>` is honest about
-            // what it is, survives a lookup being attempted by a future reader, and shows as
-            // something in the provider dashboard instead of the literal "undefined" that an
-            // omitted field produces.
-            orderId: `wallet-${userId}`,
-            orderDescription: 'RewardZone permanent deposit address',
-            ipnCallbackUrl: new URL('/api/payments/nowpayments/ipn', appBaseUrl).toString(),
-        });
-    } catch (error) {
-        console.error(`Could not mint a permanent ${payCurrency.toUpperCase()} address:`, error.message);
+    const attempts = [
+        { priceAmount: initialPrice },
+        { priceAmount: Math.max(initialPrice * 2, 25), isFixedRate: false, isFeePaidByUser: false },
+        { priceAmount: Math.max(initialPrice * 3, 50), isFixedRate: false, isFeePaidByUser: false }
+    ];
+
+    let payment = null;
+    let lastError = null;
+    for (const attempt of attempts) {
+        try {
+            payment = await nowPayments.createPayment({
+                priceAmount: attempt.priceAmount,
+                priceCurrency: 'usd',
+                payCurrency,
+                orderId,
+                orderDescription: 'RewardZone permanent deposit address',
+                ipnCallbackUrl,
+                ...(attempt.isFixedRate !== undefined ? { isFixedRate: attempt.isFixedRate } : {}),
+                ...(attempt.isFeePaidByUser !== undefined ? { isFeePaidByUser: attempt.isFeePaidByUser } : {})
+            });
+            break;
+        } catch (error) {
+            lastError = error;
+            if (error?.statusCode && error.statusCode !== 400 && error.statusCode !== 422) {
+                break;
+            }
+        }
+    }
+
+    if (!payment) {
+        console.error(
+            `Could not mint a permanent ${payCurrency.toUpperCase()} address:`,
+            lastError?.message || 'Unknown error',
+            lastError?.providerResponse || ''
+        );
         return { status: 502, error: 'That deposit address could not be created. Try again shortly.' };
     }
 
@@ -727,6 +784,9 @@ async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, crypt
         status: 201,
         body: {
             permanent: true,
+            isPermanent: true,
+            minDepositUsd: 1,
+            currency: wallet.currency.toLowerCase(),
             depositId: wallet.id,
             providerPaymentId: wallet.nowpayments_wallet_id,
             payAddress: wallet.deposit_address,
@@ -769,6 +829,9 @@ async function listDepositAddresses(req, res) {
             // `addresses` rather than `wallets`: the response shape is the client's, and "wallet"
             // names the table rather than the thing being asked for.
             addresses: await Promise.all(result.rows.map(async (row) => ({
+                isPermanent: true,
+                minDepositUsd: 1,
+                currency: row.currency.toLowerCase(),
                 assetCode: row.currency,
                 payAddress: row.deposit_address,
                 providerPaymentId: row.nowpayments_wallet_id,
@@ -787,22 +850,64 @@ async function listDepositAddresses(req, res) {
     }
 }
 
+async function depositEstimate(req, res) {
+    const currency = String(req.query.currency || '').trim().toLowerCase();
+    if (!currency || !REVIEWED_DEPOSIT_CURRENCIES.has(currency)) {
+        return res.status(400).json({ error: 'Choose a supported cryptocurrency.' });
+    }
+    if (!nowPayments.isConfigured() || !nowPayments.isTrustedBaseUrl()) {
+        return res.json({
+            currency,
+            minDepositUsd: 1,
+            oneUsdInCrypto: null,
+            networkMinUsd: null,
+            aboveOneUsd: false,
+        });
+    }
+    try {
+        const [oneUsdInCrypto, liveMinUsd] = await Promise.all([
+            nowPayments.convertToFiat(1, 'usd', currency).catch(() => null),
+            nowPayments.getCoinMinimumUsd(currency).catch(() => null),
+        ]);
+        const networkMinUsd = Number.isFinite(Number(liveMinUsd)) && Number(liveMinUsd) > 0
+            ? Number(liveMinUsd)
+            : null;
+        return res.json({
+            currency,
+            minDepositUsd: 1,
+            oneUsdInCrypto: Number.isFinite(Number(oneUsdInCrypto)) && Number(oneUsdInCrypto) > 0
+                ? Number(oneUsdInCrypto)
+                : null,
+            networkMinUsd,
+            aboveOneUsd: networkMinUsd !== null && networkMinUsd > 1,
+        });
+    } catch (error) {
+        console.error(`Could not estimate ${currency} deposit rate:`, error.message);
+        return res.json({
+            currency,
+            minDepositUsd: 1,
+            oneUsdInCrypto: null,
+            networkMinUsd: null,
+            aboveOneUsd: false,
+        });
+    }
+}
+
 async function createDeposit(req, res) {
     const method = String(req.body.method || '').toLowerCase();
     const payCurrency = String(req.body.currency || '').toLowerCase();
     if (method !== 'crypto') {
         return res.status(400).json({ error: 'Choose a supported deposit method.' });
     }
-    // Crypto has no app-level minimum. The provider is the only party that knows what it will
-    // actually accept, and its answer moves per read, per payment method and per network
-    // condition. A hard floor in this file was a guess that quietly blocked deposits the
-    // provider would have taken -- and the user saw a form that would not submit, with nothing
-    // explaining why.
+    // Enforce the effective minimum deposit: the owner-configured limit
+    // (gambling_limits.min_deposit) wins when set above the app default.
+    await _ensureGwLimits();
+    const minDepositUsd = Math.max(MIN_DEPOSIT_USD, _gwLimits?.minDeposit ?? MIN_DEPOSIT_USD);
     const supplied = req.body.amount;
     const hasAmount = !(supplied === undefined || supplied === null || supplied === '');
     const parsed = hasAmount ? Number(String(supplied).trim()) : null;
-    if (hasAmount && (!/^\d+(\.\d{1,2})?$/.test(String(supplied).trim()) || parsed < MIN_CRYPTO_DEPOSIT_USD || parsed > MAX_DEPOSIT_USD)) {
-        return res.status(400).json({ error: `Deposit must be between $${formatUsd(MIN_CRYPTO_DEPOSIT_USD)} and $${formatUsd(MAX_DEPOSIT_USD)}.` });
+    if (hasAmount && (!/^\d+(\.\d{1,2})?$/.test(String(supplied).trim()) || parsed < minDepositUsd || parsed > MAX_DEPOSIT_USD)) {
+        return res.status(400).json({ error: `Deposit must be between $${formatUsd(minDepositUsd)} and $${formatUsd(MAX_DEPOSIT_USD)}.` });
     }
     const amount = parsed;
 
@@ -919,6 +1024,9 @@ async function createDeposit(req, res) {
         if (saved) {
             return res.status(200).json({
                 permanent: true,
+                isPermanent: true,
+                minDepositUsd: 1,
+                currency: saved.currency.toLowerCase(),
                 depositId: null,
                 providerPaymentId: saved.nowpayments_wallet_id,
                 payAddress: saved.deposit_address,
@@ -1295,63 +1403,171 @@ async function nowPaymentsIpn(req, res) {
     //
     // A parent that resolves to nothing is not attributable to anyone here, and is acknowledged
     // rather than rejected: a 4xx puts the callback on the provider's retry schedule forever.
-    const fromPermanentAddress = hasParentPayment(ipn.parent_payment_id)
+    let fromPermanentAddress = hasParentPayment(ipn.parent_payment_id)
         ? await findWalletByParentPaymentId(ipn.parent_payment_id)
-        : (!/^\d+$/.test(depositId) ? await findWalletByPaymentId(paymentId) : null);
+        : null;
+    if (!fromPermanentAddress && ipn.pay_address) {
+        fromPermanentAddress = await findWalletByPayAddress(ipn.pay_address);
+    }
+    if (!fromPermanentAddress && !/^\d+$/.test(depositId)) {
+        fromPermanentAddress = await findWalletByPaymentId(paymentId);
+    }
 
     if (fromPermanentAddress) {
         const owner = fromPermanentAddress;
-        let opened;
-        try {
-            opened = await openRepeatDeposit(owner, {
-                providerPaymentId: paymentId,
-                usdAmount: ipn.price_amount,
-                coinAmount: ipn.pay_amount
+
+        // Only credit balances when payment_status === 'finished'. Acknowledge intermediate
+        // statuses (waiting, confirming, confirmed, sending, partially_paid, etc.) with 200 OK.
+        if (paymentStatus !== 'finished') {
+            ipnLog.record({
+                outcome: 'accepted',
+                detail: `Acknowledged non-finished status (${paymentStatus}) for permanent address.`,
+                paymentId,
+                orderId: depositId,
+                status: paymentStatus,
             });
-        } catch (error) {
-            console.error(`Could not open a deposit for payment ${paymentId}:`, error.message);
-            return refuse(500, 'Deposit could not be recorded.');
-        }
-        if (!opened.ok) {
-            if (opened.uncreditable) {
-                // Acknowledged, not retried. The answer will never change, so a 5xx would leave the
-                // provider re-posting this callback until it gave up, and the money -- too small to
-                // credit -- would sit visible only in the provider's dashboard.
-                console.warn(`NOWPayments payment ${paymentId} is below the credit minimum: ${opened.reason}`);
-                ipnLog.record({ outcome: 'refused', detail: opened.reason, paymentId, status: paymentStatus });
-                return res.status(200).send('OK');
-            }
-            // Answered 500 so the provider retries. Money that arrived with nothing recording it is
-            // the worst state this handler can be in, and a 200 would tell the provider to stop asking.
-            console.error(`NOWPayments payment ${paymentId} could not be recorded: ${opened.reason}`);
-            ipnLog.record({ outcome: 'refused', detail: opened.reason, paymentId, status: paymentStatus });
-            return refuse(500, 'Deposit could not be recorded.');
+            return res.status(200).send('OK');
         }
 
-        // From here it is an ordinary deposit: the pipeline below settles it on the same terms as
-        // any other, including the `provider_payment_id` match, which the insert satisfied by
-        // construction, and the amount check, which passes because the row's amount *is* the amount
-        // the provider just reported.
-        depositId = String(opened.depositId);
+        // Idempotency check: if this paymentId was already recorded & credited, return 200 OK.
+        const existingDeposit = await pool.query(
+            `SELECT id, credited_at FROM deposits WHERE provider_payment_id = $1`,
+            [paymentId]
+        );
+        if (existingDeposit.rows.length > 0 && existingDeposit.rows[0].credited_at) {
+            ipnLog.record({
+                outcome: 'accepted',
+                detail: 'Duplicate finished IPN; already credited.',
+                paymentId,
+                orderId: String(existingDeposit.rows[0].id),
+                status: paymentStatus,
+            });
+            return res.status(200).send('OK');
+        }
+
+        // Compute USD credit strictly from actually_paid (never price_amount!).
+        const actuallyPaid = Number(ipn.actually_paid);
+        if (!Number.isFinite(actuallyPaid) || actuallyPaid <= 0) {
+            console.warn(`NOWPayments payment ${paymentId} finished with invalid actually_paid=${ipn.actually_paid}; ignoring.`);
+            ipnLog.record({ outcome: 'refused', detail: `actually_paid <= 0 (${ipn.actually_paid})`, paymentId, status: paymentStatus });
+            return res.status(200).send('OK');
+        }
+
+        const payCurrency = String(ipn.pay_currency || owner.currency || '').toLowerCase();
+        let usdCredited = await nowPayments.convertToFiat(actuallyPaid, payCurrency, 'usd');
+        if ((!Number.isFinite(usdCredited) || usdCredited <= 0) &&
+            String(ipn.outcome_currency || '').toLowerCase() === 'usd') {
+            const outcomeAmt = Number(ipn.outcome_amount);
+            if (Number.isFinite(outcomeAmt) && outcomeAmt > 0) usdCredited = outcomeAmt;
+        }
+        if (!Number.isFinite(usdCredited) || usdCredited <= 0) {
+            console.error(`NOWPayments payment ${paymentId}: could not compute USD credit for ${actuallyPaid} ${payCurrency}.`);
+            return refuse(500, 'Could not determine USD credit.');
+        }
+        usdCredited = Math.round(usdCredited * 100) / 100;
+        if (usdCredited < 1) {
+            console.warn(`NOWPayments payment ${paymentId} computed usdCredited=${usdCredited} < $1.00; ignoring.`);
+            ipnLog.record({ outcome: 'refused', detail: `usdCredited ${usdCredited} below $1.00 minimum`, paymentId, status: paymentStatus });
+            return res.status(200).send('OK');
+        }
+
+        let txClient;
+        let creditedResult = null;
+        let createdDepositId = null;
+        try {
+            txClient = await pool.connect();
+            await txClient.query('BEGIN');
+
+            const normalizedParent = hasParentPayment(ipn.parent_payment_id)
+                ? String(ipn.parent_payment_id).trim()
+                : null;
+            const insertRes = await txClient.query(
+                `INSERT INTO deposits
+                     (user_id, provider, provider_payment_id, parent_payment_id, user_wallet_id,
+                      amount, usd_credited, asset_code, deposit_address, currency_code,
+                      pay_amount, actually_paid, payin_extra_id, raw_payload, status)
+                 VALUES ($1, 'nowpayments', $2, $3, $4, $5, $5, $6, $7, 'USD', $8, $8, $9, $10, 'pending')
+                 ON CONFLICT (provider_payment_id) DO NOTHING
+                 RETURNING id`,
+                [
+                    owner.user_id,
+                    paymentId,
+                    normalizedParent,
+                    owner.id || null,
+                    usdCredited,
+                    owner.currency,
+                    owner.deposit_address,
+                    actuallyPaid,
+                    owner.payin_extra_id || null,
+                    JSON.stringify(ipn)
+                ]
+            );
+
+            if (insertRes.rows.length === 0) {
+                await txClient.query('COMMIT');
+                ipnLog.record({
+                    outcome: 'accepted',
+                    detail: 'Duplicate finished IPN; already recorded.',
+                    paymentId,
+                    status: paymentStatus,
+                });
+                return res.status(200).send('OK');
+            }
+
+            createdDepositId = insertRes.rows[0].id;
+            const txHash = nowPayments.depositTxHashFrom(ipn);
+            if (txHash) {
+                await txClient.query(
+                    'UPDATE deposits SET tx_hash = COALESCE(tx_hash, $1), updated_at = NOW() WHERE id = $2',
+                    [txHash, createdDepositId]
+                );
+            }
+
+            creditedResult = await creditConfirmedDeposit(txClient, {
+                id: createdDepositId,
+                ledger_source_id: `nowpayments:${paymentId}`,
+            }, 'Confirmed NOWPayments permanent-address deposit');
+
+            await txClient.query('COMMIT');
+        } catch (err) {
+            if (txClient) await txClient.query('ROLLBACK').catch(() => {});
+            console.error(`NOWPayments permanent deposit credit failed for ${paymentId}:`, err.message);
+            return refuse(500, 'Deposit could not be recorded.');
+        } finally {
+            if (txClient) txClient.release();
+        }
+
+        if (creditedResult?.credited && createdDepositId) {
+            notifyDepositCredited({ depositId: createdDepositId }).catch((error) => {
+                console.error(`Deposit ${createdDepositId}: receipt email failed:`, error.message);
+            });
+            eventNotifications.depositCredited({
+                userId: owner.user_id,
+                depositId: createdDepositId,
+                amount: creditedResult.amount ?? usdCredited,
+                creditedAt: creditedResult.credited_at ?? null
+            });
+        }
         ipnLog.record({
             outcome: 'accepted',
-            detail: opened.created
-                ? `Deposit opened as deposit ${depositId} from the permanent address.`
-                : `Deposit already open as deposit ${depositId}.`,
+            detail: `Permanent-address deposit ${createdDepositId} credited ${usdCredited.toFixed(2)}.`,
+            paymentId,
+            orderId: String(createdDepositId),
+            status: paymentStatus,
+        });
+        return res.status(200).send('OK');
+    } else if (!/^\d+$/.test(depositId)) {
+        // No matching UserDepositAddress found and not a legacy numeric deposit id:
+        // log a warning and return 200 OK so we never guess or assign to another user.
+        console.warn(`NOWPayments IPN: no matching permanent address found for payment_id=${paymentId}, parent_payment_id=${ipn.parent_payment_id || 'none'}, pay_address=${ipn.pay_address ? 'present' : 'none'}.`);
+        ipnLog.record({
+            outcome: 'accepted',
+            detail: `Ignored unattributed IPN (no matching permanent address).`,
             paymentId,
             orderId: depositId,
             status: paymentStatus,
         });
-    } else if (!/^\d+$/.test(depositId)) {
-        // A first payment is identified by this app's own deposit id. Checked here rather than
-        // above because a payment to a permanent address carries the *minting* payment as its
-        // `order_id`, or none at all, and rejecting it before the branch above would make every
-        // such payment unprocessable and retry forever.
-        return refuse(
-            400,
-            `Field check failed (order_id=${depositId || 'none'} status=${paymentStatus || 'none'}).`,
-            { paymentId, orderId: depositId, status: paymentStatus }
-        );
+        return res.status(200).send('OK');
     }
 
     let client;
@@ -1628,6 +1844,7 @@ async function payableInstructionsFor(deposit) {
 
 const paymentController = {
     providerOptions,
+    depositEstimate,
     createDeposit,
     listDepositAddresses,
     nowPaymentsIpn,

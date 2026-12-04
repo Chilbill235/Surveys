@@ -143,9 +143,12 @@ document.addEventListener('DOMContentLoaded', () => {
             // assigned: the token was in the URL a moment ago, and Back should not replay
             // a page whose token is spent.
             setTimeout(() => {
-                window.location.replace(
-                    payload.token ? ACCOUNT_PATH : `/u/login?next=${encodeURIComponent(ACCOUNT_PATH)}`
-                );
+                // `loginUrlFor` is the session gate's own builder, so the parameter name and the
+                // return-path validation live in one place. The literal fallback is only for the
+                // case where the gate script did not load; it uses the same canonical parameter.
+                const loginUrl = window.RewardZoneSession?.loginUrlFor?.(ACCOUNT_PATH)
+                    || `/identity/u/login?ReturnUrl=${encodeURIComponent(ACCOUNT_PATH)}`;
+                window.location.replace(payload.token ? ACCOUNT_PATH : loginUrl);
             }, 1600);
         } catch (error) {
             showMessage(message, 'Could not reach the server. Check your connection and try again.', true);

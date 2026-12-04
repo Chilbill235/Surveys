@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
-    <meta name="description" content="Browse available offers and track your rewards.">
-    <title>Offers | RewardZone</title>
+    <meta name="description" content="Play provably-fair crypto casino games and cash out instantly.">
+    <title>Casino | RewardZone</title>
     <link rel="stylesheet" href="/style.css?v=20261201-17">
     <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -30,13 +30,14 @@
 <script src="/dark-select.js" defer></script>
 <script src="/cashier-modal.js" defer></script>
 <script src="/app.js" defer></script>
+<script src="/casino.js" defer></script>
 <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
 </head>
-<body class="has-action-bar" data-requires-session="true" data-page="offers">
+<body class="has-action-bar" data-page="casino">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
-        <a class="brand" href="/" aria-label="RewardZone home">
+        <a class="brand" href="/casino/originals" aria-label="RewardZone home">
             <img class="brand-mark" src="/brand.gif" alt="" width="36" height="36">
             <span>reward<span class="brand-light">zone</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
@@ -96,7 +97,7 @@
                           </button>
                           </div>
                  </div>
-                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Wallet</button>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
              </div>
              <!-- The account menu. Same markup and behaviour as the account page, so the
                   identity a visitor sees is identical wherever they are and the only way to
@@ -115,16 +116,34 @@
                      <span class="account-menu-caret" aria-hidden="true"></span>
                  </button>
                  <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
-                     <div class="account-menu-header">
-                         <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="56" height="56">
-                         <div class="account-menu-header-text">
-                             <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
-                             <p class="account-menu-header-email" id="account-menu-header-email"></p>
-                         </div>
-                     </div>
+                    <div class="account-menu-header">
+                        <div class="account-menu-header-top">
+                            <div class="account-menu-avatar-wrap">
+                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
+                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                            </div>
+                            <div class="account-menu-header-text">
+                                <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
+                                <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                            </div>
+                        </div>
+                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
+                            <div class="account-menu-level-info">
+                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            </div>
+                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
+                            </div>
+                            <div class="account-menu-level-meta">
+                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
+                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                            </div>
+                        </div>
+                    </div>
 <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
                      <div class="account-menu-divider" role="separator"></div>
                      <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                  </div>
@@ -163,73 +182,8 @@
         </div>
     </header>
 
-    <main class="page-shell">
-        <section class="catalog-heading" aria-labelledby="page-title">
-            <div>
-                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Reward catalog</p>
-                <h1 id="page-title" class="display">Offers worth your time.</h1>
-                <p class="intro-copy">Connect an account to attribute completed offers to your balance. Every reward is credited only after the partner confirms it.</p>
-            </div>
-            <div class="catalog-note">
-                <span class="note-mark" aria-hidden="true">+</span>
-                <span>New offers added regularly</span>
-            </div>
-        </section>
-
-        <section class="catalog" aria-label="Available offers">
-            <div class="catalog-toolbar">
-                <div class="catalog-count">
-                    <span class="count-mark" aria-hidden="true"></span>
-                    <span id="offer-count">Loading offers</span>
-                </div>
-                <div class="catalog-filters">
-                    <div class="filter-chips" role="group" aria-label="Filter offers by type">
-                        <button type="button" class="filter-chip" data-offer-type="all" aria-pressed="true">All</button>
-                        <button type="button" class="filter-chip" data-offer-type="offer" aria-pressed="false">Offers</button>
-                        <button type="button" class="filter-chip" data-offer-type="survey" aria-pressed="false">Surveys</button>
-                    </div>
-                    <label class="search-field">
-                        <span class="visually-hidden">Search offers</span>
-                        <span class="search-icon" aria-hidden="true"></span>
-                        <input id="offer-search" type="search" placeholder="Search by title, partner, or keyword" autocomplete="off">
-                    </label>
-                    <label class="sort-field">
-                        <span class="visually-hidden">Sort offers</span>
-                        <select id="offer-sort">
-                            <option value="featured">Featured</option>
-                            <option value="payout-high">Highest reward</option>
-                            <option value="payout-low">Lowest reward</option>
-                            <option value="title">Title A to Z</option>
-                        </select>
-                    </label>
-                </div>
-            </div>
-
-            <p id="page-message" class="page-message" role="status" hidden></p>
-
-            <div id="loading-skeletons" class="offer-grid" aria-hidden="true">
-                <article class="offer-card skeleton-card">
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line is-medium"></div>
-                    <div class="skeleton-block skeleton-footer"></div>
-                </article>
-                <article class="offer-card skeleton-card">
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line"></div>
-                    <div class="skeleton-block skeleton-footer"></div>
-                </article>
-                <article class="offer-card skeleton-card">
-                    <div class="skeleton-line is-medium"></div>
-                    <div class="skeleton-line is-tall skeleton-title"></div>
-                    <div class="skeleton-line is-short"></div>
-                    <div class="skeleton-block skeleton-footer"></div>
-                </article>
-            </div>
-
-            <div id="offer-grid" class="offer-grid" aria-live="polite" aria-busy="true"></div>
-        </section>
+    <main class="casino-shell">
+        <div id="casino-root" class="casino-root" aria-live="polite"></div>
     </main>
 
          <!--
@@ -261,10 +215,10 @@
 
         <nav class="site-footer-group" aria-label="Menu">
             <h2 class="site-footer-heading">Menu</h2>
-            <a href="/">Home</a>
-            <a href="/offers">Offers</a>
+            <a href="/casino/originals">Home</a>
+            <a href="/casino/originals">Casino</a>
             <a href="/account">Your account</a>
-            <a href="/u/login">Sign in</a>
+            <a href="/identity/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">
@@ -463,7 +417,7 @@
             <!-- Cashier Header -->
             <div class="cashier-header">
                     <div class="cashier-title-block">
-                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5M12 13r1'/%3E%3C/svg%3E" alt="" aria-hidden="true">
+                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5'/%3E%3C/svg%3E" alt="" aria-hidden="true">
                     <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
                     <div class="cashier-balance">
                         <span class="cashier-balance-label">Balance:</span>
@@ -489,6 +443,7 @@
             <!-- Deposit Panel -->
             <div class="cashier-tabpanel is-active" id="cashier-panel-deposit" role="tabpanel" aria-labelledby="cashier-tab-deposit">
                 <form id="cashier-deposit-form" novalidate>
+                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-section">
                         <div class="cashier-field-row">
                             <div class="cashier-field">
@@ -524,7 +479,6 @@
                         </div>
                     </div>
 
-                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
                     <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
                 </form>
             </div>
@@ -532,11 +486,18 @@
             <!-- Withdraw Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
                 <form id="cashier-withdraw-form" novalidate>
+                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
                     <!-- The editable half of the flow. Hiding this wrapper -- rather than the
                          form -- is what lets the confirmation panel below stay visible: it used
                          to be a child of the form, so hiding the form to show it hid the panel
                          too, and the withdrawal could never be confirmed. -->
                     <div class="cashier-withdraw-entry" id="cashier-withdraw-entry">
+                        <div class="cashier-section">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-source">Withdraw from</label>
+                                <dark-select id="cashier-withdraw-source" placeholder="Cash (USD)"></dark-select>
+                            </div>
+                        </div>
                         <div class="cashier-section">
                             <div class="cashier-field-row">
                                 <div class="cashier-field">
@@ -574,7 +535,7 @@
                             <div class="cashier-amount-header">
                                 <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
                                 <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
-                                <span class="cashier-balance-badge" title="Your USD balance can be withdrawn as any supported cryptocurrency">USD</span>
+                                <span class="cashier-balance-badge" id="cashier-withdraw-badge" title="Your USD balance can be withdrawn as any supported cryptocurrency">USD</span>
                             </div>
                             <div class="cashier-amount-input-wrapper">
                                 <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
@@ -615,13 +576,13 @@
 
                     <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
 
-                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
                 </form>
             </div>
 
             <!-- Tip Panel -->
             <div class="cashier-tabpanel" id="cashier-panel-tip" role="tabpanel" aria-labelledby="cashier-tab-tip" hidden>
                 <form id="cashier-tip-form" novalidate>
+                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-section">
                         <label class="cashier-field-label" for="cashier-tip-username">To username</label>
                         <input class="cashier-field-input" id="cashier-tip-username" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Their username" required>
@@ -648,7 +609,6 @@
                         <button type="button" class="cashier-quick-amount-btn" data-amount="25">$25</button>
                     </div>
 
-                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
                     <div class="cashier-submit-section">
                         <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">
                             <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12l-4 6M22 12l-4-6M22 12H4"/></svg>
@@ -797,7 +757,5 @@
             </form>
         </div>
     </dialog>
-
-    <script src="/contact.js" defer></script>
 </body>
 </html>

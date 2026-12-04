@@ -1,11 +1,10 @@
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicBaseUrl, resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 function siteUrl() {
-    const base = resolvePublicBaseUrl();
+    const base = resolvePublicSiteUrl();
     if (!base.ok || !base.baseUrl) return null;
-    if (!isPubliclyReachable(base.baseUrl)) return null;
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 
@@ -109,7 +108,7 @@ async function sendMagicLinkEmail({ to, token }) {
 function buildMagicLinkUrl(token) {
     const root = siteUrl();
     if (!root) return null;
-    const url = new URL('/offers', root);
+    const url = new URL('/casino/originals', root);
     url.hash = `magic=${token}`;
     return url.toString();
 }
@@ -123,8 +122,8 @@ function buildMagicLinkUrl(token) {
  */
 function magicUrlForLog(token) {
     const base = resolvePublicBaseUrl();
-    if (!base.ok || !base.baseUrl) return `/offers#magic=${token}`;
-    return `${String(base.baseUrl).replace(/\/+$/, '')}/offers#magic=${token}`;
+    if (!base.ok || !base.baseUrl) return `/casino/originals#magic=${token}`;
+    return `${String(base.baseUrl).replace(/\/+$/, '')}/casino/originals#magic=${token}`;
 }
 
 module.exports = { sendMagicLinkEmail, buildMagicLinkUrlForTest: buildMagicLinkUrl };

@@ -45,6 +45,7 @@ const pool = require('../config/db');
 const { isDemoModeEnabled } = require('../services/demoMode');
 const { loadSurveyQuestions, answersAreValid, sanitiseAnswers } = require('../services/surveyService');
 const { loadOfferTaskSteps, taskStepsAreValid } = require('../services/offerTaskSteps');
+const { awardXp, XP_SOURCES, calculateOfferXp, calculateSurveyXp } = require('../services/levels');
 
 const clickIdPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
@@ -283,14 +284,27 @@ const questions = offer.offer_type === 'survey' ? await loadSurveyQuestions(Numb
             // reward posts straight to your balance" -- stayed empty forever. The type names
             // what happened to the balance, and a credited reward is a conversion whether or not
             // the money is real; `is_demo` is already the flag that says which it is.
-            await client.query(
+await client.query(
                 `INSERT INTO balance_transactions
                     (user_id, amount, transaction_type, source_id, description, is_demo)
                  VALUES ($1, $2, 'conversion', $3, $4, TRUE)`,
-                [req.user.id, payout, `demo:${clickId}`, `Non-cash demo reward - ${offer.title}`]
-            );
+            [req.user.id, payout, `demo:${clickId}`, `Non-cash demo reward - ${offer.title}`]
+        );
 
-            await client.query('COMMIT');
+        // Award XP for demo completion (survey or task)
+        try {
+            const isSurvey = offer.offer_type === 'survey';
+            const xpAmount = isSurvey 
+                ? await calculateSurveyXp() 
+                : await calculateOfferXp(payout);
+            if (xpAmount > 0) {
+                await awardXp(req.user.id, XP_SOURCES.OFFER_COMPLETION, xpAmount, clickId, `Demo ${isSurvey ? 'survey' : 'task'} completed`, client);
+            }
+        } catch (xpError) {
+            console.error('Failed to award XP for demo completion:', xpError.message);
+        }
+
+        await client.query('COMMIT');
             return res.json({
                 credited: payout,
                 demoBalance: updatedUser.rows[0].demo_balance,

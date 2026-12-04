@@ -65,6 +65,7 @@
 const simplewebauthn = require('@simplewebauthn/server');
 
 const pool = require('../config/db');
+const { resolvePublicBaseUrl } = require('./publicBaseUrl');
 
 // ---------------------------------------------------------------------------
 // Origin
@@ -88,16 +89,23 @@ const pool = require('../config/db');
  */
 function expectedOrigins() {
     const origins = new Set();
-    if (process.env.APP_BASE_URL) {
+    // `resolvePublicBaseUrl` understands the comma-separated form of `APP_BASE_URL`
+    // (`http://localhost:3001,https://app.example`), which the mailers and provider callbacks
+    // also use. Parsing the raw variable as a single URL threw on that list and left every
+    // passkey bound to the request origin only -- so a credential registered in development was
+    // refused by the deployed site even though both origins were configured.
+    const configured = resolvePublicBaseUrl(process.env);
+    for (const candidate of configured.ok ? configured.baseUrls : []) {
         try {
-            origins.add(new URL(process.env.APP_BASE_URL).origin);
+            origins.add(new URL(candidate).origin);
         } catch {
-            // A malformed APP_BASE_URL is a deployment problem. It is not silently ignored
-            // here, because the alternative -- accepting any origin -- is the vulnerability
-            // this whole mechanism exists to prevent. The request's own origin still matches,
-            // so local work is unaffected, but the variable should be fixed.
-            console.error('passkeys: APP_BASE_URL is not a valid URL; passkeys will be bound to the request origin only.');
+            // `resolvePublicBaseUrl` has already validated the list; one unparseable entry is
+            // still skipped rather than guessed at, because accepting an unknown origin is the
+            // vulnerability this mechanism exists to prevent.
         }
+    }
+    if (process.env.APP_BASE_URL && !configured.ok) {
+        console.error(`passkeys: ${configured.error} Passkeys will be bound to the request origin only.`);
     }
     return [...origins];
 }

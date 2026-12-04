@@ -1,6 +1,6 @@
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
-const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl');
+const { resolvePublicSiteUrl } = require('./publicBaseUrl');
 
 /**
  * The two messages that bracket account creation.
@@ -26,9 +26,8 @@ const { resolvePublicBaseUrl, isPubliclyReachable } = require('./publicBaseUrl')
  * address in it, and the fact that the account exists, are the point.
  */
 function siteUrl() {
-    const base = resolvePublicBaseUrl();
+    const base = resolvePublicSiteUrl();
     if (!base.ok || !base.baseUrl) return null;
-    if (!isPubliclyReachable(base.baseUrl)) return null;
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 

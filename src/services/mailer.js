@@ -103,6 +103,14 @@ async function sendEmail({ to, subject, text, html, replyTo }) {
         return { sent: false, reason: `${provider} is selected but its API key or EMAIL_FROM is missing` };
     }
 
+    // A message without a deliverable address is not a provider fault, and sending it anyway
+    // makes the provider's rejection the only clue. Returning here keeps the reason accurate and
+    // stops a typo in a caller from looking like an outage.
+    const recipient = String(to || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(recipient)) {
+        return { sent: false, reason: 'no valid recipient address' };
+    }
+
     const from = senderAddress();
     const name = senderName();
     // An address a person typed is only trusted enough to be a reply-to once it is a
@@ -126,7 +134,7 @@ async function sendEmail({ to, subject, text, html, replyTo }) {
                     // Brevo requires a `sender` object and names the bodies differently from
                     // every other provider. This is the only place that shape is known.
                     sender: { name, email: from },
-                    to: [{ email: to }],
+                    to: [{ email: recipient }],
                     subject,
                     htmlContent: html,
                     textContent: text,
@@ -134,7 +142,7 @@ async function sendEmail({ to, subject, text, html, replyTo }) {
                 }
                 : {
                     from: `${name} <${from}>`,
-                    to: [to],
+                    to: [recipient],
                     subject,
                     text,
                     html,

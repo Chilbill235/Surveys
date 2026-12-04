@@ -5,6 +5,7 @@ const demoController = require('../controllers/demoController');
 const postbackController = require('../controllers/postbackController');
 const fraudDetection = require('../middlewares/fraudDetection');
 const requireAuth = require('../middlewares/requireAuth');
+const accountStatusService = require('../services/accountStatus');
 const pool = require('../config/db');
 const identity = require('../services/identity');
 const { isDemoModeEnabled, describeDemoMode } = require('../services/demoMode');
@@ -184,10 +185,13 @@ registerMethod(/^\/r\/[^/]+\/?$/, ['GET']);
 // ---------------------------------------------------------------------------
 
 router.get('/offer/engage', clickController.engageClick);
-router.get('/click/:offerId', requireAuth, fraudDetection, clickController.trackClick);
-router.post('/api/click/:offerId', requireAuth, fraudDetection, clickController.createClick);
-router.post('/api/demo/complete', requireAuth, demoController.complete);
-router.get('/api/demo/survey', requireAuth, demoController.survey);
+// `checkAccountStatus` blocks a banned/frozen account from starting offers or
+// surveys: a restricted account may only withdraw, so a mutating click is refused
+// before the offer is ever opened.
+router.get('/click/:offerId', requireAuth, accountStatusService.checkAccountStatus, fraudDetection, clickController.trackClick);
+router.post('/api/click/:offerId', requireAuth, accountStatusService.checkAccountStatus, fraudDetection, clickController.createClick);
+router.post('/api/demo/complete', requireAuth, accountStatusService.checkAccountStatus, demoController.complete);
+router.get('/api/demo/survey', requireAuth, accountStatusService.checkAccountStatus, demoController.survey);
 registerMethod(/^\/api\/demo\/complete\/?$/, ['POST']);
 registerMethod(/^\/api\/demo\/survey\/?$/, ['GET']);
 // The three public routes that were missing from this list. The registry exists so a known
@@ -343,7 +347,7 @@ router.post('/api/contact', contactRateLimit, async (req, res) => {
             footerNote: 'Sent from the RewardZone contact form. Replying goes straight to the address above.',
         };
 
-        await sendEmail({
+        const delivery = await sendEmail({
             to: recipient,
             // The subject is prefixed so a contact lands in its own filter alongside the
             // transactional mail, and the sender's subject follows rather than being
@@ -364,6 +368,15 @@ router.post('/api/contact', contactRateLimit, async (req, res) => {
             }),
             replyTo: email,
         });
+
+        // A provider rejection used to be swallowed: the form said "Message sent successfully"
+        // whether the mail left or not, so the only person who found out was the one who never
+        // got a reply. The reason is logged for the operator; the visitor gets a retryable
+        // failure instead of a false confirmation.
+        if (!delivery.sent) {
+            console.error(`Contact form message was not delivered (${delivery.reason}).`);
+            return res.status(502).json({ error: 'Message could not be sent right now. Please try again in a moment.' });
+        }
 
         res.json({ success: true, message: 'Message sent successfully.' });
     } catch (error) {

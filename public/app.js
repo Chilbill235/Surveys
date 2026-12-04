@@ -310,7 +310,7 @@ const MAX_VISIBLE_TOASTS = 3;
  * anything repeating after that is either a new event or a real bug, and either way it should
  * not be silently swallowed by a longer window.
  */
-const TOAST_DEDUPE_MS = 2000;
+const TOAST_DEDUPE_MS = 8000;
 const recentToasts = new Map();
 const TOAST_DEDUPE_LIMIT = 60;
 
@@ -504,12 +504,49 @@ function historyRowId(kind, id) {
  * A toast with no target keeps `role="status"` and stays put. Adding a button that navigates
  * nowhere would be worse than not looking clickable, so `null` is a real answer here.
  */
+function promoteToastRegion() {
+    if (!toastRegion) return;
+    try {
+        if (!toastRegion.hasAttribute('popover')) {
+            toastRegion.setAttribute('popover', 'manual');
+        }
+        if (typeof toastRegion.showPopover === 'function') {
+            if (toastRegion.matches(':popover-open')) {
+                toastRegion.hidePopover();
+            }
+            toastRegion.showPopover();
+        }
+    } catch {}
+}
+
+function hideToastRegionIfEmpty() {
+    if (!toastRegion) return;
+    if (toastRegion.querySelectorAll('.toast').length > 0) return;
+    try {
+        if (typeof toastRegion.hidePopover === 'function' && toastRegion.matches(':popover-open')) {
+            toastRegion.hidePopover();
+        }
+    } catch {}
+}
+
 function showToast(title, message, { tone = 'info', duration = 4500, category = null, href = null, depositId = null, withdrawalId = null } = {}) {
     if (!toastRegion) return;
     // Checked after the region guard so a page with no toast region still records nothing,
     // and before the counter is incremented so a suppressed toast does not burn an id and
     // leave a gap in the sequence the DOM ids are built from.
     if (toastAlreadyShown(String(title || ''), String(message || ''))) return;
+
+    // One announcement per withdrawal/deposit event, however many code paths see it.
+    //
+    // A returned withdrawal is observed three ways in the same poll: the withdrawal
+    // list (status -> failed), the ledger (a refund row), and the server's own
+    // notification. Each used to fire its own toast, so the reader got three at once.
+    // Keyed on the record id and the event family, the first to show wins and the rest
+    // collapse within a short window. Genuine later stages (submitted -> paid) are
+    // minutes apart and are not affected.
+    const eventKey = eventToastKey(category, { withdrawalId, depositId });
+    if (eventKey && eventToastRecentlyShown(eventKey)) return;
+
     const id = ++toastCount;
     const persistent = tone === 'error';
     const target = notificationTarget({ category, href, depositId, withdrawalId });
@@ -561,6 +598,7 @@ function showToast(title, message, { tone = 'info', duration = 4500, category = 
     toast.querySelector('.toast-close').addEventListener('click', () => dismissToast(id));
 
     toastRegion.appendChild(toast);
+    promoteToastRegion();
 
     // Trimmed after appending, so the count includes the one just shown and the toast that
     // goes is always the oldest rather than the newest.
@@ -621,7 +659,10 @@ function dismissToast(id) {
     const toast = toastRegion.querySelector(`.toast[data-id="${id}"]`);
     if (!toast) return;
     toast.classList.add('is-leaving');
-    setTimeout(() => toast.remove(), 200);
+    setTimeout(() => {
+        toast.remove();
+        hideToastRegionIfEmpty();
+    }, 200);
 }
 
 /**
@@ -755,8 +796,48 @@ function showCodeInputDialog(message) {
 const NOTIFICATIONS_LIMIT = 50;
 /** Recently pushed notifications, used to collapse one event that arrived twice. */
 const notificationDedupe = new Map();
-const NOTIFICATION_DEDUPE_MS = 3000;
+const NOTIFICATION_DEDUPE_MS = 10000;
 const NOTIFICATION_DEDUPE_LIMIT = 50;
+
+// Per-event toast/notification collapse.
+//
+// A single withdrawal or deposit event is observed by several code paths in the same
+// poll (the history list, the ledger, and the server's stored notification). Without a
+// shared key each path announced it, so a returned withdrawal produced three toasts at
+// once. Keyed on the record id and event family, the first announcement wins and the
+// rest collapse within this window. Real stage changes (submitted -> paid) are minutes
+// apart and pass through.
+const EVENT_TOAST_COOLDOWN_MS = 6000;
+const recentEventToastAt = new Map(); // 'w:<id>' | 'd:<id>' -> timestamp
+
+/** The collapse key for a withdrawal/deposit event, or null if it is not one.
+ *  The stage (category) is part of the key so a real progression
+ *  (requested -> processing -> confirming -> paid) is NOT collapsed, while the
+ *  several code paths that report the SAME stage collapse to one. */
+function eventToastKey(category, { withdrawalId = null, depositId = null } = {}) {
+    const cat = String(category || '').toLowerCase();
+    if (cat.startsWith('withdrawal') && withdrawalId != null && withdrawalId !== '') return `w:${withdrawalId}:${cat}`;
+    if (cat.startsWith('deposit') && depositId != null && depositId !== '') return `d:${depositId}:${cat}`;
+    return null;
+}
+
+/**
+ * Records that `key` was just announced and returns true when it was announced too
+ * recently, so the caller should suppress this duplicate.
+ */
+function eventToastRecentlyShown(key) {
+    if (!key) return false;
+    const now = Date.now();
+    const last = recentEventToastAt.get(key);
+    if (last !== undefined && now - last < EVENT_TOAST_COOLDOWN_MS) return true;
+    recentEventToastAt.set(key, now);
+    if (recentEventToastAt.size > 200) {
+        for (const [k, t] of recentEventToastAt) {
+            if (now - t >= EVENT_TOAST_COOLDOWN_MS) recentEventToastAt.delete(k);
+        }
+    }
+    return false;
+}
 
 /**
  * Shape version for a stored notification.
@@ -954,6 +1035,14 @@ function pushNotification({ title, message, tone = 'info', href = null, category
     // still collapses to a single bell entry.
     const dedupeKey = `${category || ''} ${title} ${message}`;
     const now = Date.now();
+
+    // Same per-event collapse as `showToast`, so the bell does not get a second copy
+    // of an event the toast already announced (or vice versa).
+    const eventKey = eventToastKey(category, { withdrawalId, depositId });
+    if (eventKey && eventToastRecentlyShown(eventKey)) {
+        return;
+    }
+
     const previous = notificationDedupe.get(dedupeKey);
     if (previous !== undefined && now - previous < NOTIFICATION_DEDUPE_MS) {
         return;
@@ -1690,8 +1779,9 @@ const PROFILE_AVATAR_MAX_SOURCE_BYTES = 10 * 1024 * 1024;
  */
 let activeDeposit = null;
 
-/** The most recent deposit rows the live sync received, reused by the status line. */
+/** The most recent deposit and withdrawal rows the live sync received, reused by the status line. */
 let lastKnownDeposits = [];
+let lastKnownWithdrawals = [];
 
 const cryptoCurrencyNames = {
     ada: 'Cardano (ADA)', avax: 'Avalanche (AVAX)', bch: 'Bitcoin Cash (BCH)',
@@ -1830,6 +1920,8 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     if (getSessionToken()) {
         fetchCashierDepositOptions();
         fetchCashierWithdrawalOptions();
+        initSiteFeatureGating();
+        initAccountStatus();
     }
 
     // The money pair lives in the account page's balance card, which is the page you come to in
@@ -1845,9 +1937,36 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // The header's Wallet button lands on Deposit rather than Withdraw: a withdrawal needs funds
     // to withdraw, so opening on it greets a fresh account with a form it cannot use.
     document.getElementById('header-wallet-btn')?.addEventListener('click', () => openCashier('deposit'));
+    // The rewards popover only lives on the account and offers pages -- not the home page
+    // or legal pages where there's nothing to reward yet.
+    const pathname = window.location.pathname || '/';
+    const isOffersPage = pathname === '/' || pathname.startsWith('/offers');
+    const isAccountPage = pathname.startsWith('/account');
+    const hasAccountRewards = Boolean(document.getElementById('account-rewards'));
+    if (isOffersPage || isAccountPage) {
+        initRewardsPopover();
+    }
+    // Fetch the real reward state on every page that can show it. The panel used to paint
+    // invented "claimable" defaults until it was opened, which read as a reward the account
+    // did not actually have.
+    if (getSessionToken() && (isOffersPage || isAccountPage || hasAccountRewards)) {
+        loadUserRewards();
+    }
+
+    // Load and render the Rewards & Rakeback section on the account page
+    if (hasAccountRewards) {
+        loadUserRewards().then(() => {
+            renderAccountRewards();
+            // Arrived from the "All Rewards & Rakeback" button: scroll straight to it.
+            if (window.location.hash === '#rewards') {
+                const section = document.getElementById('account-rewards');
+                section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+    }
 
     // The cashier tab bar. One unified dialog with tabs for Deposit/Withdraw/Tip/Redeem/Coin.
-    document.querySelectorAll('[data-cashier-tab]').forEach((button) => {
+    document.querySelectorAll('.cashier-tab[data-cashier-tab]').forEach((button) => {
         button.addEventListener('click', () => {
             const target = button.dataset.cashierTab;
             const cashierDialog = document.getElementById('cashier-dialog');
@@ -2090,6 +2209,8 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // and exchange it for a session silently.
     checkMagicLinkReturn();
 
+    initLegalModal();
+
     // Referral link returned from a share. `/r/CODE` redirects here as
     // `/u/register?ref=CODE`, so the form arrives with the referral box already ticked and the
     // code in it.
@@ -2106,8 +2227,14 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
             // made it; this must not quietly switch it back, or the link lands on "Sign in" with
             // the code sitting in a field that is not on screen -- which reads as a broken link.
             const requested = new URLSearchParams(window.location.search).get('mode');
-            if (requested !== 'register') setAuthMode('login');
-            document.getElementById('account-email')?.focus();
+            const isRegisterPath = /\/register\/?$/i.test(window.location.pathname);
+            if (requested === 'register' || isRegisterPath) {
+                setAuthMode('register');
+                document.getElementById('account-username')?.focus();
+            } else {
+                setAuthMode('login');
+                document.getElementById('account-email')?.focus();
+            }
         } else {
             // The dialog on a page that is legitimately reachable signed out -- the header's
             // "Connect account" button.
@@ -2199,7 +2326,12 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('cashier-dialog')?.addEventListener('close', () => {
         // Clear any messages when cashier dialog closes
-        for (const id of ['cashier-deposit-message', 'cashier-withdraw-message', 'cashier-tip-message']) {
+        for (const id of [
+            'cashier-deposit-message',
+            'cashier-withdraw-message',
+            'cashier-tip-message',
+            'cashier-redeem-message'
+        ]) {
             const el = document.getElementById(id);
             if (el) { el.textContent = ''; el.hidden = true; el.classList.remove('is-error', 'is-success'); }
         }
@@ -2368,6 +2500,11 @@ const liveState = {
     lastKnownBalance: NaN,
     lastKnownDemoBalance: NaN,
     /**
+     * The promo-code change timestamp last seen, so an open owner console can tell
+     * when a code was created, toggled, or deleted elsewhere and repaint the list.
+     */
+    lastPromosAt: '',
+    /**
      * Ledger rows already announced, by id.
      *
      * Needed because a credit can be announced by its deposit row, by its withdrawal refund
@@ -2438,8 +2575,8 @@ function liveIntervalMs() {
     // Faster than the twenty seconds it was. This endpoint answers a single indexed lookup and
     // an unchanged account costs a 304 with no body, so the interval was trading a real delay in
     // every balance, deposit and withdrawal update for a saving nobody was asking for.
-    if (liveState.awaitingDeposit) return 3000;
-    return 8000;
+    if (liveState.awaitingDeposit || liveState.awaitingWithdrawal) return 3000;
+    return 5000;
 }
 
 function scheduleLiveSync() {
@@ -2563,6 +2700,34 @@ function announceLedgerRefund(entry, amount) {
     });
 }
 
+/**
+ * Refreshes the account panels that are not part of the live payload's core (rewards and
+ * the level card). Coalesced so a burst of ledger/deposit changes produces one refetch.
+ */
+let liveViewRefreshTimer = null;
+function scheduleLiveViewRefresh() {
+    if (liveViewRefreshTimer) return;
+    liveViewRefreshTimer = window.setTimeout(() => {
+        liveViewRefreshTimer = null;
+        loadUserRewards({ silent: true });
+        updateAccountMenuLevel();
+    }, 600);
+}
+
+/**
+ * The live payload carries the cash balance but not the per-coin holdings, so a credited
+ * deposit used to update the dollar figure while the coin list beside it stayed at the
+ * previous reading. Refetching the balance answer fills both from one reading.
+ */
+let liveBalanceRefreshTimer = null;
+function scheduleBalanceRefresh() {
+    if (liveBalanceRefreshTimer) return;
+    liveBalanceRefreshTimer = window.setTimeout(() => {
+        liveBalanceRefreshTimer = null;
+        refreshBalance({ silent: true });
+    }, 800);
+}
+
 function applyLiveUpdate(payload) {
     // The very first update establishes what already happened rather than reporting it.
     //
@@ -2595,6 +2760,9 @@ function applyLiveUpdate(payload) {
             // needs to repaint, so `null` is coerced to `0` for display but is not treated as a
             // reward transition.
             applyBalance(payload.balance ?? '0', payload.demoBalance ?? '0');
+            // The header figure is already current, but the coin list and the cashier's
+            // source list come from the balance endpoint, so they are refetched together.
+            scheduleBalanceRefresh();
             const cashierDialog = document.getElementById('cashier-dialog');
             if (cashierDialog?.open && cashierDialog.querySelector('#cashier-panel-withdraw:not([hidden])')) {
                 updateCashierWithdrawFields();
@@ -2604,9 +2772,9 @@ function applyLiveUpdate(payload) {
 
     const deposits = Array.isArray(payload.deposits) ? payload.deposits : [];
     const withdrawals = Array.isArray(payload.withdrawals) ? payload.withdrawals : [];
-    // Kept so the deposit panel can read the status of the deposit it is showing without
-    // issuing its own request for it.
+    // Kept so the deposit panel and live header indicator can read the status without issuing extra requests.
     lastKnownDeposits = deposits;
+    lastKnownWithdrawals = withdrawals;
 
     // The activity panel, repainted from these same lists rather than by asking for them again.
     // A second fetch would be the same two lists over the wire several times a minute, forever,
@@ -2617,7 +2785,11 @@ function applyLiveUpdate(payload) {
     // also what the "waiting for payment" hint in the deposit panel reads from.
     liveState.awaitingDeposit = deposits.some((item) => {
         const status = String(item.status || '').toLowerCase();
-        return status !== 'confirmed' && status !== 'failed' && status !== 'expired';
+        return status !== 'confirmed' && status !== 'paid' && status !== 'failed' && status !== 'expired' && status !== 'refunded';
+    });
+    liveState.awaitingWithdrawal = withdrawals.some((item) => {
+        const status = String(item.status || '').toLowerCase();
+        return status !== 'paid' && status !== 'failed' && status !== 'rejected' && status !== 'cancelled';
     });
 
     const cashierDialog = document.getElementById('cashier-dialog');
@@ -2645,14 +2817,22 @@ function applyLiveUpdate(payload) {
     // this browser was told about, which is the definition of an event.
     for (const item of deposits) {
         const status = String(item.status || '').toLowerCase();
+        const confirming = status === 'confirming' || status === 'sending' || status === 'partially_paid';
         const credited = status === 'confirmed' || status === 'paid';
-        // A deposit that will never be credited is as much of an event as one that was. The user
-        // has money out of their account and nothing to show for it, and the only thing this
-        // product says about that is a status word in a list. Its destination is the receipt
-        // rather than the history row, and the reason is structural rather than a preference: a
-        // failed deposit writes no ledger row, because no money moved, so there is no row in the
-        // list to scroll to. The receipt is the one page that can show what went wrong and when.
         const rejected = status === 'failed' || status === 'expired';
+
+        if (confirming && !depositStateSeen(item.id, 'confirming')) {
+            depositStateSeen(item.id, 'confirming');
+            if (!firstUpdate || isEventSinceLastSeen(item.updated_at)) {
+                const coin = String(item.pay_currency || item.asset_code || 'crypto').toUpperCase();
+                const amt = Number(item.usd_amount ?? item.amount_usd ?? item.amount);
+                const msg = Number.isFinite(amt) && amt > 0
+                    ? `${formatBalance(amt)} (${coin}) is confirming on chain.`
+                    : `Your ${coin} deposit was detected and is confirming.`;
+                showToast('Deposit detected', msg, { tone: 'info', category: 'deposit', depositId: item.id });
+            }
+        }
+
         if (!credited && !rejected) continue;
 
         const state = credited ? 'credited' : 'rejected';
@@ -2729,6 +2909,103 @@ function applyLiveUpdate(payload) {
         announceNewNotifications(incoming, notificationStore);
         replaceNotifications(incoming);
     }
+
+    // The Affiliates panel. The server has been putting `referrals` and `referralEarnings` on
+    // this payload since the panel was added, but nothing read them -- so a new signup or a
+    // referral credit only appeared after a reload. Applying them here is what makes the
+    // panel live without a second poller of its own.
+    if (Array.isArray(payload.referrals)) {
+        profileState.referrals = payload.referrals;
+        profileState.referralsLoaded = true;
+        profileState.referralsError = null;
+        if (payload.affiliateSummary && typeof payload.affiliateSummary === 'object') {
+            const summary = payload.affiliateSummary;
+            profileState.affiliateSummary = {
+                totalEarned: Number(summary.totalEarned ?? profileState.referralEarnings ?? 0),
+                pendingPayout: Number(summary.pendingPayout ?? 0),
+                paidOut: Number(summary.paidOut ?? 0),
+                referralCount: Number(summary.referralCount ?? payload.referrals.length),
+                verifiedReferralCount: Number(summary.verifiedReferralCount ?? 0),
+                currentPayoutAt: summary.currentPayoutAt || null,
+                nextPayoutAt: summary.nextPayoutAt || null,
+                scheduleLabel: summary.scheduleLabel || 'Every 2 weeks on Friday'
+            };
+        }
+        const earned = Number(payload.referralEarnings);
+        if (Number.isFinite(earned)) {
+            profileState.referralEarnings = earned;
+            if (profileState.affiliateSummary) {
+                profileState.affiliateSummary.totalEarned = earned;
+            }
+        }
+        renderAffiliatePanel();
+    }
+
+    // Owner-controlled withdrawal limits, on the same poll that detects the change.
+    //
+    // An owner can change the minimum/maximum at any time; without this an open
+    // cashier kept showing (and accepting) the range from when it was opened, so a
+    // $1 withdrawal still looked valid against a $4 minimum. Applying the fresh
+    // limits here repaints the hint and the input bounds in real time.
+    if (payload.gamblingLimits && typeof payload.gamblingLimits === 'object') {
+        const nextMin = Number(payload.gamblingLimits.minimumUsd);
+        const nextMax = Number(payload.gamblingLimits.maximumUsd);
+        let limitsChanged = false;
+        if (Number.isFinite(nextMin) && nextMin !== cashierWithdrawState.minimumUsd) {
+            cashierWithdrawState.minimumUsd = nextMin;
+            limitsChanged = true;
+        }
+        if (Number.isFinite(nextMax) && nextMax !== cashierWithdrawState.maximumUsd) {
+            cashierWithdrawState.maximumUsd = nextMax;
+            limitsChanged = true;
+        }
+        if (limitsChanged) paintCashierWithdrawLimits();
+    }
+
+    // Site feature flags, so a toggle an owner flips shows or hides the matching
+    // cashier tab immediately rather than after a reload.
+    if (payload.siteFeatures && typeof payload.siteFeatures === 'object' && !Array.isArray(payload.siteFeatures)) {
+        let featuresChanged = false;
+        for (const [name, enabled] of Object.entries(payload.siteFeatures)) {
+            if (Object.prototype.hasOwnProperty.call(siteFeatureState, name)) {
+                const next = Boolean(enabled);
+                if (next !== siteFeatureState[name]) {
+                    siteFeatureState[name] = next;
+                    featuresChanged = true;
+                }
+            }
+        }
+        if (featuresChanged) applySiteFeatureGating();
+    }
+
+    // Account status, so freezing/banning an account re-gates an open cashier in
+    // real time (deposit/tip/redeem hidden when restricted, all hidden when banned).
+    if (typeof payload.accountStatus === 'string' && payload.accountStatus !== accountStatusState.status) {
+        accountStatusState.status = payload.accountStatus;
+        applyAccountStatusGating();
+    }
+    if (typeof payload.accountStatusReason === 'string') {
+        accountStatusState.reason = payload.accountStatusReason;
+    }
+
+    // Promo code changes, so an owner console open on another device (or this one)
+    // repaints the promo list the moment a code is created, toggled, or deleted.
+    // Guarded against clobbering the limits form while the owner is typing in it.
+    if (typeof payload.promosAt === 'string' && payload.promosAt !== liveState.lastPromosAt) {
+        liveState.lastPromosAt = payload.promosAt;
+        const promoList = document.getElementById('promo-list');
+        const active = document.activeElement;
+        const editingLimits = active && active.id && active.id.startsWith('owner-') &&
+            active.tagName === 'INPUT' && active.type !== 'checkbox';
+        if (promoList && !editingLimits && typeof loadOwnerOverview === 'function') {
+            loadOwnerOverview();
+        }
+    }
+
+    // Rewards and the level card are derived server state, so they are not repeated in every
+    // poll. They are refetched only when this payload says something actually moved, which is
+    // the point at which they can have changed too.
+    scheduleLiveViewRefresh();
     let newLedgerRows = 0;
     for (const entry of transactions) {
         const id = String(entry?.id ?? '');
@@ -2889,10 +3166,6 @@ function isDialogOpen(id) {
  * logged-out visitor has nothing to sync.
  */
 function paintLiveIndicator() {
-    // The freshness line below the balance reads the same state and is painted from the same
-    // tick, so the two can never disagree about whether the connection is up. It is not
-    // conditional on the header indicator existing: a page can have the balance card and no
-    // header indicator, and in that case this is what keeps the card honest.
     paintBalanceFreshness();
 
     const indicator = document.getElementById('live-indicator');
@@ -2900,37 +3173,112 @@ function paintLiveIndicator() {
     const token = getSessionToken();
     if (!token) {
         indicator.hidden = true;
+        const rp = document.getElementById('rewards-popover');
+        if (rp) rp.hidden = true;
         return;
     }
     indicator.hidden = false;
+    const rp = document.getElementById('rewards-popover');
+    if (rp) rp.hidden = false;
+
+    const stateEl = document.getElementById('live-indicator-state');
+    const ageEl = document.getElementById('live-indicator-age');
+    const syncTrackEl = document.getElementById('live-track-sync');
+    const depositTrackEl = document.getElementById('live-track-deposit');
+    const withdrawalTrackEl = document.getElementById('live-track-withdrawal');
+    const balanceTrackEl = document.getElementById('live-track-balance');
+    const footEl = document.getElementById('live-indicator-panel-foot');
+
     const failing = liveConnectionFailing();
-    const waiting = liveState.awaitingDeposit;
-    indicator.classList.toggle('is-stale', failing);
-    indicator.classList.toggle('is-waiting', waiting && !failing);
-    // A separate state, because it is a different fact with a different remedy. "Connection lost"
-    // sends someone to reload the page or blame the site; "You are offline" sends them to their
-    // wifi. The browser already knows this one -- `navigator.onLine` is answered from the OS, not
-    // inferred -- so there is nothing to guess at and no reason to report it as a server problem.
+    const pendingDeposits = (Array.isArray(lastKnownDeposits) ? lastKnownDeposits : []).filter((d) => {
+        const s = String(d.status || '').toLowerCase();
+        return s !== 'confirmed' && s !== 'paid' && s !== 'failed' && s !== 'expired' && s !== 'refunded';
+    });
+    const confirmingDeposit = pendingDeposits.find((d) => {
+        const s = String(d.status || '').toLowerCase();
+        return s === 'confirming' || s === 'sending' || s === 'partially_paid';
+    });
+    const pendingWithdrawals = (Array.isArray(lastKnownWithdrawals) ? lastKnownWithdrawals : []).filter((w) => {
+        const s = String(w.status || '').toLowerCase();
+        return s !== 'paid' && s !== 'failed' && s !== 'rejected' && s !== 'cancelled';
+    });
+
+    const waiting = pendingDeposits.length > 0 || pendingWithdrawals.length > 0;
+    const secondsAgo = liveState.lastSyncedAt
+        ? Math.max(0, Math.round((Date.now() - liveState.lastSyncedAt) / 1000))
+        : null;
+    const ageText = secondsAgo === null ? '' : (secondsAgo < 3 ? 'just now' : `${secondsAgo}s ago`);
+
     if (navigator.onLine === false) {
-        indicator.textContent = 'You are offline';
         indicator.classList.add('is-stale');
-        return;
+        indicator.classList.remove('is-waiting');
+        if (stateEl) stateEl.textContent = 'Offline';
+        if (ageEl) ageEl.textContent = '';
+        if (syncTrackEl) syncTrackEl.textContent = 'Browser offline · Waiting for network';
+        if (footEl) footEl.textContent = 'Reconnect to resume live updates';
+    } else if (failing) {
+        indicator.classList.add('is-stale');
+        indicator.classList.remove('is-waiting');
+        if (stateEl) stateEl.textContent = 'Reconnecting...';
+        if (ageEl) ageEl.textContent = ageText;
+        if (syncTrackEl) {
+            syncTrackEl.textContent = secondsAgo !== null
+                ? `Connection lost · Last synced ${ageText}`
+                : 'Connection lost · Retrying';
+        }
+        if (footEl) footEl.textContent = 'Retrying automatically';
+    } else {
+        indicator.classList.remove('is-stale');
+        indicator.classList.toggle('is-waiting', waiting);
+
+        if (confirmingDeposit) {
+            const amt = Number(confirmingDeposit.usd_amount ?? confirmingDeposit.amount_usd ?? confirmingDeposit.amount);
+            const coin = String(confirmingDeposit.pay_currency || confirmingDeposit.asset_code || '').toUpperCase();
+            const label = Number.isFinite(amt) && amt > 0 ? `${formatBalance(amt)}${coin ? ` ${coin}` : ''}` : (coin || 'Crypto');
+            if (stateEl) stateEl.textContent = `Confirming deposit · ${label}`;
+        } else if (pendingDeposits.length > 0) {
+            if (stateEl) stateEl.textContent = pendingDeposits.length === 1 ? 'Deposit incoming · Waiting' : `${pendingDeposits.length} deposits incoming`;
+        } else if (pendingWithdrawals.length > 0) {
+            const firstW = pendingWithdrawals[0];
+            const amt = Number(firstW.amount);
+            if (stateEl) stateEl.textContent = Number.isFinite(amt) && amt > 0 ? `Payout processing · ${formatBalance(amt)}` : 'Payout processing';
+        } else {
+            if (stateEl) stateEl.textContent = 'Live';
+        }
+
+        if (ageEl) ageEl.textContent = ageText;
+        if (syncTrackEl) syncTrackEl.textContent = ageText ? `Connected · Synced ${ageText}` : 'Connected · Syncing';
+        if (footEl) footEl.textContent = waiting ? 'Fast polling every 3s while pending' : 'Auto-updates every 8s';
     }
-    if (failing) {
-        // Guarded, because `lastSyncedAt` starts at 0 and the first failure can arrive before any
-        // success has ever set it. Unguarded, the arithmetic below reported how long it had been
-        // since the epoch -- "last updated 1789000000s ago" -- on a page that had simply never
-        // reached the server yet. "Retrying" is the true statement for that state.
-        const seconds = liveState.lastSyncedAt
-            ? Math.round((Date.now() - liveState.lastSyncedAt) / 1000)
-            : 0;
-        indicator.textContent = seconds > 0
-            ? `Connection lost - last updated ${seconds}s ago`
-            : 'Connection lost - retrying';
-        return;
+
+    if (depositTrackEl) {
+        if (confirmingDeposit) {
+            const coin = String(confirmingDeposit.pay_currency || confirmingDeposit.asset_code || 'crypto').toUpperCase();
+            depositTrackEl.textContent = `Confirming ${coin} on chain (${pendingDeposits.length} active)`;
+        } else if (pendingDeposits.length > 0) {
+            depositTrackEl.textContent = `${pendingDeposits.length} deposit awaiting payment`;
+        } else {
+            depositTrackEl.textContent = 'No incoming deposits';
+        }
     }
-    indicator.classList.remove('is-stale');
-    indicator.textContent = waiting ? 'Waiting for payment...' : 'Live';
+
+    if (withdrawalTrackEl) {
+        if (pendingWithdrawals.length > 0) {
+            const firstW = pendingWithdrawals[0];
+            const amt = Number(firstW.amount);
+            withdrawalTrackEl.textContent = pendingWithdrawals.length === 1 && Number.isFinite(amt)
+                ? `Processing ${formatBalance(amt)} payout`
+                : `${pendingWithdrawals.length} payouts processing`;
+        } else {
+            withdrawalTrackEl.textContent = 'No pending payouts';
+        }
+    }
+
+    if (balanceTrackEl) {
+        balanceTrackEl.textContent = Number.isFinite(accountState.balance)
+            ? `${formatBalance(accountState.balance)} available`
+            : 'Up to date';
+    }
 }
 
 /* ------------------------------------------------- how fresh is the balance figure */
@@ -3114,6 +3462,7 @@ function setFormMessage(id, text, variant) {
     element.className = 'form-message';
     if (variant) element.classList.add(`is-${variant}`);
     element.textContent = text;
+    if (text && variant === 'error') element.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function clearDepositMessage() { setFormMessage('deposit-message', ''); }
@@ -3160,6 +3509,12 @@ function signOut({ leave = false } = {}) {
     profileState.dirty = false;
     const profileNameInput = document.getElementById('profile-display-name');
     if (profileNameInput) profileNameInput.value = '';
+    if (typeof resetCashierDepositState === 'function') {
+        resetCashierDepositState();
+    }
+    lastRenderedCoins = null;
+    walletSettingsLoadedToken = '';
+    try { window.localStorage.removeItem('rewardzone:wallet-settings'); } catch {}
     syncAccountControls();
     renderProfileEditor();
 
@@ -3193,7 +3548,100 @@ let sessionExpiryHandled = false;
  * a re-authentication prompt is not something to also render as "Could not load your
  * history".
  */
+let lastAccountToastAt = 0;
+let lastAccountToastMsg = '';
+
+/**
+ * A calm, deduped toast for "you can't do that on this account".
+ *
+ * A banned/frozen account is still signed in -- the action is refused, not the
+ * session -- so a blocking page error is the wrong shape. This shows one tidy
+ * toast and collapses an identical one within a few seconds, so a user tapping a
+ * blocked control repeatedly gets a single calm message instead of a stack.
+ */
+function showAccountStatusToast(message) {
+    const text = String(message || '').trim() || 'This action is not available on your account right now.';
+    const now = Date.now();
+    if (text === lastAccountToastMsg && now - lastAccountToastAt < 4000) return;
+    lastAccountToastMsg = text;
+    lastAccountToastAt = now;
+    if (typeof showToast === 'function') {
+        showToast('Not available', text, { tone: 'warning', category: 'account' });
+    }
+}
+
+/**
+ * The full-screen "account disabled" panel shown to a banned user.
+ *
+ * A banned account is not a sign-in problem, so the login dialog is the wrong
+ * thing to show. This replaces it with a clear panel that states the account is
+ * disabled and, when the operator gave one, the reason. Built in JS so it works
+ * on every page without per-page markup.
+ */
+function showBannedDialog(reason) {
+    let overlay = document.getElementById('banned-overlay');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'banned-overlay';
+        overlay.className = 'banned-overlay';
+        overlay.innerHTML = `
+            <div class="banned-card" role="alertdialog" aria-modal="true" aria-labelledby="banned-title">
+                <div class="banned-icon" aria-hidden="true">⛔</div>
+                <h2 class="banned-title" id="banned-title">Account disabled</h2>
+                <p class="banned-lead">This account has been banned and can no longer access the site.</p>
+                <p class="banned-reason" id="banned-reason" hidden></p>
+                <p class="banned-help">If you believe this is a mistake, contact support.</p>
+                <button type="button" class="button button-accent banned-contact" id="banned-contact">Contact support</button>
+            </div>
+        `;
+        overlay.querySelector('#banned-contact')?.addEventListener('click', () => {
+            // Reuse the site's contact dialog if it is on the page.
+            const trigger = document.querySelector('[data-contact-trigger]');
+            if (trigger) {
+                trigger.click();
+                return;
+            }
+            const dialog = document.getElementById('contact-dialog');
+            if (dialog && typeof dialog.showModal === 'function') {
+                dialog.showModal();
+                return;
+            }
+            // Last resort: open the visitor's mail client to the site's support address.
+            window.location.href = 'mailto:support@' + window.location.hostname;
+        });
+        document.body.appendChild(overlay);
+    }
+    const reasonEl = overlay.querySelector('#banned-reason');
+    const text = String(reason || '').trim();
+    if (reasonEl) {
+        reasonEl.textContent = text ? `Reason: ${text}` : '';
+        reasonEl.hidden = !text;
+    }
+    overlay.hidden = false;
+}
+
 function handleUnauthorized(error) {
+    // A banned/frozen account is not a session problem. Show a toast for the
+    // blocked action instead of the raw "This account has been disabled." page
+    // error, and stop the caller from also printing it.
+    if (error.status === 403) {
+        const code = error.payload?.code || '';
+        const message = error.payload?.message || error.message || '';
+        const isBanned = code === 'account_disabled' || /banned|account has been disabled/i.test(message);
+        const accountRelated = isBanned || code === 'account_restricted'
+            || /account is currently|frozen|under investigation|restricted/i.test(message);
+        if (isBanned) {
+            // Pull the operator's reason out of the message when it carries one.
+            const match = message.match(/Reason:\s*(.+)$/i);
+            showBannedDialog(match ? match[1] : (accountStatusState.reason || ''));
+            return true;
+        }
+        if (accountRelated) {
+            showAccountStatusToast(message);
+            return true;
+        }
+        return false;
+    }
     if (error.status !== 401) return false;
 
     // Only the first 401 does the work. Several requests are in flight whenever this happens --
@@ -3490,6 +3938,20 @@ async function trackOffer(offerId, button) {
         return;
     }
 
+    // Block a restricted/banned account before the offer is opened. The server
+    // enforces this too, but checking here avoids a wasted request and gives a
+    // clear message instead of a generic failure.
+    await initAccountStatus();
+    const status = accountStatusState.status || 'active';
+    if (status === 'banned') {
+        showBannedDialog(accountStatusState.reason || '');
+        return;
+    }
+    if (status === 'frozen' || status === 'under_investigation') {
+        showPageMessage('Your account is restricted. You can still withdraw any balance, but offers and surveys are paused.');
+        return;
+    }
+
     const originalLabel = button.textContent;
     button.disabled = true;
     button.textContent = 'Preparing...';
@@ -3565,12 +4027,20 @@ function paintAccountAvatar() {
         const element = document.getElementById(id);
         if (element) element.textContent = name || 'Your account';
     }
-    for (const id of ['account-menu-email', 'account-menu-header-email']) {
-        const element = document.getElementById(id);
-        if (!element) continue;
-        element.textContent = email || '';
-        element.hidden = !(email && email.length > 0);
+    const menuEmailEl = document.getElementById('account-menu-email');
+    if (menuEmailEl) {
+        menuEmailEl.textContent = email || '';
+        menuEmailEl.hidden = !(email && email.length > 0);
     }
+    const headerEmailEl = document.getElementById('account-menu-header-email');
+    if (headerEmailEl) {
+        const statusLabel = profileState.isOwner ? 'Owner' : (email ? 'Member' : '');
+        headerEmailEl.textContent = statusLabel;
+        headerEmailEl.hidden = !statusLabel;
+    }
+
+    // Update level display in account menu
+    updateAccountMenuLevel();
 
     // The greeting. Falls back to the address's local part when no display name has been
     // chosen, because "Welcome back" on its own is a banner and "Welcome back, ada" is a
@@ -3634,9 +4104,13 @@ function renderAffiliatePanel() {
     const copyLink = document.getElementById('affiliate-copy-link');
     const copyCode = document.getElementById('account-referral-copy-code');
     const inlineCodeNode = document.getElementById('account-referral-code-inline');
+    const shareRow = document.getElementById('affiliate-share-row');
+    const codeRow = document.getElementById('affiliate-code-row');
 
     if (code) {
         const href = `/r/${code}`;
+        if (shareRow) shareRow.hidden = false;
+        if (codeRow) codeRow.hidden = false;
         if (link) {
             link.href = href;
             link.textContent = href;
@@ -3654,11 +4128,7 @@ function renderAffiliatePanel() {
             copyLink.dataset.value = new URL(href, window.location.origin).href;
             copyLink.hidden = false;
         }
-        // The code, printed inline in the sentence that explains what to do with it -- so the
-        // reader sees the code in the same line as the instruction rather than hunting a second
-        // row for it.
-        const inlineCode = document.getElementById('account-referral-code-inline');
-        if (inlineCode) inlineCode.textContent = code;
+        if (inlineCodeNode) inlineCodeNode.textContent = code;
         if (copyCode) {
             copyCode.dataset.value = code;
             copyCode.hidden = false;
@@ -3666,7 +4136,7 @@ function renderAffiliatePanel() {
     } else {
         // Signed out, or an account with no code yet. Everything that shows a value is hidden,
         // so the panel reads as "there is nothing here" rather than as a row of dashes.
-        for (const element of [link, copyLink, copyCode, inlineCodeNode]) {
+        for (const element of [link, copyLink, copyCode, inlineCodeNode, shareRow, codeRow]) {
             if (element) element.hidden = true;
         }
     }
@@ -3701,20 +4171,87 @@ function renderAffiliatePanel() {
         copyCode.onclick = () => copyToClipboard(copyCode.dataset.value, copyCode, 'code');
     }
 
-    // Earnings. The number comes from the server; the "next payout" is stated rather than
-    // invented, because there is no payout schedule to quote.
+    // Earnings. Every number comes from the server; the countdown is derived from the schedule
+    // the server sent, so the panel cannot invent a payout date.
     const earnings = document.getElementById('affiliate-earnings-value');
+    const pendingPayoutEl = document.getElementById('affiliate-pending-payout');
+    const paidOutEl = document.getElementById('affiliate-paid-out');
     const nextPayout = document.getElementById('affiliate-next-payout');
     const referredCount = document.getElementById('affiliate-referred-count');
-    if (earnings) {
-        earnings.textContent = formatBalance(profileState.referralEarnings ?? 0);
+    const verifiedNote = document.getElementById('affiliate-verified-note');
+    const referralsPill = document.getElementById('affiliate-referrals-pill');
+    const countdown = document.getElementById('affiliate-payout-countdown');
+    const payoutFill = document.getElementById('affiliate-payout-fill');
+    const payoutBar = document.getElementById('affiliate-payout-bar');
+
+    const affSummary = profileState.affiliateSummary || {};
+    const totalEarnedVal = Number.isFinite(Number(affSummary.totalEarned))
+        ? Number(affSummary.totalEarned)
+        : (profileState.referralEarnings ?? 0);
+    const pendingVal = Number(affSummary.pendingPayout ?? 0);
+    const paidOutVal = Number(affSummary.paidOut ?? 0);
+    const fallbackCount = profileState.referrals.length;
+    const referralCountVal = Number.isFinite(Number(affSummary.referralCount))
+        ? Number(affSummary.referralCount)
+        : fallbackCount;
+    const verifiedCountVal = Number.isFinite(Number(affSummary.verifiedReferralCount))
+        ? Number(affSummary.verifiedReferralCount)
+        : profileState.referrals.filter((row) => row.emailVerified).length;
+
+    if (earnings) earnings.textContent = formatBalance(totalEarnedVal);
+    if (pendingPayoutEl) pendingPayoutEl.textContent = formatBalance(pendingVal);
+    if (paidOutEl) paidOutEl.textContent = formatBalance(paidOutVal);
+    if (referredCount) referredCount.textContent = String(referralCountVal);
+    if (verifiedNote) {
+        verifiedNote.textContent = referralCountVal > 0
+            ? `${verifiedCountVal} of ${referralCountVal} verified`
+            : 'No referrals yet';
     }
-    if (nextPayout) nextPayout.textContent = 'None scheduled';
-    if (referredCount) referredCount.textContent = String(profileState.referrals.length);
+    if (referralsPill) referralsPill.textContent = String(referralCountVal);
+
+    if (nextPayout || countdown || payoutFill || payoutBar) {
+        const nextMs = affSummary.nextPayoutAt ? new Date(affSummary.nextPayoutAt).getTime() : NaN;
+        const currentMs = affSummary.currentPayoutAt ? new Date(affSummary.currentPayoutAt).getTime() : NaN;
+        if (Number.isFinite(nextMs)) {
+            const span = Number.isFinite(currentMs) && nextMs > currentMs
+                ? nextMs - currentMs
+                : 14 * 86400000;
+            const elapsed = Number.isFinite(currentMs)
+                ? Math.min(span, Math.max(0, Date.now() - currentMs))
+                : 0;
+            const percent = Math.round((elapsed / span) * 100);
+            const diffMs = Math.max(0, nextMs - Date.now());
+            const days = Math.floor(diffMs / 86400000);
+            const hrs = Math.floor((diffMs % 86400000) / 3600000);
+            const mins = Math.floor((diffMs % 3600000) / 60000);
+            const dateLabel = new Date(nextMs).toLocaleDateString('en-US', {
+                weekday: 'short', month: 'short', day: 'numeric'
+            });
+
+            if (nextPayout) nextPayout.textContent = `${dateLabel} · ${affSummary.scheduleLabel || 'Every 2 weeks on Friday'}`;
+            if (countdown) {
+                countdown.textContent = days > 0
+                    ? `${days}d ${hrs}h`
+                    : hrs > 0
+                        ? `${hrs}h ${mins}m`
+                        : `${Math.max(1, mins)}m`;
+            }
+            if (payoutFill) payoutFill.style.width = `${percent}%`;
+            if (payoutBar) {
+                payoutBar.setAttribute('aria-valuenow', String(percent));
+                payoutBar.setAttribute('aria-valuetext', `${percent}% of the way to the next payout on ${dateLabel}`);
+            }
+        } else {
+            if (nextPayout) nextPayout.textContent = affSummary.scheduleLabel || 'Every 2 weeks on Friday';
+            if (countdown) countdown.textContent = '—';
+            if (payoutFill) payoutFill.style.width = '0%';
+            if (payoutBar) payoutBar.setAttribute('aria-valuenow', '0');
+        }
+    }
 
     // The referred users, as table rows. A table rather than a list of terms because the answer
-    // is three columns -- who, how much, when -- and a list makes a screen reader announce each
-    // cell without saying which column it belongs to.
+    // is four columns -- who, status, how much, when -- and a list makes a screen reader announce
+    // each cell without saying which column it belongs to.
     const body = document.getElementById('affiliate-referrals-list');
     const table = document.getElementById('affiliate-referrals-table');
     const empty = document.getElementById('affiliate-referrals-empty');
@@ -3727,22 +4264,35 @@ function renderAffiliatePanel() {
             const row = document.createElement('tr');
 
             const player = document.createElement('td');
-            player.className = 'affiliate-cell-name';
-            player.textContent = referral.displayName || referral.username || 'member';
+            player.className = 'aff-cell-name';
+            const avatar = document.createElement('span');
+            avatar.className = 'aff-avatar';
+            avatar.setAttribute('aria-hidden', 'true');
+            const name = String(referral.displayName || referral.username || 'member');
+            avatar.textContent = name.trim().charAt(0).toUpperCase() || '?';
+            const nameText = document.createElement('span');
+            nameText.className = 'aff-name-text';
+            nameText.textContent = name;
+            player.append(avatar, nameText);
+
+            const status = document.createElement('td');
+            const verified = Boolean(referral.emailVerified);
+            const statusPill = document.createElement('span');
+            statusPill.className = `aff-status ${verified ? 'is-verified' : 'is-pending'}`;
+            statusPill.textContent = verified ? 'Verified' : 'Pending email';
+            status.appendChild(statusPill);
 
             const earned = document.createElement('td');
-            earned.className = 'affiliate-cell-numeric';
-            // The credit belongs to the account it was paid to, so every row shows the same
-            // figure: the $1.00 this referral earned. Shown per row because the question the
-            // column answers is "which of these was worth something", and a column of identical
-            // values answers it without the reader having to work that out.
-            earned.textContent = formatBalance(REFERRAL_CREDIT_USD);
+            earned.className = 'aff-cell-numeric';
+            // The credit lands when the referral verifies their email, so a pending row shows
+            // a dash rather than a dollar figure that has not been paid yet.
+            earned.textContent = verified ? formatBalance(REFERRAL_CREDIT_USD) : '—';
 
             const joined = document.createElement('td');
-            joined.className = 'affiliate-cell-when';
+            joined.className = 'aff-cell-when';
             joined.textContent = formatDateTime(referral.joinedAt);
 
-            row.append(player, earned, joined);
+            row.append(player, status, earned, joined);
             body.append(row);
         }
     }
@@ -3766,17 +4316,64 @@ function renderAffiliatePanel() {
  * record, not an event, and re-announcing it would be the app shouting at someone for reading
  * their own post.
  */
+// Server notifications are announced one at a time, spaced out, so a deposit or
+// withdrawal that progressed through several stages while the reader was away
+// reads as a calm sequence (requested -> processing -> confirming -> paid) rather
+// than three toasts landing on top of each other.
+const notifQueue = [];
+const notifQueuedIds = new Set();
+let notifDraining = false;
+const NOTIF_STAGGER_MS = 1600;
+const NOTIF_QUEUE_MAX = 5;
+
+function drainNotifQueue() {
+    if (notifDraining) return;
+    notifDraining = true;
+    const step = () => {
+        const item = notifQueue.shift();
+        if (!item) {
+            notifDraining = false;
+            return;
+        }
+        notifQueuedIds.delete(item.id);
+        showToast(item.title, item.message, item.opts);
+        setTimeout(step, NOTIF_STAGGER_MS);
+    };
+    step();
+}
+
 function announceNewNotifications(incoming, known) {
     if (!Array.isArray(incoming)) return;
     const alreadySeen = new Set((Array.isArray(known) ? known : []).map((entry) => entry.id));
     for (const entry of incoming) {
-        if (!entry || entry.read || alreadySeen.has(entry.id)) continue;
-        showToast(entry.title || 'Update', entry.message || '', {
-            tone: entry.tone === 'error' ? 'error' : entry.tone === 'success' ? 'success' : 'info',
-            category: entry.category || null,
-            href: entry.href || null
+        if (!entry || entry.read || alreadySeen.has(entry.id) || notifQueuedIds.has(entry.id)) continue;
+        // Derive the record id so the server's own notification shares the same
+        // per-event collapse key as the client-side announcements. Without this the
+        // server copy slipped past the dedup and the reader saw the event twice.
+        const recordId = entry.recordId ?? null;
+        const cat = String(entry.category || '').toLowerCase();
+        const withdrawalId = cat.startsWith('withdrawal') ? recordId : null;
+        const depositId = cat.startsWith('deposit') ? recordId : null;
+        notifQueue.push({
+            id: entry.id,
+            title: entry.title || 'Update',
+            message: entry.message || '',
+            opts: {
+                tone: entry.tone === 'error' ? 'error' : entry.tone === 'success' ? 'success' : 'info',
+                category: entry.category || null,
+                href: entry.href || null,
+                withdrawalId,
+                depositId
+            }
         });
+        notifQueuedIds.add(entry.id);
     }
+    // A long backlog should not replay forever; keep the most recent few.
+    while (notifQueue.length > NOTIF_QUEUE_MAX) {
+        const dropped = notifQueue.shift();
+        if (dropped) notifQueuedIds.delete(dropped.id);
+    }
+    drainNotifQueue();
 }
 
 /**
@@ -3796,6 +4393,16 @@ async function loadReferrals() {
             cache: 'no-store'
         });
         profileState.referrals = Array.isArray(result.rows) ? result.rows : [];
+        profileState.affiliateSummary = {
+            totalEarned: Number(result.totalEarned ?? profileState.referralEarnings ?? 0),
+            pendingPayout: Number(result.pendingPayout ?? 0),
+            paidOut: Number(result.paidOut ?? 0),
+            referralCount: Number(result.referralCount ?? (Array.isArray(result.rows) ? result.rows.length : 0)),
+            verifiedReferralCount: Number(result.verifiedReferralCount ?? 0),
+            currentPayoutAt: result.currentPayoutAt || null,
+            nextPayoutAt: result.nextPayoutAt || null,
+            scheduleLabel: result.scheduleLabel || 'Every 2 weeks on Friday'
+        };
         profileState.referralsLoaded = true;
         profileState.referralsError = null;
     } catch (error) {
@@ -3806,6 +4413,7 @@ async function loadReferrals() {
         profileState.referralsError = 'Could not load your referrals.';
     } finally {
         profileState.referralsLoading = false;
+        renderProfileEditor();
     }
 }
 
@@ -3855,8 +4463,15 @@ function syncAccountControls() {
 
     // The header's Wallet button, which is the one way into the wallet. It ships disabled so a
     // logged-out visitor cannot press it, and is lifted here the moment there is a session.
+    // It remains enabled even when deposits are off: the wallet dialog opens and notifies
+    // the user that deposits are disabled, falling back to another tab.
     const headerWalletBtn = document.getElementById('header-wallet-btn');
     if (headerWalletBtn) headerWalletBtn.disabled = !connected;
+
+    // The mirrored wallet button on narrow screens.
+    for (const button of document.querySelectorAll('[data-mirror="header-wallet-btn"]')) {
+        button.disabled = headerWalletBtn?.disabled || false;
+    }
 
     // The notification bell is only useful when signed in; hide it (and close any
     // open dropdown) for a logged-out visitor. Both bells are toggled: the header one is
@@ -4088,17 +4703,71 @@ async function revokeAllSessions() {
  * still says `collapsed` is announced as closed to a screen reader and is dismissed by the
  * first Escape -- which reads as the menu ignoring the keyboard.
  */
+function prefersReducedMotion() {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function animateHide(el, onFinish, durationMs = 155) {
+    if (!el) return;
+    if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+    }
+    if (el.hidden || prefersReducedMotion()) {
+        el.classList.remove('is-closing');
+        el.hidden = true;
+        if (typeof onFinish === 'function') onFinish();
+        return;
+    }
+    el.classList.add('is-closing');
+    el._closeTimer = setTimeout(() => {
+        el._closeTimer = null;
+        el.classList.remove('is-closing');
+        el.hidden = true;
+        if (typeof onFinish === 'function') onFinish();
+    }, durationMs);
+}
+
+function cancelAnimateHide(el) {
+    if (!el) return;
+    if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+    }
+    el.classList.remove('is-closing');
+}
+
+function animateCloseDialog(dialog, durationMs = 160) {
+    if (!dialog || !dialog.open) return;
+    if (dialog._closeTimer) {
+        clearTimeout(dialog._closeTimer);
+        dialog._closeTimer = null;
+    }
+    if (prefersReducedMotion()) {
+        dialog.classList.remove('is-closing');
+        dialog.close();
+        return;
+    }
+    dialog.classList.add('is-closing');
+    dialog._closeTimer = setTimeout(() => {
+        dialog._closeTimer = null;
+        dialog.classList.remove('is-closing');
+        if (dialog.open) dialog.close();
+    }, durationMs);
+}
+
 function setAccountMenuOpen(open) {
     const trigger = document.getElementById('account-menu-trigger');
     const panel = document.getElementById('account-menu-panel');
     if (!trigger || !panel) return;
     trigger.setAttribute('aria-expanded', String(open));
-    panel.hidden = !open;
     if (open) {
-        // Focus moves into the panel so a keyboard user is not left behind it, and lands on
-        // the first item rather than the panel itself, which is not focusable.
+        cancelAnimateHide(panel);
+        panel.hidden = false;
         const first = panel.querySelector('.account-menu-item');
         if (first) first.focus();
+    } else {
+        animateHide(panel);
     }
 }
 
@@ -4328,6 +4997,9 @@ async function loadProfile() {
         profileState.username = result.username || '';
         profileState.referralCode = result.referralCode || '';
         profileState.referralEarnings = Number(result.referralEarnings ?? 0);
+        profileState.isOwner = Boolean(result.isOwner);
+        profileState.accountStatus = result.accountStatus || 'member';
+        syncOwnerVisibility();
         // What the server reported, not what was typed into the form. Without this the `saved`
         // baseline stays empty, `updateProfileDirty` sees a difference on a freshly loaded
         // page, and Save is enabled with nothing to save.
@@ -4571,6 +5243,34 @@ function setAuthMode(mode) {
     title.textContent = forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back';
     submit.textContent = forgot ? 'Email me a reset link' : register ? 'Create account' : 'Sign in';
 
+    const subtitle = document.getElementById('account-subtitle');
+    if (subtitle) {
+        subtitle.textContent = forgot
+            ? 'Enter your email address and we will send you a password reset link.'
+            : register
+                ? 'Create your RewardZone account to start earning and withdrawing.'
+                : 'Sign in to see your balance, complete offers, and move money.';
+    }
+
+    const emailLabel = document.getElementById('account-email-label');
+    const emailInput = document.getElementById('account-email');
+    if (emailLabel) {
+        emailLabel.textContent = (register || forgot) ? 'Email address' : 'Email or username';
+    }
+    if (emailInput) {
+        emailInput.type = (register || forgot) ? 'email' : 'text';
+        emailInput.autocomplete = (register || forgot) ? 'email' : 'username';
+        emailInput.placeholder = (register || forgot) ? 'you@example.com' : 'you@example.com or yourusername';
+    }
+
+    if (document.body?.classList.contains('login-page')) {
+        document.title = forgot
+            ? 'Reset password | RewardZone'
+            : register
+                ? 'Create account | RewardZone'
+                : 'Sign in | RewardZone';
+    }
+
     // The password row is hidden during a reset. The `hidden` attribute is enough
     // because the stylesheet forces `[hidden]` to win over component display rules.
     if (passwordLabel) passwordLabel.hidden = forgot;
@@ -4651,6 +5351,98 @@ function setAuthMode(mode) {
 function setReferralOpen(open) {
     const field = document.getElementById('account-referral-field');
     if (field) field.hidden = !open;
+}
+
+const legalDocCache = new Map();
+
+async function loadLegalDocument(docKey) {
+    const body = document.getElementById('legal-modal-body');
+    const title = document.getElementById('legal-modal-title');
+    if (!body) return;
+
+    const key = docKey === 'privacy' ? 'privacy' : 'terms';
+    if (title) {
+        title.textContent = key === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions';
+    }
+    document.querySelectorAll('.legal-modal-tab[data-legal-tab]').forEach((tab) => {
+        const active = tab.dataset.legalTab === key;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', String(active));
+    });
+
+    if (legalDocCache.has(key)) {
+        body.replaceChildren(legalDocCache.get(key).cloneNode(true));
+        body.scrollTop = 0;
+        return;
+    }
+
+    body.innerHTML = '<p class="legal-modal-loading">Loading document&hellip;</p>';
+    try {
+        const res = await fetch(key === 'privacy' ? '/privacy' : '/terms');
+        if (!res.ok) throw new Error('Could not load document.');
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const main = doc.querySelector('main') || doc.body;
+        const fragment = document.createElement('div');
+        if (main) {
+            fragment.innerHTML = main.innerHTML;
+            fragment.querySelectorAll('script, style, link, .site-header, .site-footer, nav').forEach((el) => el.remove());
+            fragment.querySelectorAll('[style]').forEach((el) => el.removeAttribute('style'));
+        }
+        legalDocCache.set(key, fragment);
+        body.replaceChildren(fragment.cloneNode(true));
+        body.scrollTop = 0;
+    } catch {
+        const fallback = document.createElement('p');
+        fallback.textContent = key === 'privacy'
+            ? 'We collect only the account, session, and payment details required to operate RewardZone and process your deposits and withdrawals.'
+            : 'By creating a RewardZone account, you agree to provide accurate account information, comply with applicable laws, and abide by our offer and payout rules.';
+        body.replaceChildren(fallback);
+    }
+}
+
+function openLegalModal(docKey = 'terms') {
+    const modal = document.getElementById('legal-modal');
+    if (!modal) return false;
+    loadLegalDocument(docKey);
+    if (!modal.open && typeof modal.showModal === 'function') {
+        modal.showModal();
+    }
+    return true;
+}
+
+function initLegalModal() {
+    const modal = document.getElementById('legal-modal');
+    if (!modal) return;
+
+    document.querySelectorAll('a[data-legal-doc]').forEach((link) => {
+        link.addEventListener('click', (event) => {
+            event.preventDefault();
+            openLegalModal(link.dataset.legalDoc || 'terms');
+        });
+    });
+
+    document.querySelectorAll('.legal-modal-tab[data-legal-tab]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+            loadLegalDocument(tab.dataset.legalTab || 'terms');
+        });
+    });
+
+    document.getElementById('legal-modal-close')?.addEventListener('click', () => animateCloseDialog(modal));
+    document.getElementById('legal-modal-cancel')?.addEventListener('click', () => animateCloseDialog(modal));
+    document.getElementById('legal-modal-accept')?.addEventListener('click', () => {
+        const termsEl = document.getElementById('account-terms');
+        if (termsEl) {
+            termsEl.checked = true;
+            termsEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        setFormMessage('account-message', '');
+        animateCloseDialog(modal);
+    });
+
+    modal.addEventListener('click', (event) => {
+        if (event.target === modal) animateCloseDialog(modal);
+    });
 }
 
 /**
@@ -4872,7 +5664,8 @@ function checkMagicLinkReturn() {
     // fragment made every magic link a dead link the moment a page became private.
     let fragment = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     if (!fragment) {
-        const pending = new URLSearchParams(window.location.search).get('next');
+        const query = new URLSearchParams(window.location.search);
+        const pending = window.RewardZoneSession?.peekReturnTo?.() || query.get('ReturnUrl') || query.get('next');
         const hashIndex = typeof pending === 'string' ? pending.indexOf('#') : -1;
         if (hashIndex !== -1) fragment = pending.slice(hashIndex + 1);
     }
@@ -5047,6 +5840,7 @@ async function connectAccount(event) {
         // reader cannot see is a message they cannot act on.
         if (termsEl && !termsEl.checked) {
             setFormMessage('account-message', 'Please accept the Terms & Conditions and Privacy Policy.', 'error');
+            openLegalModal('terms');
             termsEl.focus();
             button.disabled = false;
             button.textContent = 'Create account';
@@ -5185,6 +5979,698 @@ function paintBalanceCluster(balance, demoBalance) {
     }
 }
 
+let rewardsState = [];
+let rewardsTickTimer = null;
+let rewardsRefreshTimer = null;
+let rewardsClaimInFlight = false;
+let rewardsLoaded = false;
+let rewardsError = null;
+let rewardsRefreshInFlight = null;
+let rewardsNextExpiryReloadAt = 0;
+
+const REWARD_ROW_META = {
+    daily_reload: { icon: '⚡', cls: 'is-blue', subPrefix: 'Today:' },
+    level_rewards: { icon: '🛡️', cls: 'is-purple', subPrefix: 'Pending:' },
+    instant_rakeback: { icon: '↻', cls: '', subPrefix: 'Pending:' },
+    daily_rakeback: { icon: '1', cls: 'is-blue', subPrefix: 'Pending:' },
+    weekly_rakeback: { icon: '7', cls: 'is-pink', subPrefix: 'Pending:' },
+    monthly_rakeback: { icon: '🎁', cls: 'is-amber', subPrefix: 'Pending:' }
+};
+
+function formatRewardsCountdown(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hrs = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (days > 0) return `${days}d ${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
+/**
+ * Milliseconds until a reward can be claimed again. `nextClaimAt` is authoritative, but
+ * `remainingMs` is used as a fallback so an older API answer that has one and not the
+ * other still shows a countdown instead of a permanently disabled row.
+ */
+function rewardsRemainingMs(item, now = Date.now()) {
+    if (item?.nextClaimAt) {
+        const at = new Date(item.nextClaimAt).getTime();
+        if (Number.isFinite(at)) return Math.max(0, at - now);
+    }
+    const ms = Number(item?.remainingMs);
+    return Number.isFinite(ms) ? Math.max(0, ms) : 0;
+}
+
+function initRewardsPopover() {
+    const tools = document.querySelector('.account-tools');
+    if (!tools || document.getElementById('rewards-popover')) return;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'rewards-popover';
+    wrap.id = 'rewards-popover';
+    wrap.hidden = !getSessionToken();
+    wrap.innerHTML = ''
+        + '<button type="button" class="rewards-trigger" id="rewards-trigger" aria-label="Rewards and rakeback" aria-haspopup="dialog" aria-expanded="false" aria-controls="rewards-panel">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+        + '<polyline points="20 12 20 22 4 22 4 12"></polyline>'
+        + '<rect x="2" y="7" width="20" height="5"></rect>'
+        + '<line x1="12" y1="22" x2="12" y2="7"></line>'
+        + '<path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>'
+        + '<path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>'
+        + '</svg>'
+        + '</button>'
+        + '<div class="rewards-panel" id="rewards-panel" role="dialog" aria-label="Rewards and rakeback" hidden>'
+        + '<div class="rewards-list" id="rewards-list"></div>'
+        + '<div class="rewards-footer">'
+        + '<button type="button" class="rewards-redeem-btn" id="rewards-redeem-btn">Redeem a code</button>'
+        + '<a class="rewards-all-btn" id="rewards-all-btn" href="/account#rewards">All Rewards &amp; Rakeback</a>'
+        + '</div>'
+        + '</div>';
+
+    const bell = document.getElementById('notification-popover') || document.getElementById('account-menu');
+    if (bell && bell.parentElement === tools) {
+        tools.insertBefore(wrap, bell);
+    } else {
+        tools.appendChild(wrap);
+    }
+
+    const trigger = document.getElementById('rewards-trigger');
+    const panel = document.getElementById('rewards-panel');
+
+    const closeRewards = () => {
+        if (!panel || panel.hidden) return;
+        panel.hidden = true;
+        trigger?.setAttribute('aria-expanded', 'false');
+        // The countdown ticker keeps running: the account page's own rewards grid needs it
+        // too, and it only touches text nodes. Only the panel's data refresh stops here.
+        window.clearInterval(rewardsRefreshTimer);
+        rewardsRefreshTimer = null;
+    };
+
+    trigger?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!panel) return;
+        const opening = panel.hidden;
+        if (opening) {
+            panel.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            loadUserRewards();
+            // Countdowns are cheap to repaint once a second; the data itself is refreshed
+            // on a slower beat and by the live-sync poll, so the panel cannot sit on a
+            // balance that was true when it was first opened.
+            startRewardsTicker();
+            window.clearInterval(rewardsRefreshTimer);
+            rewardsRefreshTimer = window.setInterval(() => loadUserRewards({ silent: true }), 20000);
+        } else {
+            closeRewards();
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!panel || panel.hidden) return;
+        if (!wrap.contains(e.target)) closeRewards();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeRewards();
+    });
+
+    document.getElementById('rewards-redeem-btn')?.addEventListener('click', () => {
+        closeRewards();
+        if (typeof openCashier === 'function') openCashier('redeem');
+    });
+
+    renderRewardsList();
+}
+
+async function updateAccountMenuLevel() {
+    const levelCard = document.getElementById('account-menu-level-card');
+    const tierBadge = document.getElementById('account-menu-tier-badge');
+    const accountLevelCard = document.getElementById('account-level');
+    if (!levelCard && !accountLevelCard) return;
+    if (!getSessionToken()) {
+        if (levelCard) levelCard.hidden = true;
+        if (tierBadge) tierBadge.hidden = true;
+        if (accountLevelCard) accountLevelCard.hidden = true;
+        return;
+    }
+
+    try {
+        const data = await requestJson('/api/user/level', { headers: authHeaders(), cache: 'no-store' });
+        // A missing or malformed answer must leave the card hidden rather than paint
+        // "undefined"/"null" into the menu. Every value below is normalised first.
+        if (!data || typeof data !== 'object') return;
+
+        const tierConfig = data.tierConfig && typeof data.tierConfig === 'object' ? data.tierConfig : {};
+        const tier = String(data.tier || tierConfig.name || 'Coin Flipper');
+        const emoji = String(tierConfig.emoji || '🪙');
+        const asNumber = (value, fallback = 0) => {
+            if (value === null || value === undefined || value === '') return fallback;
+            const number = Number(value);
+            return Number.isFinite(number) ? number : fallback;
+        };
+        const level = Math.min(50, Math.max(1, Math.round(asNumber(data.level, 1))));
+        const xp = Math.max(0, Math.round(asNumber(data.xp)));
+        const progressPercent = Math.min(100, Math.max(0, Math.round(asNumber(data.progressPercent))));
+        const hasXpToNext = data.xpToNextLevel !== null
+            && data.xpToNextLevel !== undefined
+            && data.xpToNextLevel !== ''
+            && Number.isFinite(Number(data.xpToNextLevel));
+        const xpToNext = hasXpToNext ? Math.max(0, Math.round(Number(data.xpToNextLevel))) : 0;
+        const levelsInTier = Math.max(1, Math.round(asNumber(data.levelsInTier, 5)));
+        const levelInTier = Math.min(
+            levelsInTier,
+            Math.max(1, Math.round(asNumber(data.levelInTier, ((level - 1) % levelsInTier) + 1)))
+        );
+        const atMaxLevel = level >= 50 || (hasXpToNext && xpToNext === 0);
+        const rakebackMultiplier = Math.max(0, asNumber(tierConfig.rakebackMultiplier, 1));
+        const progressXp = Math.max(0, Math.round(asNumber(data.progressXp)));
+        const progressMax = Math.max(0, Math.round(asNumber(data.progressMax, 1000)));
+        const lifetimeXp = Math.max(0, Math.round(asNumber(data.lifetimeXp, xp)));
+        const nextTier = data.nextTier && typeof data.nextTier === 'object'
+            ? {
+                name: String(data.nextTier.name || ''),
+                emoji: String(data.nextTier.emoji || ''),
+                minLevel: Math.round(asNumber(data.nextTier.minLevel, level + 1)),
+                rakebackMultiplier: asNumber(data.nextTier.rakebackMultiplier, rakebackMultiplier),
+                xpAway: Math.max(0, Math.round(asNumber(data.nextTier.xpAway))),
+                levelsAway: Math.max(0, Math.round(asNumber(data.nextTier.levelsAway)))
+            }
+            : null;
+        const earnGuide = Array.isArray(data.earnGuide) && data.earnGuide.length
+            ? data.earnGuide
+            : LEVEL_EARN_GUIDE_FALLBACK;
+
+        const tierEl = document.getElementById('account-menu-level-tier');
+        const xpEl = document.getElementById('account-menu-level-xp');
+        const fill = document.getElementById('account-menu-level-fill');
+        const note = document.getElementById('account-menu-level-note');
+        const nextEl = document.getElementById('account-menu-level-next');
+        const bar = document.getElementById('account-menu-level-bar');
+
+        if (levelCard) levelCard.dataset.tier = tier;
+
+        if (tierBadge) {
+            tierBadge.textContent = emoji;
+            tierBadge.dataset.tier = tier;
+            tierBadge.title = `${tier} — Level ${level}`;
+            tierBadge.hidden = false;
+        }
+        if (tierEl) {
+            tierEl.textContent = `${emoji} ${tier}`;
+            tierEl.dataset.tier = tier;
+        }
+        if (xpEl) {
+            xpEl.textContent = `${xp.toLocaleString()} XP`;
+        }
+        if (fill) {
+            fill.style.width = `${progressPercent}%`;
+            fill.dataset.tier = tier;
+        }
+        if (bar) {
+            bar.dataset.tier = tier;
+            bar.setAttribute('aria-valuenow', String(progressPercent));
+            bar.setAttribute(
+                'aria-valuetext',
+                atMaxLevel
+                    ? `Level ${level}, maximum level reached`
+                    : `Level ${level}, ${progressPercent}% to level ${level + 1}, ${xpToNext.toLocaleString()} XP remaining`
+            );
+        }
+        if (note) {
+            note.textContent = `Level ${level} · ${levelInTier}/${levelsInTier} in tier`;
+        }
+        if (nextEl) {
+            nextEl.textContent = atMaxLevel
+                ? 'Max level reached'
+                : hasXpToNext
+                    ? `${xpToNext.toLocaleString()} XP to Lv. ${level + 1}`
+                    : '';
+        }
+
+        if (levelCard) levelCard.hidden = false;
+
+        renderAccountLevelCard({
+            tier,
+            emoji,
+            tierConfig,
+            level,
+            xp,
+            lifetimeXp,
+            progressXp,
+            progressMax,
+            progressPercent,
+            xpToNext,
+            hasXpToNext,
+            atMaxLevel,
+            levelInTier,
+            levelsInTier,
+            rakebackMultiplier,
+            nextTier,
+            earnGuide
+        });
+    } catch (err) {
+        if (handleUnauthorized(err)) return;
+        console.debug('Could not load level info:', err.message);
+    }
+}
+
+// Used only when an older API answer arrives without `earnGuide`. Mirrors the server's
+// XP_EARN_GUIDE so the panel still explains how to level up rather than rendering empty.
+const LEVEL_EARN_GUIDE_FALLBACK = [
+    { label: 'Deposit', icon: '💳', amount: 100, unit: 'per $1 deposited' },
+    { label: 'Complete an offer', icon: '🎯', amount: 50, unit: 'plus 10 XP per $1 of payout' },
+    { label: 'Log in daily', icon: '📅', amount: 50, unit: 'once a day' },
+    { label: 'Wager', icon: '🎲', amount: 1, unit: 'per $1 wagered' },
+    { label: 'Complete a survey', icon: '📝', amount: 25, unit: 'per survey' },
+    { label: 'Redeem a promo code', icon: '🎟️', amount: 100, unit: 'per code' },
+    { label: 'Refer a friend', icon: '🤝', amount: 500, unit: 'when they sign up' },
+    { label: 'Referral activity', icon: '📈', amount: null, unit: '10% of the XP your referrals earn' }
+];
+
+/**
+ * Paints the account page's level card from the same answer as the header menu. The menu
+ * version is a compact strip; this one has room for the next tier, lifetime XP and the list
+ * of things that actually award XP, which is what "what do I do to level up?" needs.
+ */
+/**
+ * The tier colours come from the server and include near-neutral light values (Coin Flipper
+ * is `#e8e8e8`, VIP Whale `#c3cfe2`). Those read as a pale strip on the light theme's cream
+ * surfaces, so a low-saturation light colour is swapped for the site's green. Saturated
+ * colours -- gold, coral, red -- are kept because they carry the tier's identity.
+ */
+function readableTierAccent(hex) {
+    const match = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!match) return '#22c55e';
+    const value = parseInt(match[1], 16);
+    const r = (value >> 16) & 255;
+    const g = (value >> 8) & 255;
+    const b = value & 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const saturation = max === 0 ? 0 : (max - min) / max;
+    const lightness = max / 255;
+    if (saturation < 0.2 && lightness > 0.7) return '#22c55e';
+    return `#${match[1]}`;
+}
+
+function renderAccountLevelCard(info) {
+    const section = document.getElementById('account-level');
+    if (!section) return;
+
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    };
+    const number = (value) => Number(value || 0).toLocaleString();
+
+    section.hidden = false;
+    section.dataset.tier = info.tier;
+    const accent = readableTierAccent(info.tierConfig?.color);
+    section.style.setProperty('--level-accent', accent);
+
+    setText('account-level-emoji', info.emoji);
+    setText('account-level-number', String(info.level));
+    setText('account-level-title', info.tier);
+    setText('account-level-sub', `Level ${info.level} · ${info.levelInTier} of ${info.levelsInTier} in this tier`);
+    setText('account-level-xp-chip', `${number(info.xp)} XP`);
+    setText('account-level-progress-copy', info.atMaxLevel
+        ? `${number(info.xp)} XP · maximum level`
+        : `${number(info.progressXp)} / ${number(info.progressMax)} XP this level`);
+    setText('account-level-progress-percent', `${info.progressPercent}%`);
+    setText('account-level-next-level', info.atMaxLevel
+        ? 'You have reached the top level.'
+        : info.hasXpToNext
+            ? `${number(info.xpToNext)} XP to Level ${info.level + 1}`
+            : '');
+    setText('account-level-lifetime', number(info.lifetimeXp));
+    setText('account-level-rakeback', `${info.rakebackMultiplier.toFixed(1)}×`);
+    setText('account-level-level-stat', `${info.level} / 50`);
+
+    const fill = document.getElementById('account-level-fill');
+    if (fill) fill.style.width = `${info.progressPercent}%`;
+
+    const bar = document.getElementById('account-level-bar');
+    if (bar) {
+        bar.setAttribute('aria-valuenow', String(info.progressPercent));
+        bar.setAttribute(
+            'aria-valuetext',
+            info.atMaxLevel
+                ? `Level ${info.level}, maximum level reached`
+                : `Level ${info.level}, ${info.progressPercent}% to level ${info.level + 1}, ${number(info.xpToNext)} XP remaining`
+        );
+    }
+
+    const next = document.getElementById('account-level-next');
+    if (next) {
+        if (info.nextTier && !info.atMaxLevel) {
+            const tier = info.nextTier;
+            next.hidden = false;
+            setText('account-level-next-icon', tier.emoji);
+            setText(
+                'account-level-next-text',
+                `Next up: ${tier.name} at Level ${tier.minLevel} — ${tier.rakebackMultiplier.toFixed(1)}× rakeback. ${number(tier.xpAway)} XP to go.`
+            );
+        } else {
+            next.hidden = true;
+        }
+    }
+
+    const list = document.getElementById('account-level-earn-list');
+    if (!list) return;
+    list.replaceChildren();
+    for (const entry of info.earnGuide) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = document.createElement('li');
+        item.className = 'account-level-earn-item';
+
+        const icon = document.createElement('span');
+        icon.className = 'account-level-earn-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = String(entry.icon || '✦');
+
+        const copy = document.createElement('span');
+        copy.className = 'account-level-earn-copy';
+        const label = document.createElement('span');
+        label.className = 'account-level-earn-label';
+        label.textContent = String(entry.label || 'Earn XP');
+        const unit = document.createElement('span');
+        unit.className = 'account-level-earn-unit';
+        unit.textContent = String(entry.unit || '');
+        copy.append(label, unit);
+
+        const amount = document.createElement('span');
+        amount.className = 'account-level-earn-amount';
+        const xpAmount = entry.amount === null || entry.amount === undefined ? null : Number(entry.amount);
+        amount.textContent = Number.isFinite(xpAmount)
+            ? `+${xpAmount.toLocaleString()} XP`
+            : 'Variable';
+        if (!Number.isFinite(xpAmount)) amount.classList.add('is-variable');
+
+        item.append(icon, copy, amount);
+        list.appendChild(item);
+    }
+}
+
+async function loadUserRewards(options = {}) {
+    // The live-sync refresh runs on every page. Pages without a rewards surface (history,
+    // legal pages) should not spend a request on one, so the presence of a target decides.
+    if (!document.getElementById('rewards-list') && !document.getElementById('account-rewards-grid')) return;
+    if (!getSessionToken()) {
+        rewardsState = [];
+        rewardsLoaded = false;
+        rewardsError = null;
+        renderRewardsList();
+        renderAccountRewards();
+        return;
+    }
+    // Collapse concurrent loads (opening the panel while the live sync is refreshing, or the
+    // account section loading at the same moment) into the one request already in flight.
+    if (rewardsRefreshInFlight) return rewardsRefreshInFlight;
+
+    rewardsRefreshInFlight = (async () => {
+        try {
+            const data = await requestJson('/api/user/rewards', { headers: authHeaders(), cache: 'no-store' });
+            rewardsState = Array.isArray(data?.items) ? data.items : [];
+            rewardsLoaded = true;
+            rewardsError = null;
+            rewardsNextExpiryReloadAt = 0;
+            startRewardsTicker();
+        } catch (err) {
+            if (handleUnauthorized(err)) return;
+            // Keep whatever was already on screen: a failed refresh must not erase a good
+            // reading. Only the very first load has nothing to fall back to, and that is
+            // the case the empty state below is written for.
+            rewardsError = 'Could not load your rewards.';
+            if (!options.silent) console.debug('Could not load rewards:', err.message);
+        } finally {
+            rewardsRefreshInFlight = null;
+            renderRewardsList();
+            renderAccountRewards();
+        }
+    })();
+
+    return rewardsRefreshInFlight;
+}
+
+/** A row that says "not loaded yet" or "could not load" instead of inventing reward data. */
+function rewardsPlaceholderRow(kind) {
+    const row = document.createElement('div');
+    row.className = 'rewards-row';
+    const left = document.createElement('div');
+    left.className = 'rewards-row-left';
+    const icon = document.createElement('span');
+    icon.className = 'rewards-row-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = kind === 'error' ? '!' : '…';
+    const info = document.createElement('div');
+    info.className = 'rewards-row-info';
+    const title = document.createElement('span');
+    title.className = 'rewards-row-title';
+    title.textContent = kind === 'error' ? 'Rewards unavailable' : 'Loading rewards…';
+    const sub = document.createElement('span');
+    sub.className = 'rewards-row-sub';
+    sub.textContent = kind === 'error'
+        ? 'We could not read your reward balances. We will try again automatically.'
+        : 'Fetching your current reward balances.';
+    info.append(title, sub);
+    left.append(icon, info);
+    row.append(left);
+    return row;
+}
+
+/** Starts the one-second countdown repaint, if the page has anywhere to show rewards. */
+function startRewardsTicker() {
+    if (rewardsTickTimer) return;
+    if (!document.getElementById('rewards-list') && !document.getElementById('account-rewards-grid')) return;
+    rewardsTickTimer = window.setInterval(tickRewardsCountdowns, 1000);
+}
+
+/**
+ * Repaints only the countdown text once a second. Rebuilding the whole list on every tick
+ * would replace the button under the pointer and reset focus, so the rows are built when
+ * the data changes and this only updates the numbers.
+ */
+function tickRewardsCountdowns() {
+    const now = Date.now();
+    let expired = false;
+    for (const el of document.querySelectorAll('[data-reward-timer]')) {
+        const type = el.getAttribute('data-reward-timer');
+        const item = rewardsState.find((entry) => entry.type === type);
+        if (!item) continue;
+        const ms = rewardsRemainingMs(item, now);
+        el.textContent = formatRewardsCountdown(ms);
+        if (ms <= 0) expired = true;
+    }
+    // The cooldown ran out while the panel was open, so the server's `claimable` flag is now
+    // stale. Ask once, not on every tick, and not again for a few seconds if it stays expired.
+    if (expired && Date.now() >= rewardsNextExpiryReloadAt && !rewardsClaimInFlight) {
+        rewardsNextExpiryReloadAt = Date.now() + 5000;
+        loadUserRewards({ silent: true });
+    }
+}
+
+function renderRewardsList() {
+    const list = document.getElementById('rewards-list');
+    if (!list) return;
+
+    if (!rewardsState.length) {
+        list.replaceChildren(rewardsPlaceholderRow(rewardsError ? 'error' : 'loading'));
+        return;
+    }
+
+    const now = Date.now();
+    list.replaceChildren();
+
+    for (const item of rewardsState) {
+        const meta = REWARD_ROW_META[item.type] || { icon: '★', cls: '', subPrefix: 'Pending:' };
+        const label = String(item.label || item.type || 'Reward');
+        const pending = Math.max(0, Number(item.pending) || 0);
+        const remainingMs = rewardsRemainingMs(item, now);
+        const ready = Boolean(item.claimable) && pending > 0;
+        const row = document.createElement('div');
+        row.className = 'rewards-row';
+
+        let actionHtml = '';
+        if (!ready && remainingMs > 0) {
+            actionHtml = `<span class="rewards-timer-pill" data-reward-timer="${escapeHtml(item.type)}">${formatRewardsCountdown(remainingMs)}</span>`;
+        } else {
+            actionHtml = `<button type="button" class="rewards-claim-btn${ready ? ' is-ready' : ''}" data-reward-type="${escapeHtml(item.type)}"${ready ? '' : ' disabled'}>${ready ? 'Claim' : 'Locked'}</button>`;
+        }
+
+        row.innerHTML = `
+            <div class="rewards-row-left">
+                <span class="rewards-row-icon ${meta.cls}" aria-hidden="true">${meta.icon}</span>
+                <div class="rewards-row-info">
+                    <span class="rewards-row-title">${escapeHtml(label)}</span>
+                    <span class="rewards-row-sub">${meta.subPrefix} <strong>${formatBalance(pending)}</strong></span>
+                </div>
+            </div>
+            ${actionHtml}
+        `;
+
+        const btn = row.querySelector('.rewards-claim-btn');
+        if (btn && !btn.disabled) {
+            btn.addEventListener('click', async () => {
+                if (rewardsClaimInFlight) return;
+                rewardsClaimInFlight = true;
+                btn.disabled = true;
+                btn.textContent = '...';
+                try {
+                    const res = await requestJson('/api/user/rewards/claim', {
+                        method: 'POST',
+                        headers: authHeaders(),
+                        body: JSON.stringify({ rewardType: item.type })
+                    });
+                    if (typeof showToast === 'function') showToast('Reward claimed', res.message || `Claimed ${label}.`, { tone: 'success' });
+                    await loadUserRewards();
+                    refreshBalance();
+                    updateAccountMenuLevel();
+                } catch (err) {
+                    if (!handleUnauthorized(err) && typeof showToast === 'function') {
+                        showToast('Cannot claim', err?.message || 'Could not claim reward yet.', { tone: 'error' });
+                    }
+                    // A refusal usually means the panel's reading is out of date (another tab
+                    // claimed it, or the cooldown is still running). Refresh rather than leave
+                    // a Claim button that will refuse again.
+                    loadUserRewards({ silent: true });
+                } finally {
+                    rewardsClaimInFlight = false;
+                }
+            });
+        }
+
+        list.appendChild(row);
+    }
+}
+
+/**
+ * Renders the Rewards & Rakeback section on the account page.
+ * This is a persistent display of all reward tiers, separate from the header popover.
+ */
+function renderAccountRewards() {
+    const grid = document.getElementById('account-rewards-grid');
+    const section = document.getElementById('account-rewards');
+    if (!grid || !section) return;
+
+    if (!rewardsState.length) {
+        const card = document.createElement('div');
+        card.className = 'account-reward-card';
+        const icon = document.createElement('div');
+        icon.className = 'account-reward-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = rewardsError ? '!' : '…';
+        const info = document.createElement('div');
+        info.className = 'account-reward-info';
+        const title = document.createElement('h3');
+        title.className = 'account-reward-title';
+        title.textContent = rewardsError ? 'Rewards unavailable' : 'Loading rewards…';
+        const sub = document.createElement('p');
+        sub.className = 'account-reward-sub';
+        sub.textContent = rewardsError
+            ? 'We could not read your reward balances. We will try again automatically.'
+            : 'Fetching your current reward balances.';
+        info.append(title, sub);
+        card.append(icon, info);
+        grid.replaceChildren(card);
+        const summary = document.getElementById('account-rewards-summary');
+        if (summary) summary.hidden = true;
+        section.hidden = false;
+        return;
+    }
+
+    const now = Date.now();
+    grid.replaceChildren();
+    let readyTotal = 0;
+    let readyCount = 0;
+    let pendingTotal = 0;
+
+    for (const item of rewardsState) {
+        const meta = REWARD_ROW_META[item.type] || { icon: '★', cls: '', subPrefix: 'Pending:' };
+        const label = String(item.label || item.type || 'Reward');
+        const pending = Math.max(0, Number(item.pending) || 0);
+        const remainingMs = rewardsRemainingMs(item, now);
+        const isClaimable = Boolean(item.claimable) && pending > 0;
+        if (isClaimable) {
+            readyTotal += pending;
+            readyCount += 1;
+        } else if (pending > 0) {
+            pendingTotal += pending;
+        }
+
+        const card = document.createElement('div');
+        card.className = 'account-reward-card';
+
+        let actionHtml = '';
+        if (!isClaimable && remainingMs > 0) {
+            actionHtml = `<span class="account-reward-timer" data-reward-timer="${escapeHtml(item.type)}">${formatRewardsCountdown(remainingMs)}</span>`;
+        } else {
+            actionHtml = `<button type="button" class="account-reward-claim-btn${isClaimable ? ' is-ready' : ''}" data-reward-type="${escapeHtml(item.type)}"${isClaimable ? '' : ' disabled'}>${isClaimable ? 'Claim' : 'Locked'}</button>`;
+        }
+
+        card.innerHTML = `
+            <div class="account-reward-icon ${meta.cls}" aria-hidden="true">${meta.icon}</div>
+            <div class="account-reward-info">
+                <h3 class="account-reward-title">${escapeHtml(label)}</h3>
+                <p class="account-reward-sub">${meta.subPrefix} <strong>${formatBalance(pending)}</strong></p>
+            </div>
+            ${actionHtml}
+        `;
+
+        const btn = card.querySelector('.account-reward-claim-btn');
+        if (btn && !btn.disabled) {
+            btn.addEventListener('click', async () => {
+                if (rewardsClaimInFlight) return;
+                rewardsClaimInFlight = true;
+                btn.disabled = true;
+                btn.textContent = '...';
+                try {
+                    const res = await requestJson('/api/user/rewards/claim', {
+                        method: 'POST',
+                        headers: authHeaders(),
+                        body: JSON.stringify({ rewardType: item.type })
+                    });
+                    if (typeof showToast === 'function') showToast('Reward claimed', res.message || `Claimed ${label}.`, { tone: 'success' });
+                    await loadUserRewards();
+                    refreshBalance();
+                    updateAccountMenuLevel();
+                } catch (err) {
+                    if (!handleUnauthorized(err) && typeof showToast === 'function') {
+                        showToast('Cannot claim', err?.message || 'Could not claim reward yet.', { tone: 'error' });
+                    }
+                    loadUserRewards({ silent: true });
+                } finally {
+                    rewardsClaimInFlight = false;
+                }
+            });
+        }
+
+        grid.appendChild(card);
+    }
+
+    // The header's own summary: the total that is actually claimable right now, so the
+    // section answers "is there anything for me here?" before the reader scans six cards.
+    const summary = document.getElementById('account-rewards-summary');
+    if (summary) {
+        const value = document.getElementById('account-rewards-summary-value');
+        const label = summary.querySelector('.account-rewards-summary-label');
+        summary.hidden = false;
+        summary.classList.toggle('is-ready', readyCount > 0);
+        if (value) value.textContent = formatBalance(readyCount > 0 ? readyTotal : pendingTotal);
+        if (label) {
+            label.textContent = readyCount > 0
+                ? `${readyCount} ready to claim`
+                : pendingTotal > 0
+                    ? 'Pending rakeback'
+                    : 'Nothing ready yet';
+        }
+    }
+
+    // Show the section if we have any rewards configured
+    section.hidden = grid.children.length === 0;
+}
+
 /**
  * The wallet settings, and what they default to.
  *
@@ -5261,7 +6747,11 @@ function setUsdValuePreferred(on) {
  * request, so the coins and the total come from one reading of the account and cannot be from two
  * moments in time.
  */
+let lastRenderedCoins = null;
+let walletSettingsLoadedToken = '';
+
 function renderCoinList(coins) {
+    lastRenderedCoins = Array.isArray(coins) ? coins : null;
     const list = document.getElementById('coin-list');
     if (!list) return;
     const empty = document.getElementById('coin-list-empty');
@@ -5293,7 +6783,10 @@ function renderCoinList(coins) {
     // `Number(null)` is 0, which is what lets one comparison cover both spellings of nothing.
     const hideZeros = isZeroBalanceHidden();
     const visible = hideZeros
-        ? coins.filter((coin) => Number(coin.amount) > 0)
+        ? coins.filter((coin) => {
+            const amt = Number(coin?.amount);
+            return Number.isFinite(amt) && amt > 0;
+        })
         : coins;
 
     if (!visible.length) {
@@ -5310,22 +6803,40 @@ function renderCoinList(coins) {
 list.replaceChildren(...visible.map((coin) => {
         const row = document.createElement('div');
         row.className = 'coin-list-row';
+        const rowAmt = Number(coin?.amount);
+        if (!Number.isFinite(rowAmt) || rowAmt <= 0) row.classList.add('is-zero');
 
-        // Crypto icon
+        // Crypto icon. The artwork is a real brand mark from `/crypto`, not an inline
+        // approximation, so the balance list and the cashier pickers show the same coin.
         const icon = document.createElement('span');
         icon.className = 'coin-list-icon';
-        const iconSvg = window.CryptoIcons?.getCryptoIcon(coin.symbol);
-        if (iconSvg) {
-            icon.innerHTML = iconSvg;
+        const iconUrl = window.CryptoIcons?.getCryptoIconUrl(coin.symbol);
+        if (iconUrl) {
+            const image = document.createElement('img');
+            image.src = iconUrl;
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            icon.appendChild(image);
         } else {
             // Fallback for unknown coins
+            icon.classList.add('coin-list-fallback');
             icon.textContent = coin.symbol?.slice(0, 3).toUpperCase() || '???';
-            icon.style.cssText = 'display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--indigo-700);color:#fff;font-size:11px;font-weight:700;';
         }
 
         const name = document.createElement('dt');
         name.className = 'coin-list-name';
-        name.textContent = `${coin.symbol} ${coin.label}`;
+        const coinLabel = coin.label || coin.name || '';
+        const tickerEl = document.createElement('span');
+        tickerEl.className = 'coin-list-ticker';
+        tickerEl.textContent = String(coin.symbol || '');
+        name.appendChild(tickerEl);
+        if (coinLabel) {
+            const fullEl = document.createElement('span');
+            fullEl.className = 'coin-list-fullname';
+            fullEl.textContent = coinLabel;
+            name.appendChild(fullEl);
+        }
 
         // Two readings of the same holding, chosen by the stored preference. The USD cell is
         // hidden entirely rather than showing a `$0.00` where the server has no price: a coin that
@@ -5350,6 +6861,15 @@ list.replaceChildren(...visible.map((coin) => {
         quantity.textContent = formatCoinAmount(coin.amount);
         quantity.hidden = false;
 
+        row.addEventListener('click', () => {
+            const code = String(coin.symbol || '').toUpperCase();
+            if (code) {
+                cashierDepositState.currency = code;
+                document.getElementById('balance-panel')?.setAttribute('hidden', '');
+                document.getElementById('balance-trigger')?.setAttribute('aria-expanded', 'false');
+                if (typeof openCashier === 'function') openCashier('deposit');
+            }
+        });
         row.append(icon, name, fiat, quantity);
         return row;
     }));
@@ -5415,7 +6935,9 @@ function closeProfileDialog() {
 const ACCOUNT_TABS = [
     { name: 'account', label: 'Account', path: '/account' },
     { name: 'affiliates', label: 'Affiliates', path: '/account/affiliates' },
-    { name: 'transactions', label: 'Transactions', path: '/account/transactions' }
+    { name: 'transactions', label: 'Transactions', path: '/account/transactions' },
+    { name: 'owner', label: 'Owner', path: '/account#owner' },
+    { name: 'promo-codes', label: 'Promo Codes', path: '/account#promo-codes' }
 ];
 
 /**
@@ -5436,13 +6958,24 @@ const ACCOUNT_TABS = [
  * Anything not named is Account. A path is not a claim about a section unless it is one of these,
  * and `/account/unknown` has to keep meaning what `/account` has always meant.
  */
-function accountTabFromPath(pathname = window.location.pathname, hash = window.location.hash) {
-    // The hash first, then the path. A hash survives a route change and a path does not, and a
-    // link written by an older version of this page is a hash.
+function accountTabFromPath(pathname = window.location.pathname, hash = window.location.hash, search = window.location.search) {
+    // The hash first, then the path, then a `?tab=` query. A hash survives a route change and a
+    // path does not, and a link written by an older version of this page is a hash. `?tab=` is
+    // read so an incoming link (a referral notice, an old bookmark) still lands on the right
+    // section -- but the tab is not written back to the address, so switching tabs never shows
+    // up in the URL.
     const fromHash = String(hash || '').replace(/^#/, '').split(/[/?]/)[0];
     const known = ACCOUNT_TABS.map((tab) => tab.name);
 
     if (fromHash && known.includes(fromHash)) return fromHash;
+
+    let fromQuery = '';
+    try {
+        fromQuery = new URLSearchParams(String(search || '')).get('tab') || '';
+    } catch {
+        fromQuery = '';
+    }
+    if (fromQuery && known.includes(fromQuery)) return fromQuery;
 
     const segments = String(pathname || '').split('/').filter(Boolean);
     if (segments[0] !== 'account' && segments[0] !== 'transactions') return 'account';
@@ -5472,7 +7005,8 @@ const ACCOUNT_TAB_HASHES = {
     'history-withdrawals': 'transactions',
     'history-rewards': 'transactions',
     affiliates: 'affiliates',
-    referral: 'affiliates'
+    referral: 'affiliates',
+    'promo-codes': 'promo-codes'
 };
 
 /**
@@ -5485,6 +7019,779 @@ const ACCOUNT_TAB_HASHES = {
  * A tab change is a history entry rather than a document load, so Back returns to the previous
  * tab instead of leaving the page -- which is the whole reason a tab has an address.
  */
+function syncOwnerVisibility() {
+    const isOwner = Boolean(profileState.isOwner && getSessionToken());
+    const ownerBadge = document.getElementById('account-owner-badge');
+    if (ownerBadge) ownerBadge.hidden = !isOwner;
+    const ownerTab = document.getElementById('account-tab-owner');
+    if (ownerTab) ownerTab.hidden = !isOwner;
+    const promoTab = document.getElementById('account-tab-promo-codes');
+    if (promoTab) promoTab.hidden = !isOwner;
+    if (!isOwner) {
+        const ownerPanel = document.getElementById('account-panel-owner');
+        if (ownerPanel) ownerPanel.hidden = true;
+        const promoPanel = document.getElementById('account-panel-promo-codes');
+        if (promoPanel) promoPanel.hidden = true;
+    } else {
+        initOwnerConsole();
+    }
+}
+
+let ownerConsoleInitialized = false;
+let ownerPromoInFlight = false;
+let ownerCreditInFlight = false;
+let ownerGamblingInFlight = false;
+
+// Recent balance adjustments, paged so the list stays short and readable.
+const ownerAdjustmentsState = { all: [], page: 0, pageSize: 7 };
+// The selected user's current status, so "Apply to user" only changes it when it differs.
+let ownerSelectedUserStatus = 'active';
+
+function setOwnerMessage(elementId, text, tone) {
+    const box = document.getElementById(elementId);
+    if (!box) return;
+    box.textContent = text || '';
+    box.className = `form-feedback${tone === 'error' ? ' is-error' : tone === 'success' ? ' is-success' : ''}`;
+    box.hidden = !text;
+    if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function joinWithAnd(parts) {
+    if (!parts.length) return '';
+    if (parts.length === 1) return parts[0];
+    return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+function initOwnerConsole() {
+    const panel = document.getElementById('account-panel-owner');
+    if (!panel) return;
+    if (!ownerConsoleInitialized) {
+        ownerConsoleInitialized = true;
+
+        // Refresh button removed - auto-refreshes on all changes
+
+        document.getElementById('owner-gambling-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (ownerGamblingInFlight) return;
+            const minDeposit = document.getElementById('owner-min-deposit');
+            const minWithdrawal = document.getElementById('owner-min-withdrawal');
+            const maxWithdrawal = document.getElementById('owner-max-withdrawal');
+            const dailyLimit = document.getElementById('owner-daily-limit');
+            const weeklyLimit = document.getElementById('owner-weekly-limit');
+            const cooldown = document.getElementById('owner-cooldown');
+            const submitBtn = document.getElementById('owner-gambling-submit');
+
+            const md = Number(minDeposit?.value);
+            const mw = Number(minWithdrawal?.value);
+            const mxw = Number(maxWithdrawal?.value);
+            if (!Number.isFinite(md) || md < 0) {
+                setOwnerMessage('owner-gambling-message', 'Enter a valid minimum deposit.', 'error');
+                return;
+            }
+            if (!Number.isFinite(mw) || mw < 0) {
+                setOwnerMessage('owner-gambling-message', 'Enter a valid minimum withdrawal.', 'error');
+                return;
+            }
+            if (!Number.isFinite(mxw) || mxw < 0) {
+                setOwnerMessage('owner-gambling-message', 'Enter a valid maximum withdrawal.', 'error');
+                return;
+            }
+            if (mxw > 0 && mw > 0 && mxw < mw) {
+                setOwnerMessage('owner-gambling-message', 'Maximum withdrawal must be at least the minimum.', 'error');
+                return;
+            }
+
+            ownerGamblingInFlight = true;
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Saving...'; }
+            setOwnerMessage('owner-gambling-message', '');
+            try {
+                await requestJson('/api/user/owner/gambling-limits', {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({
+                        minDeposit: md,
+                        minWithdrawal: mw,
+                        maxWithdrawal: mxw,
+                        dailyLimit: Number(dailyLimit?.value) || 0,
+                        weeklyLimit: Number(weeklyLimit?.value) || 0,
+                        cooldownSeconds: Number(cooldown?.value) || 0
+                    })
+                });
+                setOwnerMessage('owner-gambling-message', 'Gambling limits saved.', 'success');
+                if (typeof showToast === 'function') showToast('Limits saved', 'Gambling limits updated.', { tone: 'success' });
+                await loadOwnerOverview();
+            } catch (err) {
+                if (handleUnauthorized(err)) return;
+                setOwnerMessage('owner-gambling-message', err?.message || 'Could not save gambling limits.', 'error');
+            } finally {
+                ownerGamblingInFlight = false;
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Save gambling limits'; }
+            }
+        });
+        }
+
+        const featureSwitches = [
+            ['owner-feature-offers', 'offers'],
+            ['owner-feature-deposits', 'deposits'],
+            ['owner-feature-withdrawals', 'withdrawals'],
+            ['owner-feature-tipping', 'tipping'],
+            ['owner-feature-referrals', 'referrals'],
+            ['owner-feature-registration', 'registration']
+        ];
+        for (const [elId, featureName] of featureSwitches) {
+            document.getElementById(elId)?.addEventListener('change', async (e) => {
+                const checked = e.target.checked;
+                const switchLabel = document.querySelector(`label[for="${elId}"] .owner-control-label`);
+                if (switchLabel) switchLabel.dataset.saving = 'true';
+                try {
+                    await requestJson(`/api/user/owner/site-features/${featureName}`, {
+                        method: 'PATCH',
+                        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: checked })
+                    });
+                    await loadOwnerOverview();
+                    if (typeof showToast === 'function') showToast('Feature updated', `${featureName} ${checked ? 'enabled' : 'disabled'}.`, { tone: 'success' });
+                    if (switchLabel) switchLabel.dataset.saving = 'false';
+                } catch (err) {
+                    if (handleUnauthorized(err)) return;
+                    e.target.checked = !checked;
+                    if (switchLabel) switchLabel.dataset.saving = 'false';
+                    if (typeof showToast === 'function') showToast('Error', err?.message || 'Could not update feature.', { tone: 'error' });
+                }
+            });
+        }
+
+        // ---------- Promo Codes tab: create codes with claim requirements ----------
+
+        let promoCreateInFlight = false;
+
+        /** Reads the requirement controls for the Promo Codes tab. Returns null when the switch is off. */
+        function readPromoRequirements() {
+            const enabled = Boolean(document.getElementById('promo-require')?.checked);
+            if (!enabled) return null;
+            const num = (id) => {
+                const el = document.getElementById(id);
+                if (!el || String(el.value).trim() === '') return null;
+                const value = Number(el.value);
+                return Number.isFinite(value) ? value : null;
+            };
+            return {
+                minDeposit: num('promo-min-deposit') ?? 0,
+                minOffers: num('promo-min-offers') ?? 0,
+                minLevel: num('promo-min-level') ?? 1,
+                minAccountAgeDays: num('promo-min-age') ?? 0,
+                maxAccountAgeDays: num('promo-max-age'),
+                requireVerifiedEmail: Boolean(document.getElementById('promo-verified')?.checked)
+            };
+        }
+
+        /** Lower-case phrases for the live sentence under the requirement controls. */
+        function describePromoRequirements(req) {
+            if (!req) return [];
+            const parts = [];
+            if (Number(req.minDeposit) > 0) parts.push(`deposit at least ${formatBalance(req.minDeposit)}`);
+            if (Number(req.minOffers) > 0) parts.push(`complete at least ${req.minOffers} offer${Number(req.minOffers) === 1 ? '' : 's'}`);
+            if (Number(req.minLevel) > 1) parts.push(`reach level ${req.minLevel}`);
+            if (Number(req.minAccountAgeDays) > 0) parts.push(`have an account at least ${req.minAccountAgeDays} day${Number(req.minAccountAgeDays) === 1 ? '' : 's'} old`);
+            if (req.maxAccountAgeDays !== null && req.maxAccountAgeDays !== undefined) parts.push(`have an account no more than ${req.maxAccountAgeDays} day${Number(req.maxAccountAgeDays) === 1 ? '' : 's'} old`);
+            if (req.requireVerifiedEmail) parts.push('verify their email address');
+            return parts;
+        }
+
+        function updatePromoRequirementsUI() {
+            const enabled = Boolean(document.getElementById('promo-require')?.checked);
+            const grid = document.getElementById('promo-requirements');
+            if (grid) grid.hidden = !enabled;
+            const help = document.getElementById('promo-req-help');
+            if (help) {
+                help.textContent = enabled
+                    ? 'Only players who meet every rule below can claim the code.'
+                    : 'Off: any signed-in player can redeem this code once.';
+            }
+            const summary = document.getElementById('promo-req-summary');
+            if (summary) {
+                const parts = describePromoRequirements(readPromoRequirements());
+                summary.textContent = parts.length
+                    ? `Players must ${joinWithAnd(parts)}.`
+                    : 'No requirements — any signed-in player can claim once.';
+            }
+            updatePromoPreview();
+        }
+
+        function updatePromoPreview() {
+            const codeEl = document.getElementById('promo-code');
+            const amountEl = document.getElementById('promo-amount');
+            const previewCode = document.getElementById('promo-preview-code');
+            const previewReward = document.getElementById('promo-preview-reward');
+            const previewNotes = document.getElementById('promo-preview-notes');
+            const previewReqLine = document.getElementById('promo-preview-req-line');
+
+            const code = (codeEl?.value || '').trim().toUpperCase() || 'HOODBIT10';
+            const amount = Number(amountEl?.value);
+            const rewardText = Number.isFinite(amount) && amount > 0
+                ? `$${amount.toFixed(2)}`
+                : '$0.00';
+
+            if (previewCode) previewCode.textContent = code;
+            if (previewReward) previewReward.textContent = rewardText;
+
+            const req = readPromoRequirements();
+            if (!req) {
+                if (previewNotes) previewNotes.textContent = 'No requirements — any signed-in player can claim once.';
+                if (previewReqLine) previewReqLine.hidden = true;
+            } else {
+                const parts = describePromoRequirements(req);
+                if (previewNotes) previewNotes.textContent = parts.length
+                    ? `Players must ${joinWithAnd(parts)}.`
+                    : 'No requirements — any signed-in player can claim once.';
+                if (previewReqLine) {
+                    previewReqLine.hidden = !parts.length;
+                    if (parts.length) previewReqLine.textContent = `Requires: ${joinWithAnd(parts)}.`;
+                }
+            }
+        }
+
+        function resetPromoRequirements() {
+            for (const id of [
+                'promo-min-deposit', 'promo-min-offers', 'promo-min-level',
+                'promo-min-age', 'promo-max-age'
+            ]) {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            }
+            const requireEl = document.getElementById('promo-require');
+            if (requireEl) requireEl.checked = false;
+            const verifiedEl = document.getElementById('promo-verified');
+            if (verifiedEl) verifiedEl.checked = false;
+            updatePromoRequirementsUI();
+        }
+
+        document.getElementById('promo-generate')?.addEventListener('click', () => {
+            const codeInput = document.getElementById('promo-code');
+            if (!codeInput) return;
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let rand = 'HB-';
+            for (let i = 0; i < 6; i++) rand += chars[Math.floor(Math.random() * chars.length)];
+            codeInput.value = rand;
+            updatePromoPreview();
+            codeInput.focus();
+        });
+
+        document.getElementById('promo-require')?.addEventListener('change', updatePromoRequirementsUI);
+        for (const id of [
+            'promo-min-deposit', 'promo-min-offers', 'promo-min-level',
+            'promo-min-age', 'promo-max-age', 'promo-verified'
+        ]) {
+            document.getElementById(id)?.addEventListener('input', updatePromoRequirementsUI);
+            document.getElementById(id)?.addEventListener('change', updatePromoRequirementsUI);
+        }
+        document.getElementById('promo-code')?.addEventListener('input', updatePromoPreview);
+        document.getElementById('promo-amount')?.addEventListener('input', updatePromoPreview);
+        updatePromoRequirementsUI();
+
+        document.getElementById('promo-create-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (promoCreateInFlight) return;
+            const codeEl = document.getElementById('promo-code');
+            const amountEl = document.getElementById('promo-amount');
+            const maxUsesEl = document.getElementById('promo-max-uses');
+            const expiresEl = document.getElementById('promo-expires');
+            const activeEl = document.getElementById('promo-active');
+            const submitBtn = document.getElementById('promo-create-submit');
+
+            const code = codeEl?.value.trim().toUpperCase() || '';
+            const amount = Number(amountEl?.value);
+            if (!/^[A-Z0-9_-]{2,64}$/.test(code)) {
+                setPromoMessage('Code must be 2–64 characters (A–Z, 0–9, _ or -).', 'error');
+                return;
+            }
+            if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) {
+                setPromoMessage('Enter a valid USD reward amount ($0.01–$10,000).', 'error');
+                return;
+            }
+
+            const requirements = readPromoRequirements();
+            if (requirements
+                && requirements.maxAccountAgeDays !== null
+                && requirements.maxAccountAgeDays < requirements.minAccountAgeDays) {
+                setPromoMessage('Maximum account age cannot be lower than the minimum account age.', 'error');
+                return;
+            }
+
+            promoCreateInFlight = true;
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Creating...'; }
+            setPromoMessage('');
+            try {
+                await requestJson('/api/user/owner/promos', {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({
+                        code,
+                        amount,
+                        maxUses: maxUsesEl?.value.trim() || null,
+                        expiresHours: expiresEl?.value || null,
+                        active: Boolean(activeEl?.checked),
+                        requirements
+                    })
+                });
+                setPromoMessage(`Promo code ${code} created ($${amount.toFixed(2)}).`, 'success');
+                if (typeof showToast === 'function') showToast('Promo created', `${code} ($${amount.toFixed(2)}) is ready.`, { tone: 'success' });
+                if (codeEl) codeEl.value = '';
+                if (amountEl) amountEl.value = '';
+                if (maxUsesEl) maxUsesEl.value = '';
+                resetPromoRequirements();
+            } catch (err) {
+                if (handleUnauthorized(err)) return;
+                setPromoMessage(err?.message || 'Could not create promo code.', 'error');
+            } finally {
+                promoCreateInFlight = false;
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create promo code'; }
+            }
+        });
+
+        function setPromoMessage(text, tone) {
+            const box = document.getElementById('promo-create-message');
+            if (!box) return;
+            box.textContent = text || '';
+            box.className = `form-feedback${tone === 'error' ? ' is-error' : tone === 'success' ? ' is-success' : ''}`;
+            box.hidden = !text;
+            if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
+        document.getElementById('owner-user-search-form')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            searchOwnerUsers(document.getElementById('owner-user-query')?.value || '');
+        });
+
+        // Toggling the status dropdown only reveals the reason field; nothing is sent
+        // until the owner clicks "Apply to user".
+        document.getElementById('owner-user-status')?.addEventListener('change', (e) => {
+            const reasonField = document.getElementById('owner-status-reason-field');
+            if (reasonField) reasonField.hidden = e.target.value === 'active';
+            syncOwnerStatusField(e.target.value);
+        });
+
+        // Sub-tabs inside the user control card: Balance vs Moderation.
+        document.querySelectorAll('.subtab').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const name = btn.dataset.subtab;
+                document.querySelectorAll('.subtab').forEach((b) => {
+                    const on = b.dataset.subtab === name;
+                    b.classList.toggle('is-active', on);
+                    b.setAttribute('aria-selected', String(on));
+                });
+                document.querySelectorAll('[data-subtab-panel]').forEach((panel) => {
+                    panel.hidden = panel.dataset.subtabPanel !== name;
+                });
+            });
+        });
+
+        // "Sign out all sessions" for the selected user (moderation tab).
+        document.getElementById('owner-revoke-sessions')?.addEventListener('click', async (e) => {
+            const targetId = document.getElementById('owner-credit-user-id')?.value;
+            if (!targetId) return;
+            const btn = e.currentTarget;
+            const original = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Signing out...';
+            try {
+                await requestJson(`/api/user/owner/users/${encodeURIComponent(targetId)}/revoke-sessions`, {
+                    method: 'POST',
+                    headers: authHeaders()
+                });
+                if (typeof showToast === 'function') showToast('Sessions revoked', 'The user has been signed out of all devices.', { tone: 'success' });
+            } catch (err) {
+                if (handleUnauthorized(err)) return;
+                if (typeof showToast === 'function') showToast('Error', err?.message || 'Could not revoke sessions.', { tone: 'error' });
+            } finally {
+                btn.disabled = false;
+                btn.textContent = original;
+            }
+        });
+
+        document.getElementById('owner-credit-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (ownerCreditInFlight) return;
+            const targetId = document.getElementById('owner-credit-user-id')?.value;
+            const action = document.getElementById('owner-credit-action')?.value || 'credit';
+            const rawAmt = Number(document.getElementById('owner-credit-amount')?.value);
+            const reason = document.getElementById('owner-credit-reason')?.value.trim() || '';
+            const submitBtn = document.getElementById('owner-credit-submit');
+            const activeSubtab = document.querySelector('.subtab.is-active')?.dataset.subtab || 'balance';
+
+            if (!targetId) {
+                setOwnerMessage('owner-credit-message', 'Select a user first.', 'error');
+                return;
+            }
+            const hasAmount = Number.isFinite(rawAmt) && rawAmt > 0 && rawAmt <= 10000;
+            // The Balance tab needs an amount; the Moderation tab does not (it only
+            // changes the account status).
+            if (activeSubtab === 'balance' && !hasAmount) {
+                setOwnerMessage('owner-credit-message', 'Enter an amount between $0.01 and $10,000.', 'error');
+                return;
+            }
+            if (Number.isFinite(rawAmt) && rawAmt > 10000) {
+                setOwnerMessage('owner-credit-message', 'Enter an amount between $0.01 and $10,000.', 'error');
+                return;
+            }
+
+            ownerCreditInFlight = true;
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Applying...'; }
+            setOwnerMessage('owner-credit-message', '');
+            try {
+                // Credit / deduct only when an amount was entered.
+                if (hasAmount) {
+                    const signedAmount = action === 'deduct' ? -rawAmt : rawAmt;
+                    const res = await requestJson(`/api/user/owner/users/${encodeURIComponent(targetId)}/credit`, {
+                        method: 'POST',
+                        headers: authHeaders(),
+                        body: JSON.stringify({ amount: signedAmount, reason })
+                    });
+                    setOwnerMessage('owner-credit-message', res.message || 'Balance updated.', 'success');
+                    if (typeof showToast === 'function') showToast('Balance updated', res.message || 'User balance updated.', { tone: 'success' });
+                    document.getElementById('owner-credit-amount').value = '';
+                    document.getElementById('owner-credit-reason').value = '';
+                }
+
+                // Apply the account status only if the owner changed it from the user's
+                // current status. Staged on the dropdown, committed here with "Apply to user".
+                const statusSelect = document.getElementById('owner-user-status');
+                const nextStatus = statusSelect?.value || ownerSelectedUserStatus;
+                if (nextStatus !== ownerSelectedUserStatus) {
+                    const statusReason = document.getElementById('owner-status-reason')?.value?.trim() || '';
+                    try {
+                        await requestJson(`/api/user/owner/users/${encodeURIComponent(targetId)}/status`, {
+                            method: 'PATCH',
+                            headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ status: nextStatus, reason: statusReason })
+                        });
+                        ownerSelectedUserStatus = nextStatus;
+                        const reasonInput = document.getElementById('owner-status-reason');
+                        if (reasonInput) reasonInput.value = '';
+                        if (typeof showToast === 'function') showToast('Status updated', `Account is now ${nextStatus.replace('_', ' ')}.`, { tone: 'success' });
+                    } catch (statusErr) {
+                        if (handleUnauthorized(statusErr)) return;
+                        setOwnerMessage('owner-credit-message', statusErr?.message || 'Balance updated, but the status change failed.', 'error');
+                    }
+                }
+
+                await searchOwnerUsers(document.getElementById('owner-user-query')?.value || '');
+                refreshBalance();
+            } catch (err) {
+                if (handleUnauthorized(err)) return;
+                setOwnerMessage('owner-credit-message', err?.message || 'Could not update user balance.', 'error');
+            } finally {
+                ownerCreditInFlight = false;
+                if (submitBtn) {
+                    submitBtn.disabled = !document.getElementById('owner-credit-user-id')?.value;
+                    submitBtn.textContent = 'Apply to user';
+                }
+            }
+        });
+
+    loadOwnerOverview();
+    searchOwnerUsers('');
+}
+
+async function loadOwnerOverview() {
+    if (!profileState.isOwner) return;
+    try {
+        const data = await requestJson('/api/user/owner/overview', { headers: authHeaders(), cache: 'no-store' });
+        const stats = data?.stats || {};
+        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val ?? '--'); };
+        setTxt('owner-stat-users', stats.totalUsers);
+        setTxt('owner-stat-promos', stats.activePromos);
+        setTxt('owner-stat-wagered', stats.totalWageredUsd ?? stats.totalWagered ?? 0);
+        setTxt('owner-stat-withdrawals', stats.pendingWithdrawals);
+
+        const limits = data?.gamblingLimits;
+        if (limits) {
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val != null ? String(val) : ''; };
+            setVal('owner-min-deposit', limits.minDeposit ?? 0);
+            setVal('owner-min-withdrawal', limits.minWithdrawal ?? 0);
+            setVal('owner-max-withdrawal', limits.maxWithdrawal ?? 0);
+            setVal('owner-daily-limit', limits.dailyLimit ?? 0);
+            setVal('owner-weekly-limit', limits.weeklyLimit ?? 0);
+            setVal('owner-cooldown', limits.cooldownSeconds ?? 0);
+        }
+
+        const features = data?.siteFeatures || {};
+        const featureMap = {
+            'offers': 'owner-feature-offers',
+            'deposits': 'owner-feature-deposits',
+            'withdrawals': 'owner-feature-withdrawals',
+            'tipping': 'owner-feature-tipping',
+            'referrals': 'owner-feature-referrals',
+            'registration': 'owner-feature-registration'
+        };
+        for (const [featureName, elId] of Object.entries(featureMap)) {
+            const el = document.getElementById(elId);
+            if (el) el.checked = Boolean(features[featureName]);
+        }
+
+        // Render existing promo codes.
+        const promoList = document.getElementById('promo-list');
+        const promos = Array.isArray(data?.promos) ? data.promos : [];
+        if (promoList) {
+            promoList.replaceChildren();
+            if (!promos.length) {
+                promoList.innerHTML = '<div class="promo-list-empty">No promo codes yet. Create one above.</div>';
+            } else {
+                for (const p of promos) {
+                    const card = document.createElement('div');
+                    card.className = 'promo-list-item';
+                    card.innerHTML = `
+                        <div class="promo-list-code">
+                            <strong>${escapeHtml(p.code)}</strong>
+                            ${p.active ? '<span class="promo-badge promo-badge-active">Active</span>' : '<span class="promo-badge promo-badge-inactive">Inactive</span>'}
+                        </div>
+                        <div class="promo-list-meta">
+                            <span>Reward: $${escapeHtml(String(p.amount ?? '0'))}</span>
+                            ${p.maxUses != null ? `<span>Uses: ${escapeHtml(String(p.usesCount ?? 0))}/${escapeHtml(String(p.maxUses))}</span>` : ''}
+                            <span>${escapeHtml(p.requirementLabels?.join(', ') || '')}</span>
+                        </div>
+                        <div class="promo-list-actions">
+                            <label class="owner-switch" style="margin-right:8px">
+                                <input type="checkbox" ${p.active ? 'checked' : ''} data-promo-active="${p.id}">
+                                <span class="owner-switch-track" aria-hidden="true"></span>
+                            </label>
+                            <button type="button" class="button button-ghost" data-promo-delete="${p.id}" title="Delete">Delete</button>
+                        </div>
+                    `;
+                    const activeInput = card.querySelector(`input[data-promo-active="${p.id}"]`);
+                    const deleteBtn = card.querySelector(`button[data-promo-delete="${p.id}"]`);
+                    activeInput.addEventListener('change', async (e) => {
+                        const pid = e.currentTarget.getAttribute('data-promo-active');
+                        const active = e.currentTarget.checked;
+                        // Optimistic: flip the badge the instant the switch is clicked, so the
+                        // status reads correctly without waiting on a network round-trip or a
+                        // full overview reload (which also refetched adjustments and felt slow).
+                        const badge = card.querySelector('.promo-badge');
+                        const paintBadge = (on) => {
+                            if (!badge) return;
+                            badge.textContent = on ? 'Active' : 'Inactive';
+                            badge.classList.toggle('promo-badge-active', on);
+                            badge.classList.toggle('promo-badge-inactive', !on);
+                        };
+                        paintBadge(active);
+                        activeInput.disabled = true;
+                        try {
+                            // `requestJson` throws on any non-2xx, so a resolved promise is
+                            // success. The route returns the updated promo object (not
+                            // `{ ok }`), so read the authoritative flag from it when present.
+                            const res = await requestJson(`/api/user/owner/promos/${encodeURIComponent(pid)}`, {
+                                method: 'PATCH',
+                                headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ active })
+                            });
+                            const confirmed = res && typeof res.active === 'boolean' ? res.active : active;
+                            paintBadge(confirmed);
+                            if (typeof showToast === 'function') showToast('Promo updated', `${confirmed ? 'Active' : 'Inactive'}.`, { tone: 'success' });
+                        } catch (err) {
+                            // Revert the optimistic flip so the switch and badge match the server.
+                            paintBadge(!active);
+                            activeInput.checked = !active;
+                            if (handleUnauthorized(err)) return;
+                            if (typeof showToast === 'function') showToast('Error', err?.message || 'Could not update promo.', { tone: 'error' });
+                        } finally {
+                            activeInput.disabled = false;
+                        }
+                    });
+                    deleteBtn.addEventListener('click', async () => {
+                        if (!confirm(`Delete promo code "${escapeHtml(p.code)}"?`)) return;
+                        try {
+                            const res = await requestJson(`/api/user/owner/promos/${encodeURIComponent(p.id)}`, {
+                                method: 'DELETE',
+                                headers: authHeaders()
+                            });
+                            if (res?.ok) {
+                                if (typeof showToast === 'function') showToast('Deleted', `"${escapeHtml(p.code)}" removed.`, { tone: 'success' });
+                                // Remove the card in place instead of refetching the whole overview.
+                                card.remove();
+                                if (promoList && !promoList.children.length) {
+                                    promoList.innerHTML = '<div class="promo-list-empty">No promo codes yet. Create one above.</div>';
+                                }
+                            }
+                        } catch (err) {
+                            if (handleUnauthorized(err)) return;
+                            if (typeof showToast === 'function') showToast('Error', err?.message || 'Could not delete promo.', { tone: 'error' });
+                        }
+                    });
+                    promoList.appendChild(card);
+                }
+            }
+        }
+
+        // Render recent balance adjustments (credit grants / removals), paged.
+        try {
+            const adjData = await requestJson('/api/user/owner/adjustments', { headers: authHeaders(), cache: 'no-store' });
+            ownerAdjustmentsState.all = Array.isArray(adjData?.adjustments) ? adjData.adjustments : [];
+            ownerAdjustmentsState.page = 0;
+            renderOwnerAdjustments();
+        } catch (adjErr) {
+            if (!handleUnauthorized(adjErr)) {
+                const adjMsg = document.getElementById('owner-adjustments-message');
+                if (adjMsg) {
+                    adjMsg.hidden = false;
+                    adjMsg.textContent = adjErr?.message || 'Could not load adjustments.';
+                    adjMsg.className = 'form-feedback is-error';
+                }
+            }
+        }
+
+    } catch (err) {
+        if (!handleUnauthorized(err)) {
+            setOwnerMessage('owner-gambling-message', err?.message || 'Could not load owner overview.', 'error');
+        }
+    }
+}
+
+/**
+ * Paints one page of the recent balance adjustments and its pager.
+ *
+ * The list is capped at `pageSize` rows; the pager walks through the rest. Called
+ * after a load and whenever the reader turns a page.
+ */
+function renderOwnerAdjustments() {
+    const adjList = document.getElementById('owner-adjustments-list');
+    if (!adjList) return;
+    const all = ownerAdjustmentsState.all;
+    const size = ownerAdjustmentsState.pageSize;
+    const pageCount = Math.max(1, Math.ceil(all.length / size));
+    if (ownerAdjustmentsState.page >= pageCount) ownerAdjustmentsState.page = pageCount - 1;
+    if (ownerAdjustmentsState.page < 0) ownerAdjustmentsState.page = 0;
+    const start = ownerAdjustmentsState.page * size;
+    const pageItems = all.slice(start, start + size);
+
+    adjList.replaceChildren();
+    if (!all.length) {
+        adjList.innerHTML = '<div class="promo-list-empty">No balance adjustments yet.</div>';
+    } else {
+        for (const a of pageItems) {
+            const item = document.createElement('div');
+            item.className = 'promo-list-item';
+            const sign = Number(a.amount) < 0 ? '-' : '+';
+            const who = a.username || a.displayName || `User #${a.userId}`;
+            const reason = a.reason
+                ? `<span class="adj-reason">${escapeHtml(a.reason)}</span>`
+                : '';
+            item.innerHTML = `
+                <div class="promo-list-code">
+                    <strong>${escapeHtml(who)}</strong>
+                    <span class="promo-badge ${Number(a.amount) < 0 ? 'promo-badge-inactive' : 'promo-badge-active'}">${escapeHtml(a.actor)}</span>
+                </div>
+                <div class="promo-list-meta">
+                    <span class="adj-amount ${Number(a.amount) < 0 ? 'is-negative' : 'is-positive'}">${sign}$${escapeHtml(String(Math.abs(Number(a.amount ?? 0)).toFixed(2)))}</span>
+                    ${reason}
+                    <span class="adj-time">${escapeHtml(formatDateTime(a.createdAt))}</span>
+                </div>
+            `;
+            adjList.appendChild(item);
+        }
+    }
+
+    // Pager controls.
+    const pager = document.getElementById('owner-adjustments-pager');
+    if (!pager) return;
+    pager.replaceChildren();
+    if (pageCount <= 1) {
+        pager.hidden = true;
+        return;
+    }
+    pager.hidden = false;
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'pager-btn';
+    prev.textContent = '‹ Prev';
+    prev.disabled = ownerAdjustmentsState.page === 0;
+    prev.addEventListener('click', () => {
+        ownerAdjustmentsState.page -= 1;
+        renderOwnerAdjustments();
+    });
+    const label = document.createElement('span');
+    label.className = 'pager-label';
+    label.textContent = `Page ${ownerAdjustmentsState.page + 1} of ${pageCount}`;
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'pager-btn';
+    next.textContent = 'Next ›';
+    next.disabled = ownerAdjustmentsState.page >= pageCount - 1;
+    next.addEventListener('click', () => {
+        ownerAdjustmentsState.page += 1;
+        renderOwnerAdjustments();
+    });
+    pager.append(prev, label, next);
+}
+
+/** Reflects the selected account status on the status field (dot + tint). */
+function syncOwnerStatusField(status) {
+    const field = document.getElementById('owner-status-field');
+    if (field) field.dataset.status = status || 'active';
+}
+
+async function searchOwnerUsers(query) {
+    if (!profileState.isOwner) return;
+    const list = document.getElementById('owner-users-list');
+    if (!list) return;
+    try {
+        const data = await requestJson(`/api/user/owner/users?q=${encodeURIComponent(String(query || '').trim())}`, {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        const users = Array.isArray(data?.users) ? data.users : [];
+        list.replaceChildren();
+        if (!users.length) {
+            list.innerHTML = '<p class="owner-empty">No matching accounts found.</p>';
+            return;
+        }
+        for (const u of users) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'owner-user-item';
+            const statusDisplay = u.accountStatus || 'active';
+            const statusLabel = statusDisplay.replace('_', ' ');
+            const statusBadge = statusDisplay !== 'active'
+                ? ` <span class="promo-badge ${statusDisplay === 'banned' ? 'promo-badge-inactive' : 'promo-badge-active'}">${escapeHtml(statusLabel)}</span>`
+                : '';
+            btn.innerHTML = `
+                <span class="owner-user-name">${escapeHtml(u.username || u.displayName || `User #${u.id}`)}${u.isOwner ? ' <em>Owner</em>' : ''}${statusBadge}</span>
+                <span class="owner-user-email">${escapeHtml(u.email || '')}</span>
+                <strong class="owner-user-bal">${formatBalance(u.balance)}</strong>
+            `;
+            btn.addEventListener('click', () => {
+                list.querySelectorAll('.owner-user-item').forEach((el) => el.classList.remove('is-selected'));
+                btn.classList.add('is-selected');
+                const idInput = document.getElementById('owner-credit-user-id');
+                const label = document.getElementById('owner-selected-user');
+                const submit = document.getElementById('owner-credit-submit');
+                if (idInput) idInput.value = String(u.id);
+                if (label) label.textContent = `Selected: ${u.username || u.email} (${formatBalance(u.balance)})`;
+                if (submit) submit.disabled = false;
+                const revokeBtn = document.getElementById('owner-revoke-sessions');
+                if (revokeBtn) revokeBtn.disabled = false;
+                // Update the account status dropdown for the selected user. This only
+                // stages the status; it is applied when the owner clicks "Apply to user".
+                const statusSelect = document.getElementById('owner-user-status');
+                if (statusSelect) {
+                    statusSelect.disabled = false;
+                    statusSelect.value = u.accountStatus || 'active';
+                }
+                ownerSelectedUserStatus = u.accountStatus || 'active';
+                syncOwnerStatusField(u.accountStatus || 'active');
+                const reasonInput = document.getElementById('owner-status-reason');
+                if (reasonInput) reasonInput.value = '';
+                const reasonField = document.getElementById('owner-status-reason-field');
+                if (reasonField) reasonField.hidden = (u.accountStatus || 'active') === 'active';
+            });
+            list.appendChild(btn);
+        }
+    } catch (err) {
+        if (!handleUnauthorized(err)) {
+            list.innerHTML = `<p class="owner-empty">${escapeHtml(err?.message || 'Could not load users.')}</p>`;
+        }
+    }
+}
+
 function initAccountTabs() {
     const tabs = [...document.querySelectorAll('[data-account-tab]')];
     if (!tabs.length) return;
@@ -5542,19 +7849,18 @@ function initAccountTabs() {
         if (!button) return;
         const definition = ACCOUNT_TABS.find((tab) => tab.name === button.dataset.accountTab);
         if (!definition) return;
-        const target = definition;
-        activate(target.name);
-        // Pushed, not replaced: a tab change is a place the reader was, so Back returns to the
-        // previous tab. Replaced would make the strip a one-way door.
-        //
-        // The hash rides along, so a `#history-deposit-88` from a notification is not dropped on
-        // the way past -- which is why this is `pushState` and not `assign`: assigning would
-        // download the document again for the sake of four panels already in the DOM.
+        activate(definition.name);
+        // The tab lives in the URL as `?tab=<name>`, so every section has an address that can be
+        // copied, bookmarked, or opened directly -- and Back/Forward move between tabs. Pushed, not
+        // replaced, so Back returns to the previous tab.
         try {
-            window.history.pushState({ tab: target.name }, '', target.path + window.location.hash);
+            const url = new URL(window.location.href);
+            if (definition.name === 'account') url.searchParams.delete('tab');
+            else url.searchParams.set('tab', definition.name);
+            url.hash = '';
+            window.history.pushState({ tab: definition.name }, '', url.pathname + url.search + url.hash);
         } catch {
-            // A page opened from a `file:` or sandboxed origin has no history to push. The strip
-            // still works; only Back does not, which is not worth a message.
+            // A sandboxed origin with no history to write; the panel still switched.
         }
     });
 
@@ -5574,21 +7880,48 @@ for (const tab of tabs) {
             // tab they just moved to is the manual pattern for tabs that load something, and
             // these panels are already loaded.
             activate(tabs[next].dataset.accountTab, { focus: true });
-            // The click is what moves the address, so the keyboard and the pointer take the same
-            // route -- and Back works from either.
+            // The pointer path and the keyboard path both end at activate(); the click is kept so a
+            // tab added later with its own handler still runs.
             strip.querySelector(`[data-account-tab="${tabs[next].dataset.accountTab}"]`)?.click();
         });
     }
 
-    // Back and forward between tabs, because a tab change wrote a history entry and an entry that
-    // does nothing on Back is worse than no entry at all.
-    window.addEventListener('popstate', () => {
-        activate(accountTabFromPath());
+    // Back and forward between tabs: each tab change wrote a `?tab=` entry, so Back returns to
+    // the previous tab. A popstate from another feature (a history filter) with no tab in the
+    // address must not switch the account tab, so it is ignored.
+    window.addEventListener('popstate', (event) => {
+        let hasTab = false;
+        try {
+            hasTab = new URL(window.location.href).searchParams.has('tab');
+        } catch {
+            hasTab = false;
+        }
+        const name = (event.state && event.state.tab) || (hasTab ? accountTabFromPath() : null);
+        if (name && ACCOUNT_TABS.some((tab) => tab.name === name)) {
+            activate(name);
+        }
     });
 
     // A link that names a section wins over the default, and is validated against the tabs that
     // exist -- an unknown value would otherwise hide every panel and leave a blank page.
     activate(accountTabFromPath());
+
+    // Tabs live in the address as `?tab=<name>`. An old bookmark that used a bare tab-name hash
+    // (`/account#affiliates`) is converted to the query form and the hash cleared, so there is one
+    // canonical way to address a tab. A record hash (`#history-deposit-88`) is left alone: the
+    // history panel reads it to scroll to the row a notification points at.
+    try {
+        const url = new URL(window.location.href);
+        const bareHash = url.hash.replace(/^#/, '');
+        if (bareHash && ACCOUNT_TABS.some((tab) => tab.name === bareHash)) {
+            if (bareHash === 'account') url.searchParams.delete('tab');
+            else url.searchParams.set('tab', bareHash);
+            url.hash = '';
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
+    } catch {
+        // A sandboxed origin with no history to rewrite; the panels still switched.
+    }
 
     // An old bookmark: the hash selects the tab it used to name, and then opens the thing it used
     // to point at. Read on arrival only -- a reader who clicks `#history` on a page already
@@ -5601,7 +7934,19 @@ for (const tab of tabs) {
     }
     // Only open profile dialog for profile-related hashes, not for all hashes.
     // History hashes like "deposit-123", "withdrawal-456" should activate the tab, not open the profile dialog.
-    if (requested && (requested === 'profile' || requested.startsWith('profile-'))) {
+    //
+    // `/account/profile` is the path form of the same request. It is documented above as opening
+    // the editor on arrival, but only the hash was checked, so a link or a redirect to that path
+    // landed on Account with the dialog closed -- exactly the silent no-op the path exists to
+    // avoid.
+    let path = '';
+    try {
+        path = window.location.pathname || '';
+    } catch {
+        path = '';
+    }
+    const profilePath = /^\/account\/profile\/?$/.test(path);
+    if (profilePath || (requested && (requested === 'profile' || requested.startsWith('profile-')))) {
         openProfileDialog();
     }
 }
@@ -5729,6 +8074,9 @@ function renderLiveActivity(deposits, withdrawals) {
  * than throwing, because its absence is a fact about the page rather than a fault.
  */
 function initWalletSettings() {
+    if (getSessionToken()) {
+        loadWalletSettingsFromServer();
+    }
     const dialog = document.getElementById('wallet-settings-dialog');
     const trigger = document.getElementById('wallet-settings-open');
     const close = document.getElementById('wallet-settings-close');
@@ -5766,6 +8114,42 @@ function initWalletSettings() {
 /**
  * Updates the withdrawal code preference on the server.
  */
+function showConfirmDialog(title, message, { confirmLabel = 'Disable', cancelLabel = 'Keep enabled' } = {}) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'dialog dialog-info';
+        dialog.innerHTML = `
+            <div class="dialog-panel">
+                <div class="dialog-heading">
+                    <h2>${escapeHtml(title)}</h2>
+                    <button type="button" class="icon-button" aria-label="Close">&times;</button>
+                </div>
+                <div class="dialog-body">
+                    <p>${escapeHtml(message)}</p>
+                </div>
+                <div class="dialog-actions">
+                    <button type="button" class="button button-light" data-action="cancel">${escapeHtml(cancelLabel)}</button>
+                    <button type="button" class="button button-accent" data-action="ok">${escapeHtml(confirmLabel)}</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        let settled = false;
+        const finish = (accepted) => {
+            if (settled) return;
+            settled = true;
+            if (dialog.open) dialog.close();
+            dialog.remove();
+            resolve(accepted);
+        };
+        dialog.querySelector('.icon-button')?.addEventListener('click', () => finish(false));
+        dialog.querySelector('[data-action="cancel"]')?.addEventListener('click', () => finish(false));
+        dialog.querySelector('[data-action="ok"]')?.addEventListener('click', () => finish(true));
+        dialog.addEventListener('close', () => finish(false));
+    });
+}
+
 async function updateWithdrawalCodePreference(enabled) {
     try {
         const response = await requestJson('/api/user/withdrawal-code-preference', {
@@ -5783,49 +8167,45 @@ async function updateWithdrawalCodePreference(enabled) {
 // Handle withdrawal code checkbox - require confirmation to disable
 const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
 if (requireWithdrawalCode) {
-    let lastChecked = requireWithdrawalCode.checked;
+    requireWithdrawalCode.dataset.savedChecked = String(requireWithdrawalCode.checked);
     requireWithdrawalCode.addEventListener('change', async (event) => {
         const newValue = event.target.checked;
-        
+        const lastChecked = requireWithdrawalCode.dataset.savedChecked === 'true';
+
         if (newValue === false && lastChecked === true) {
-            // User is trying to turn OFF the withdrawal code - require confirmation
             event.preventDefault();
-            event.target.checked = true; // Keep it checked for now
-            
-            // Show confirmation dialog
-            const confirmed = await showInfoDialog(
+            event.target.checked = true;
+
+            const confirmed = await showConfirmDialog(
                 'Disable Withdrawal Code',
                 'Turning off the withdrawal code means you can withdraw without a 6-digit email code. ' +
-                'For security, we need to verify it\'s really you. Are you sure you want to disable this security feature?'
+                'Are you sure you want to disable this security feature?'
             );
-            
+
             if (!confirmed) {
                 return;
             }
-            
-            // Disable the withdrawal code on server
+
             const success = await updateWithdrawalCodePreference(false);
             if (success) {
                 requireWithdrawalCode.checked = false;
-                lastChecked = false;
+                requireWithdrawalCode.dataset.savedChecked = 'false';
                 showToast('Withdrawal code disabled', 'You can now withdraw without a confirmation code.');
             } else {
-                event.target.checked = true; // Revert on failure
+                event.target.checked = true;
                 showToast('Error', 'Failed to update withdrawal code preference. Please try again.', 'error');
             }
-        }
-        else if (newValue === true && lastChecked === false) {
-            // User is turning ON the withdrawal code
+        } else if (newValue === true && lastChecked === false) {
             const success = await updateWithdrawalCodePreference(true);
             if (success) {
-                lastChecked = true;
+                requireWithdrawalCode.dataset.savedChecked = 'true';
                 showToast('Withdrawal code enabled', 'Every withdrawal will now require a 6-digit email code.');
             } else {
-                event.target.checked = false; // Revert on failure
+                event.target.checked = false;
                 showToast('Error', 'Failed to update withdrawal code preference. Please try again.', 'error');
             }
         } else {
-            lastChecked = newValue;
+            requireWithdrawalCode.dataset.savedChecked = String(newValue);
         }
     });
 }
@@ -5871,11 +8251,13 @@ function paintWalletSettings() {
 }
 
 async function loadWalletSettingsFromServer() {
+    const token = getSessionToken();
+    if (!token) return;
+
     const showFiat = document.getElementById('wallet-show-fiat');
     const hideZero = document.getElementById('wallet-hide-zero');
     const requireWithdrawalCode = document.getElementById('wallet-require-withdrawal-code');
     const sounds = document.getElementById('wallet-sounds');
-    if (!showFiat && !hideZero && !requireWithdrawalCode && !sounds) return;
 
     try {
         const response = await requestJson('/api/user/wallet-settings', {
@@ -5883,24 +8265,35 @@ async function loadWalletSettingsFromServer() {
         });
         if (showFiat && typeof response.showFiatValues === 'boolean') showFiat.checked = response.showFiatValues;
         if (hideZero && typeof response.hideEmptyBalances === 'boolean') hideZero.checked = response.hideEmptyBalances;
-        if (requireWithdrawalCode && typeof response.requireWithdrawalCode === 'boolean') requireWithdrawalCode.checked = response.requireWithdrawalCode;
+        if (requireWithdrawalCode && typeof response.requireWithdrawalCode === 'boolean') {
+            requireWithdrawalCode.checked = response.requireWithdrawalCode;
+            requireWithdrawalCode.dataset.savedChecked = String(response.requireWithdrawalCode);
+        }
         if (sounds && typeof response.sounds === 'boolean') sounds.checked = response.sounds;
 
-        // Also persist to localStorage so the balance panel can read them without a network call.
+        const existing = readWalletSettings();
         const settings = {
-            showFiatValues: showFiat ? showFiat.checked : true,
-            hideEmptyBalances: hideZero ? hideZero.checked : false,
-            sounds: sounds ? sounds.checked : false,
-            requireWithdrawalCode: requireWithdrawalCode ? requireWithdrawalCode.checked : false
+            showFiatValues: typeof response.showFiatValues === 'boolean' ? response.showFiatValues : existing.showFiatValues,
+            hideEmptyBalances: typeof response.hideEmptyBalances === 'boolean' ? response.hideEmptyBalances : existing.hideEmptyBalances,
+            sounds: typeof response.sounds === 'boolean' ? response.sounds : existing.sounds,
+            requireWithdrawalCode: typeof response.requireWithdrawalCode === 'boolean' ? response.requireWithdrawalCode : existing.requireWithdrawalCode
         };
         writeWalletSettings(settings);
+        walletSettingsLoadedToken = token;
+
+        if (Array.isArray(lastRenderedCoins) && document.getElementById('coin-list')) {
+            renderCoinList(lastRenderedCoins);
+        }
     } catch (err) {
         console.warn('Failed to load wallet settings from server:', err);
         // Fall back to localStorage defaults
         const settings = readWalletSettings();
         if (showFiat) showFiat.checked = settings.showFiatValues;
         if (hideZero) hideZero.checked = settings.hideEmptyBalances;
-        if (requireWithdrawalCode) requireWithdrawalCode.checked = settings.requireWithdrawalCode !== false;
+        if (requireWithdrawalCode) {
+            requireWithdrawalCode.checked = settings.requireWithdrawalCode !== false;
+            requireWithdrawalCode.dataset.savedChecked = String(requireWithdrawalCode.checked);
+        }
         if (sounds) sounds.checked = settings.sounds;
     }
 }
@@ -5999,6 +8392,7 @@ function wireBalanceCluster() {
     if (!trigger || !panel || !popover) return;
 
     const open = () => {
+        cancelAnimateHide(panel);
         panel.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
         document.addEventListener('pointerdown', onOutside, true);
@@ -6006,11 +8400,11 @@ function wireBalanceCluster() {
         refreshBalance();
     };
     const close = () => {
-        if (panel.hidden) return;
-        panel.hidden = true;
+        if (panel.hidden && !panel.classList.contains('is-closing')) return;
         trigger.setAttribute('aria-expanded', 'false');
         document.removeEventListener('pointerdown', onOutside, true);
         document.removeEventListener('keydown', onKey);
+        animateHide(panel);
     };
     const onOutside = (event) => {
         if (!popover.contains(event.target)) close();
@@ -6022,7 +8416,13 @@ function wireBalanceCluster() {
         trigger.focus();
     };
 
-    trigger.addEventListener('click', () => (panel.hidden ? open() : close()));
+    trigger.addEventListener('click', () => {
+        if (typeof openCashier === 'function') {
+            openCashier('deposit');
+        } else {
+            panel.hidden ? open() : close();
+        }
+    });
 
     // The two preferences, both client-side and both about how the list above reads rather than
     // about money. A preference you cannot see the effect of is a preference you cannot set, which
@@ -6057,21 +8457,33 @@ function wireBalanceCluster() {
 
 }
 
-async function refreshBalance() {
+async function refreshBalance(options = {}) {
     const token = getSessionToken();
     if (!token) return;
 
     try {
-        const data = await requestJson('/api/user/balance', {
+        const balancePromise = requestJson('/api/user/balance', {
             headers: { Authorization: `Bearer ${token}` }
         });
+        if (walletSettingsLoadedToken !== token) {
+            await loadWalletSettingsFromServer();
+        }
+        const data = await balancePromise;
+        accountState.coins = Array.isArray(data.coins) ? data.coins : [];
         applyBalance(data.balance, data.demoBalance);
+        balanceChangedAt = Date.now();
+        paintBalanceFreshness(true);
+        if (typeof updateCashierBalance === 'function') updateCashierBalance();
+        if (typeof refreshCashierWithdrawSources === 'function') refreshCashierWithdrawSources();
         // The coins come from the same answer, so the list and the figures are one reading of the
         // account rather than two moments in time.
-        renderCoinList(data.coins);
+        renderCoinList(accountState.coins);
+        if (typeof fetchCashierDepositOptions === 'function') {
+            fetchCashierDepositOptions().catch(() => {});
+        }
     } catch (error) {
         if (handleUnauthorized(error)) return;
-        showPageMessage(error.message);
+        if (!options.silent) showPageMessage(error.message);
     }
 }
 
@@ -6200,19 +8612,49 @@ async function openCashier(target, options = {}) {
         if (dialog) dialog.showModal();
         return;
     }
+    // Refresh feature flags live so disabled features are detected without a page reload.
+    await refreshSiteFeatureGating();
+    // Refresh account status live so a frozen/banned account is gated without a reload.
+    await initAccountStatus();
+    applyAccountStatusGating();
     const cashierDialog = document.getElementById('cashier-dialog');
     if (!cashierDialog) return;
+    const accountStatus = accountStatusState.status || 'active';
+    if (accountStatus === 'banned') {
+        if (typeof showToast === 'function') {
+            showToast('Account disabled', 'This account is banned and cannot use the wallet.', { tone: 'error' });
+        }
+        return;
+    }
+    // If the requested tab is hidden (feature disabled or restricted account),
+    // still open the dialog but notify the user and fall back to the first
+    // available tab.
+    let effectiveTarget = target;
+    const feature = cashierTabFeatures[target];
+    const targetTab = cashierDialog.querySelector(`.cashier-tab[data-cashier-tab="${target}"]`);
+    if (!targetTab || targetTab.hidden) {
+        if (feature && !isFeatureEnabled(feature) && typeof showToast === 'function') {
+            const label = target.charAt(0).toUpperCase() + target.slice(1);
+            showToast(`${label} disabled`, `${label} is currently disabled by the site operator.`, { tone: 'info' });
+        }
+        const firstAvailable = [...cashierDialog.querySelectorAll('.cashier-tab')].find((b) => !b.hidden);
+        if (!firstAvailable) {
+            if (typeof showToast === 'function') {
+                showToast('Wallet unavailable', 'No wallet actions are currently available on this account.', { tone: 'info' });
+            }
+            return;
+        }
+        effectiveTarget = firstAvailable.dataset.cashierTab;
+    }
     const wasOpen = cashierDialog.open;
+    if (typeof cancelAnimateHide === 'function') cancelAnimateHide(cashierDialog);
     // Reset all panels first
     resetCashierForms();
-    // Show the target tab
-    switchCashierTab(target);
-    // Load data for the target tab before revealing the dialog, so pickers
-    // are already populated when the user sees the UI.
-    await loadCashierTab(target);
+    // Show the target tab and reveal the dialog immediately so opening feels instant
+    switchCashierTab(effectiveTarget);
     if (!cashierDialog.open) cashierDialog.showModal();
-    // Focus can only land in the panel once the dialog is actually open.
-    if (!wasOpen) switchCashierTab(target, { focus: true });
+    if (!wasOpen) switchCashierTab(effectiveTarget, { focus: true });
+    await loadCashierTab(effectiveTarget);
 }
 
 /** Loads whatever the given tab needs to be usable. */
@@ -6266,6 +8708,135 @@ function switchCashierTab(target, { focus = false } = {}) {
     }
 }
 
+/**
+ * Hides the tab buttons and panels of disabled features, so disabled feature
+ * UI is not accessible at all: no tab, no form, no entry point.
+ */
+function applySiteFeatureGating() {
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (cashierDialog) {
+        for (const btn of cashierDialog.querySelectorAll('.cashier-tab')) {
+            const feature = cashierTabFeatures[btn.dataset.cashierTab];
+            if (feature && !isFeatureEnabled(feature)) {
+                btn.hidden = true;
+                btn.setAttribute('aria-hidden', 'true');
+            } else {
+                btn.hidden = false;
+            }
+        }
+        for (const panel of cashierDialog.querySelectorAll('.cashier-tabpanel')) {
+            const name = panel.id.replace(/^cashier-panel-/, '');
+            const feature = cashierTabFeatures[name];
+            if (feature && !isFeatureEnabled(feature)) {
+                panel.hidden = true;
+            }
+        }
+        // If the currently active tab belongs to a disabled feature, switch to the first visible tab.
+        const activeBtn = cashierDialog.querySelector('.cashier-tab.is-active');
+        if (activeBtn && activeBtn.hidden) {
+            const firstVisible = [...cashierDialog.querySelectorAll('.cashier-tab')].find((b) => !b.hidden);
+            if (firstVisible) {
+                switchCashierTab(firstVisible.dataset.cashierTab);
+            }
+        }
+    }
+    // Account-status gating runs after feature gating so a restricted account's
+    // hidden tabs are not re-shown by the feature pass above.
+    applyAccountStatusGating();
+}
+
+/**
+ * Hides the deposit/tip/redeem tabs while the account is frozen or under
+ * investigation, and hides every tab when the account is banned.
+ *
+ * A restricted user may still withdraw a positive balance, so the Withdraw tab
+ * is the one that stays. Runs after `applySiteFeatureGating` so it has the final
+ * say on which tabs are visible.
+ */
+function applyAccountStatusGating() {
+    const cashierDialog = document.getElementById('cashier-dialog');
+    if (!cashierDialog) return;
+    const status = accountStatusState.status || 'active';
+    const restricted = status === 'frozen' || status === 'under_investigation';
+    const banned = status === 'banned';
+
+    for (const btn of cashierDialog.querySelectorAll('.cashier-tab')) {
+        const name = btn.dataset.cashierTab;
+        const hide = banned || (restricted && name !== 'withdraw');
+        if (hide) {
+            btn.hidden = true;
+            btn.setAttribute('aria-hidden', 'true');
+        }
+    }
+    for (const panel of cashierDialog.querySelectorAll('.cashier-tabpanel')) {
+        const name = panel.id.replace(/^cashier-panel-/, '');
+        const hide = banned || (restricted && name !== 'withdraw');
+        if (hide) panel.hidden = true;
+    }
+
+    // If the active tab just became hidden, move to the first one still visible.
+    const activeBtn = cashierDialog.querySelector('.cashier-tab.is-active');
+    if (activeBtn && activeBtn.hidden) {
+        const firstVisible = [...cashierDialog.querySelectorAll('.cashier-tab')].find((b) => !b.hidden);
+        if (firstVisible) switchCashierTab(firstVisible.dataset.cashierTab);
+    }
+}
+
+/**
+ * Fetches the live site feature flags and applies the gating. Safe to call
+ * on every page load; it is a no-op while signed out.
+ */
+async function initSiteFeatureGating() {
+    if (!getSessionToken()) return;
+    try {
+        const data = await requestJson('/api/user/site-features', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        const features = (data && typeof data === 'object' && !Array.isArray(data))
+            ? data
+            : (data && typeof data === 'object' && Array.isArray(data.features) ? data.features : null);
+        if (features) {
+            for (const [name, enabled] of Object.entries(features)) {
+                if (Object.prototype.hasOwnProperty.call(siteFeatureState, name)) {
+                    siteFeatureState[name] = Boolean(enabled);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Could not load site features:', err);
+    }
+    applySiteFeatureGating();
+}
+
+/**
+ * Re-fetches site feature flags from the server and applies gating immediately.
+ * Called from openCashier so disabled features are detected in real time
+ * without requiring a page reload.
+ */
+async function refreshSiteFeatureGating() {
+    if (!getSessionToken()) return;
+    try {
+        const data = await requestJson('/api/user/site-features', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        const features = (data && typeof data === 'object' && !Array.isArray(data))
+            ? data
+            : (data && typeof data === 'object' && Array.isArray(data.features) ? data.features : null);
+        if (features) {
+            for (const [name, enabled] of Object.entries(features)) {
+                if (Object.prototype.hasOwnProperty.call(siteFeatureState, name)) {
+                    siteFeatureState[name] = Boolean(enabled);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Could not refresh site features:', err);
+    }
+    applySiteFeatureGating();
+}
+
 /** Resets all cashier forms to their initial state. */
 function resetCashierForms() {
     // Reset deposit form
@@ -6277,8 +8848,16 @@ function resetCashierForms() {
     // Reset tip form
     const tipForm = document.getElementById('cashier-tip-form');
     if (tipForm) tipForm.reset();
+    // Reset redeem form
+    const redeemForm = document.getElementById('cashier-redeem-form');
+    if (redeemForm) redeemForm.reset();
     // Clear messages
-    for (const id of ['cashier-deposit-message', 'cashier-withdraw-message', 'cashier-tip-message']) {
+    for (const id of [
+        'cashier-deposit-message',
+        'cashier-withdraw-message',
+        'cashier-tip-message',
+        'cashier-redeem-message'
+    ]) {
         const el = document.getElementById(id);
         if (el) { el.textContent = ''; el.hidden = true; el.classList.remove('is-error', 'is-success'); }
     }
@@ -6315,7 +8894,20 @@ function updateCashierBalance() {
     if (headerEl) headerEl.textContent = shown;
 
     const withdrawAvailable = document.getElementById('cashier-withdraw-available');
-    if (withdrawAvailable) withdrawAvailable.textContent = `Available: ${shown}`;
+    if (withdrawAvailable) {
+        const srcAsset = cashierWithdrawState?.sourceAsset || 'USD';
+        if (srcAsset !== 'USD' && Array.isArray(accountState.coins)) {
+            const held = accountState.coins.find((c) => String(c.symbol || '').toUpperCase() === srcAsset);
+            if (held) {
+                const fiatStr = Number.isFinite(Number(held.fiatAmount)) ? ` (${formatBalance(Number(held.fiatAmount))})` : '';
+                withdrawAvailable.textContent = `Available: ${formatCoinAmount(held.amount)} ${srcAsset}${fiatStr}`;
+            } else {
+                withdrawAvailable.textContent = `Available: ${shown}`;
+            }
+        } else {
+            withdrawAvailable.textContent = `Available: ${shown}`;
+        }
+    }
 
     const tipAvailable = document.getElementById('cashier-tip-available');
     if (tipAvailable) tipAvailable.textContent = `Available: ${shown}`;
@@ -6323,7 +8915,92 @@ function updateCashierBalance() {
 
 /* ------------------------------------------------------------------- cashier deposit */
 
-const cashierDepositState = { currency: '', network: '', address: '', qrDataUrl: '', existingAddresses: null };
+const cashierDepositState = {
+    currency: '',
+    network: '',
+    address: '',
+    qrDataUrl: '',
+    existingAddresses: null,
+    ownerToken: '',
+    minimums: {}
+};
+
+const PERMANENT_DEPOSIT_NOTICE = 'Permanent address for your account — never expires. Minimum deposit: $1.00 USD (any amount at or above minimum is credited automatically).';
+
+/** Site feature flags loaded from the server so disabled features vanish from the UI. */
+const siteFeatureState = {
+    offers: true,
+    deposits: true,
+    withdrawals: true,
+    tipping: true,
+    referrals: true,
+    registration: true
+};
+
+/** Tab -> feature name mapping for the cashier dialog. */
+const cashierTabFeatures = {
+    deposit: 'deposits',
+    withdraw: 'withdrawals',
+    tip: 'tipping'
+};
+
+/** Current user's account status (active | frozen | under_investigation | banned). */
+const accountStatusState = {
+    status: 'active',
+    balance: null,
+    reason: ''
+};
+
+/** Returns true when the named feature's UI should be visible. */
+function isFeatureEnabled(featureName) {
+    return Boolean(siteFeatureState[featureName] ?? true);
+}
+
+/**
+ * Fetches and caches the current user's account status.
+ * Displays a warning toast if the account is restricted or banned.
+ */
+async function initAccountStatus() {
+    if (!getSessionToken()) return;
+    try {
+        const data = await requestJson('/api/user/account-status', {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        accountStatusState.status = data?.accountStatus || 'active';
+        accountStatusState.balance = data?.balance != null ? Number(data.balance) : null;
+        if (accountStatusState.status !== 'active' && typeof showToast === 'function') {
+            if (accountStatusState.status === 'banned') {
+                showToast('Account disabled', 'This account is banned and cannot access the site.', { tone: 'error' });
+            } else {
+                showToast('Account restricted',
+                    'This account is restricted. Withdrawals remain available only if you have a balance.',
+                    { tone: 'warning' });
+            }
+        }
+    } catch (err) {
+        // ignore
+    }
+}
+
+function resetCashierDepositState() {
+    cashierDepositState.currency = '';
+    cashierDepositState.network = '';
+    cashierDepositState.address = '';
+    cashierDepositState.qrDataUrl = '';
+    cashierDepositState.existingAddresses = null;
+    cashierDepositState.ownerToken = '';
+    cashierDepositState.minimums = {};
+    clearCashierDepositAddressDisplay();
+}
+
+function ensureCashierDepositSessionIsolation() {
+    const currentToken = getSessionToken() || '';
+    if (cashierDepositState.ownerToken && cashierDepositState.ownerToken !== currentToken) {
+        resetCashierDepositState();
+    }
+    cashierDepositState.ownerToken = currentToken;
+}
 
 /**
  * Fills a `<dark-select>` from a list of option objects.
@@ -6346,6 +9023,63 @@ function selectedCashierOption(select) {
     return (select.options || []).find((option) => option.value === value) || null;
 }
 
+/**
+ * One coin row for a cashier picker.
+ *
+ * `label` is the name a person recognises and `description` is the ticker, so the control reads
+ * "Bitcoin" over "BTC" rather than showing a bare symbol. The icon is the real brand mark; the
+ * coloured monogram is only a fallback for a ticker the catalogue has never seen.
+ */
+function cashierCoinOption(code, { disabled = false, badge = '' } = {}) {
+    const upper = String(code || '').trim().toUpperCase();
+    const meta = getCurrencyMeta(upper);
+    return {
+        value: upper,
+        label: meta.label || upper,
+        description: meta.label === upper ? 'Cryptocurrency' : upper,
+        badge: badge || '',
+        icon: getCryptoIconUrl(upper) || undefined,
+        iconFallback: true,
+        color: meta.color,
+        monogram: meta.symbol || upper,
+        disabled: disabled === true
+    };
+}
+
+/**
+ * One chain row for a cashier picker.
+ *
+ * The catalogue writes a chain as `Ethereum (ERC-20)`. Splitting that into a name and a network
+ * tag gives the picker two readable lines and a badge, instead of one long string that has to be
+ * truncated on a phone.
+ */
+function cashierNetworkOption(net, assetCode) {
+    const value = net.value || net.code;
+    const fullLabel = net.label || value;
+    const tagMatch = fullLabel.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+    const chainName = (tagMatch ? tagMatch[1] : fullLabel).trim();
+    const tag = tagMatch ? tagMatch[2].trim() : '';
+    return {
+        value,
+        label: chainName,
+        description: tag ? `${tag} network` : `${assetCode || chainName} network`,
+        badge: tag || '',
+        icon: getNetworkIconUrl(value) || undefined,
+        iconFallback: true,
+        color: '#6B7280',
+        monogram: String(value).slice(0, 3).toUpperCase(),
+        addressHint: net.addressHint || '',
+        requiresDestinationTag: net.requiresDestinationTag === true,
+        estimatedFeeCoin: net.estimatedFeeCoin,
+        minimumCoin: net.minimumCoin
+    };
+}
+
+/** "4 networks" for a coin that exists on more than one chain, otherwise nothing. */
+function cashierNetworkBadge(count) {
+    return count > 1 ? `${count} networks` : '';
+}
+
 // Shared cache for cashier options. Each endpoint is fetched once and reused by every tab, so
 // opening Deposit then Withdraw never hits the network twice for the same catalogue. Nothing
 // here is hardcoded: coins, networks, fees and limits all come from the API responses.
@@ -6362,9 +9096,11 @@ async function fetchCashierDepositOptions() {
             const response = await requestJson('/api/user/payment-options', { headers: authHeaders() });
             return {
                 cryptoCurrencies: Array.isArray(response.cryptoCurrencies) ? response.cryptoCurrencies : [],
+                assets: Array.isArray(response.assets) ? response.assets : [],
                 minimums: response.minimums || {},
                 maximums: response.maximums || {},
                 cryptoAvailable: response.cryptoAvailable !== false,
+                callbacksReachable: response.callbacksReachable !== false,
                 appMinimumUsd: Number(response.appMinimumUsd ?? response.minimumUsd ?? 1) || 1,
                 appMaximumUsd: Number(response.appMaximumUsd ?? response.maximumUsd ?? 5000) || 5000,
             };
@@ -6390,83 +9126,105 @@ async function fetchCashierWithdrawalOptions() {
     return cashierOptionsCache.withdrawalPromise;
 }
 
+const DEPOSIT_FALLBACK_NETWORKS = {
+    BTC: [{ value: 'bitcoin', label: 'Bitcoin' }],
+    ETH: [{ value: 'ethereum', label: 'Ethereum (ERC-20)' }],
+    LTC: [{ value: 'litecoin', label: 'Litecoin' }],
+    BCH: [{ value: 'bitcoin-cash', label: 'Bitcoin Cash' }],
+    SOL: [{ value: 'solana', label: 'Solana' }],
+    DOGE: [{ value: 'dogecoin', label: 'Dogecoin' }],
+    XRP: [{ value: 'ripple', label: 'XRP Ledger' }],
+    ADA: [{ value: 'cardano', label: 'Cardano' }],
+    AVAX: [{ value: 'avalanche', label: 'Avalanche' }],
+    BNB: [{ value: 'bsc', label: 'BNB Smart Chain (BEP-20)' }],
+    DOT: [{ value: 'polkadot', label: 'Polkadot' }],
+    POL: [{ value: 'polygon', label: 'Polygon' }],
+    MATIC: [{ value: 'polygon', label: 'Polygon' }],
+    TON: [{ value: 'ton', label: 'Toncoin' }],
+    TRX: [{ value: 'tron', label: 'TRON (TRC-20)' }],
+    USDC: [{ value: 'ethereum', label: 'Ethereum (ERC-20)' }],
+    USDT: [{ value: 'ethereum', label: 'Ethereum (ERC-20)' }]
+};
+
+function clearCashierDepositAddressDisplay() {
+    const addressSection = document.getElementById('cashier-deposit-address-section');
+    const qrSection = document.getElementById('cashier-deposit-qr');
+    const qrImageEl = document.getElementById('cashier-deposit-qr-image');
+    const notesEl = document.getElementById('cashier-deposit-notes');
+    const finePrint = document.getElementById('cashier-deposit-fine-print');
+    if (addressSection) addressSection.hidden = true;
+    if (qrSection) qrSection.hidden = true;
+    if (qrImageEl) qrImageEl.replaceChildren();
+    if (notesEl) notesEl.replaceChildren();
+    if (finePrint) { finePrint.hidden = true; finePrint.textContent = ''; }
+}
+
 async function loadCashierDepositOptions() {
     const currencySelect = document.getElementById('cashier-deposit-currency');
     const networkSelect = document.getElementById('cashier-deposit-network');
     if (!currencySelect || !networkSelect) return;
 
     try {
-        const [depositOptions, withdrawalOptions] = await Promise.all([
-            fetchCashierDepositOptions(),
-            fetchCashierWithdrawalOptions(),
-        ]);
+        ensureCashierDepositSessionIsolation();
+        const depositOptions = await fetchCashierDepositOptions();
+        cashierDepositState.minimums = depositOptions.minimums || {};
 
-        const providerCurrencies = depositOptions.cryptoCurrencies.map(String);
+        const providerCurrencies = [...new Set(depositOptions.cryptoCurrencies.map((code) => String(code).toUpperCase()))];
         const cryptoAvailable = depositOptions.cryptoAvailable !== false;
 
-        // Currencies come from the server. Labels, symbols, colours and icons come from the icon
-        // catalogue (crypto-icons.js), so every server coin renders with a real image icon and a
-        // deterministic monogram fallback when an icon is missing.
-        const currencyOptions = providerCurrencies.map((code) => {
-            const upper = code.toUpperCase();
-            const meta = getCurrencyMeta(upper);
-            const icon = getCryptoIconDataUrl(upper);
-            return {
-                value: upper,
-                label: upper,
-                icon: icon || undefined,
-                iconFallback: true,
-                color: meta.color,
-                monogram: upper,
-                disabled: !cryptoAvailable,
-            };
-        });
+        // Networks come from the deposit asset catalogue (every deposit coin has its own chain),
+        // falling back to DEPOSIT_FALLBACK_NETWORKS if an older response omits `assets`.
+        const networksFor = (code) => {
+            const upper = String(code).toUpperCase();
+            const asset = depositOptions.assets.find(
+                (entry) => String(entry.code).toUpperCase() === upper || String(entry.providerCode || '').toUpperCase() === upper
+            );
+            if (asset && Array.isArray(asset.networks) && asset.networks.length) return asset.networks;
+            return DEPOSIT_FALLBACK_NETWORKS[upper] || [{ value: upper.toLowerCase(), label: getCurrencyMeta(upper).label || upper }];
+        };
+
+        const currencyOptions = providerCurrencies.map((code) => cashierCoinOption(code, {
+            disabled: !cryptoAvailable,
+            badge: cashierNetworkBadge(networksFor(code).length)
+        }));
 
         setCashierSelectOptions(currencySelect, currencyOptions, 'Select coin');
         currencySelect.disabled = currencyOptions.length === 0;
         currencySelect.value = cashierDepositState.currency || '';
 
-        // Networks are driven by the server-provided withdrawal catalogue (the same chains), filtered
-        // to the selected coin. No coin or network list is hardcoded in the UI.
-        const networksFor = (code) => {
-            const upper = String(code).toUpperCase();
-            const asset = withdrawalOptions.assets.find((entry) => String(entry.code).toUpperCase() === upper);
-            return Array.isArray(asset ? asset.networks : null) ? asset.networks : [];
-        };
+        if (!cryptoAvailable) {
+            const reason = depositOptions.callbacksReachable === false
+                ? 'Crypto deposits require a publicly reachable APP_BASE_URL for payment callbacks.'
+                : 'Crypto deposits are temporarily unavailable. Please try again later.';
+            setCashierDepositMessage(reason, 'error');
+        }
 
         const syncNetworks = (code) => {
             cashierDepositState.currency = code ? String(code).toUpperCase() : '';
             cashierDepositState.network = '';
+            clearCashierDepositAddressDisplay();
+            if (cryptoAvailable) setCashierDepositMessage('');
+
+            if (!cashierDepositState.currency) {
+                setCashierSelectOptions(networkSelect, [], 'Select coin first');
+                networkSelect.disabled = true;
+                return;
+            }
+
             const networks = networksFor(cashierDepositState.currency);
-            const networkOptions = networks.map((net) => {
-                const value = net.value || net.code;
-                return {
-                    value,
-                    label: net.label || value,
-                    icon: getNetworkIconDataUrl(value) || undefined,
-                    iconFallback: true,
-                    color: '#6B7280',
-                    monogram: String(value).slice(0, 3).toUpperCase(),
-                    addressHint: net.addressHint || '',
-                    requiresDestinationTag: net.requiresDestinationTag === true,
-                    estimatedFeeCoin: net.estimatedFeeCoin,
-                };
-            });
+            const networkOptions = networks.map((net) => cashierNetworkOption(net, cashierDepositState.currency));
 
             setCashierSelectOptions(
                 networkSelect,
                 networkOptions,
-                networks.length === 1 ? (networks[0].label || networks[0].code) : 'Select network'
+                networks.length === 1 ? (networks[0].label || networks[0].value) : 'Select network'
             );
             networkSelect.disabled = networkOptions.length === 0;
 
-            // One network means there is nothing to choose, so choose it. The control stays
-            // disabled: a picker with a single answer is a label, not a question.
-            if (networkOptions.length === 1) {
+            if (networkOptions.length >= 1) {
                 networkSelect.value = networkOptions[0].value;
                 cashierDepositState.network = networkOptions[0].value;
-                // Auto-load the deposit address for the single-network case.
-                autoLoadOrCreateDepositAddress();
+                if (cryptoAvailable) autoLoadOrCreateDepositAddress();
             }
         };
 
@@ -6483,17 +9241,25 @@ async function loadCashierDepositOptions() {
         }
         networkSelect._cashierDepositNetworkChange = (event) => {
             cashierDepositState.network = event.detail?.value ?? networkSelect.value;
-            // Auto-load or generate the deposit address as soon as both coin and network are chosen.
             autoLoadOrCreateDepositAddress();
         };
         networkSelect.addEventListener('change', networkSelect._cashierDepositNetworkChange);
 
-        // Restore the selection after a tab switch, if one was already made.
+        // Auto-select the first available coin when opening the wallet if none is selected yet.
+        if (!cashierDepositState.currency && currencyOptions.length > 0 && cryptoAvailable) {
+            const firstEnabled = currencyOptions.find((opt) => !opt.disabled) || currencyOptions[0];
+            if (firstEnabled) {
+                cashierDepositState.currency = String(firstEnabled.value).toUpperCase();
+                currencySelect.value = firstEnabled.value;
+            }
+        }
+
+        // Restore or apply the selection so the network, address, and QR code render immediately.
         syncNetworks(cashierDepositState.currency);
 
     } catch (err) {
         console.error('Failed to load deposit options:', err);
-        setCashierDepositMessage('Failed to load deposit options. Please try again.', 'error');
+        setCashierDepositMessage(err?.message || 'We couldn\'t load deposit options. Please try again.', 'error');
     }
 }
 
@@ -6503,7 +9269,7 @@ async function createCashierDepositAddress() {
 
     if (!cashierDepositState.currency || !cashierDepositState.network) return;
 
-    setCashierDepositMessage('');
+    setCashierDepositMessage('Loading deposit address...', null, true);
 
     try {
         const response = await requestJson('/api/user/deposits', {
@@ -6518,15 +9284,21 @@ async function createCashierDepositAddress() {
 
         const address = response.payAddress || response.address;
         if (address) {
+            const netSelect = document.getElementById('cashier-deposit-network');
+            const netLabel = selectedCashierOption(netSelect)?.label || response.network || cashierDepositState.network;
+            const note = response.networkNote || (netLabel ? `Send only ${cashierDepositState.currency} on the ${netLabel} network. Other assets or networks may be permanently lost.` : '');
             cashierDepositState.address = address;
-            renderDepositAddress(address, response.qrCodeSvg, response.networkNote);
+            setCashierDepositMessage('');
+            renderDepositAddress(address, response.qrCodeSvg, note, response.payinExtraId || null);
 
-            if (response.finePrint && finePrint) {
-                finePrint.textContent = response.finePrint;
+            if (finePrint) {
+                finePrint.textContent = response.finePrint || PERMANENT_DEPOSIT_NOTICE;
                 finePrint.hidden = false;
             }
 
-            setCashierDepositMessage('Deposit address generated successfully.', 'success');
+            if (!response.resumed && typeof showToast === 'function') {
+                showToast('Deposit address generated', `Your permanent ${cashierDepositState.currency} deposit address is ready.`, { tone: 'success' });
+            }
 
             // Add to cache so subsequent selections are instant.
             if (!cashierDepositState.existingAddresses) cashierDepositState.existingAddresses = [];
@@ -6535,24 +9307,28 @@ async function createCashierDepositAddress() {
                     assetCode: cashierDepositState.currency,
                     payAddress: address,
                     qrCodeSvg: response.qrCodeSvg,
-                    network: response.networkNote
+                    network: response.network || note,
+                    payinExtraId: response.payinExtraId || null
                 });
             }
 
             const addressSection = document.getElementById('cashier-deposit-address-section');
             if (addressSection) addressSection.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         } else {
-            setCashierDepositMessage(response.error || 'Failed to generate deposit address.', 'error');
+            setCashierDepositMessage(response.error || 'We couldn\'t generate a deposit address. Please try again.', 'error');
         }
     } catch (err) {
+        if (handleUnauthorized(err)) return;
         console.error('Failed to create deposit address:', err);
-        setCashierDepositMessage('Failed to generate deposit address. Please try again.', 'error');
+        setCashierDepositMessage(err?.message || 'We couldn\'t generate a deposit address. Please try again.', 'error');
     }
 }
 
 async function showExistingCashierAddressIfAny() {
     const currencySelect = document.getElementById('cashier-deposit-currency');
     if (!currencySelect) return;
+
+    ensureCashierDepositSessionIsolation();
 
     // Fetch the list of permanent addresses the user already has (cached after first call).
     if (!cashierDepositState.existingAddresses) {
@@ -6571,33 +9347,114 @@ async function showExistingCashierAddressIfAny() {
             (a) => String(a.assetCode).toUpperCase() === cashierDepositState.currency
         );
         if (existing) {
-            renderDepositAddress(existing.payAddress, existing.qrCodeSvg, existing.network);
+            const note = existing.network ? `Send only on the ${existing.network} network.` : '';
+            renderDepositAddress(existing.payAddress, existing.qrCodeSvg, note, existing.payinExtraId || null);
         }
     }
 }
 
-function renderDepositAddress(address, qrSvg, networkNote) {
+async function refreshCashierDepositEstimate(currencyCode) {
+    const notesEl = document.getElementById('cashier-deposit-notes');
+    if (!notesEl || !currencyCode) return;
+    const lower = String(currencyCode).toLowerCase();
+    const upper = String(currencyCode).toUpperCase();
+
+    try {
+        const estimate = await requestJson(`/api/user/deposit-estimate?currency=${encodeURIComponent(lower)}`, {
+            headers: authHeaders()
+        });
+        // Guard against stale response if user switched coin while request was in flight
+        if (cashierDepositState.currency !== upper) return;
+
+        notesEl.querySelectorAll('[data-estimate-note="true"]').forEach((el) => el.remove());
+
+        if (Number.isFinite(Number(estimate?.oneUsdInCrypto)) && Number(estimate.oneUsdInCrypto) > 0) {
+            const estEl = document.createElement('p');
+            estEl.className = 'cashier-address-note';
+            estEl.dataset.estimateNote = 'true';
+            estEl.textContent = `Live rate: $1.00 USD ≈ ${Number(estimate.oneUsdInCrypto).toPrecision(6)} ${upper}`;
+            notesEl.appendChild(estEl);
+        }
+
+        const minUsd = Number(estimate?.networkMinUsd ?? cashierDepositState.minimums?.[lower]);
+        const finePrint = document.getElementById('cashier-deposit-fine-print');
+        if (Number.isFinite(minUsd) && minUsd > 1) {
+            const warnEl = document.createElement('p');
+            warnEl.className = 'cashier-address-minimum';
+            warnEl.dataset.estimateNote = 'true';
+            warnEl.textContent = `Provider network minimum: ${minUsd.toFixed(2)} USD (deposits below this network minimum cannot be processed).`;
+            notesEl.appendChild(warnEl);
+            if (finePrint) {
+                finePrint.textContent = `Permanent address for your account — never expires. Any deposit at or above the ${minUsd.toFixed(2)} USD network minimum is credited automatically.`;
+                finePrint.hidden = false;
+            }
+        } else if (finePrint) {
+            finePrint.textContent = PERMANENT_DEPOSIT_NOTICE;
+            finePrint.hidden = false;
+        }
+    } catch {
+        // Non-fatal: fallback to cached minimums if estimate endpoint is unreachable
+        if (cashierDepositState.currency !== upper) return;
+        const minUsd = Number(cashierDepositState.minimums?.[lower]);
+        const finePrint = document.getElementById('cashier-deposit-fine-print');
+        if (Number.isFinite(minUsd) && minUsd > 1 && !notesEl.querySelector('[data-estimate-note="true"]')) {
+            const warnEl = document.createElement('p');
+            warnEl.className = 'cashier-address-minimum';
+            warnEl.dataset.estimateNote = 'true';
+            warnEl.textContent = `Provider network minimum: ${minUsd.toFixed(2)} USD (deposits below this network minimum cannot be processed).`;
+            notesEl.appendChild(warnEl);
+            if (finePrint) {
+                finePrint.textContent = `Permanent address for your account — never expires. Any deposit at or above the ${minUsd.toFixed(2)} USD network minimum is credited automatically.`;
+                finePrint.hidden = false;
+            }
+        }
+    }
+}
+
+function renderDepositAddress(address, qrSvg, networkNote, payinExtraId = null) {
     const addressSection = document.getElementById('cashier-deposit-address-section');
     const qrSection = document.getElementById('cashier-deposit-qr');
     const addressEl = document.getElementById('cashier-deposit-address');
     const qrImageEl = document.getElementById('cashier-deposit-qr-image');
     const notesEl = document.getElementById('cashier-deposit-notes');
-    const finePrint = document.getElementById('cashier-deposit-fine-print');
 
     if (addressEl) addressEl.textContent = address;
     if (addressSection) addressSection.hidden = false;
 
-    if (qrSvg && qrImageEl) {
-        qrImageEl.innerHTML = qrSvg;
-        if (qrSection) qrSection.hidden = false;
+    if (qrImageEl) {
+        if (qrSvg) {
+            qrImageEl.innerHTML = qrSvg;
+            if (qrSection) qrSection.hidden = false;
+        } else {
+            qrImageEl.replaceChildren();
+            if (qrSection) qrSection.hidden = true;
+        }
     }
 
-    if (networkNote && notesEl) {
+    if (notesEl) {
         notesEl.replaceChildren();
-        const note = document.createElement('p');
-        note.className = 'cashier-address-note';
-        note.textContent = networkNote;
-        notesEl.appendChild(note);
+        if (payinExtraId) {
+            const tagNote = document.createElement('p');
+            tagNote.className = 'cashier-address-minimum';
+            tagNote.textContent = `Destination tag / Memo (required): ${payinExtraId}`;
+            notesEl.appendChild(tagNote);
+        }
+        if (networkNote) {
+            const note = document.createElement('p');
+            note.className = 'cashier-address-note';
+            note.textContent = networkNote;
+            notesEl.appendChild(note);
+        }
+    }
+
+    const finePrint = document.getElementById('cashier-deposit-fine-print');
+    if (finePrint) {
+        finePrint.textContent = PERMANENT_DEPOSIT_NOTICE;
+        finePrint.hidden = false;
+    }
+
+    if (cashierDepositState.currency) {
+        refreshCashierDepositEstimate(cashierDepositState.currency);
     }
 
     // Wire copy button
@@ -6618,6 +9475,7 @@ function renderDepositAddress(address, qrSvg, networkNote) {
 }
 
 async function autoLoadOrCreateDepositAddress() {
+    ensureCashierDepositSessionIsolation();
     if (!cashierDepositState.currency || !cashierDepositState.network) return;
 
     // Check if we already have a cached address for this coin.
@@ -6626,8 +9484,11 @@ async function autoLoadOrCreateDepositAddress() {
     );
 
     if (existing) {
-        renderDepositAddress(existing.payAddress, existing.qrCodeSvg, existing.network);
-        setCashierDepositMessage('Your deposit address is ready.', 'success');
+        const netSelect = document.getElementById('cashier-deposit-network');
+        const netLabel = selectedCashierOption(netSelect)?.label || existing.network || cashierDepositState.network;
+        const note = netLabel ? `Send only ${cashierDepositState.currency} on the ${netLabel} network. Other assets or networks may be permanently lost.` : '';
+        setCashierDepositMessage('');
+        renderDepositAddress(existing.payAddress, existing.qrCodeSvg, note, existing.payinExtraId || null);
         return;
     }
 
@@ -6640,18 +9501,110 @@ function loadCashierDepositHistory() {
     // Could show recent deposits in the deposit panel
 }
 
-function setCashierDepositMessage(text, tone) {
+function setCashierDepositMessage(text, tone, loading) {
     const box = document.getElementById('cashier-deposit-message');
     if (!box) return;
-    box.textContent = text || '';
-    box.classList.toggle('is-error', tone === 'error');
-    box.classList.toggle('is-success', tone === 'success');
+    if (text) {
+        box.textContent = text || '';
+        box.classList.toggle('is-error', tone === 'error');
+        box.classList.toggle('is-success', tone === 'success');
+        box.classList.toggle('loading', loading === true);
+    } else {
+        box.textContent = '';
+        box.classList.remove('is-error', 'is-success', 'loading');
+    }
     box.hidden = !text;
+    if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 /* ------------------------------------------------------------------- cashier withdrawal */
 
-const cashierWithdrawState = { asset: '', network: '', minimumUsd: 1, maximumUsd: 10000 };
+const cashierWithdrawState = { asset: '', network: '', sourceAsset: 'USD', minimumUsd: 1, maximumUsd: 10000 };
+
+/**
+ * Repaints the withdrawal minimum/maximum from `cashierWithdrawState` and keeps
+ * the amount input's bounds in step, without rebuilding the coin/network pickers.
+ *
+ * Used both when the options first load and when the live poll reports that an
+ * owner changed the limits, so an open cashier shows the current range instead of
+ * the one that was true when it was opened.
+ */
+function paintCashierWithdrawLimits() {
+    const minimumUsd = Number(cashierWithdrawState.minimumUsd);
+    const maximumUsd = Number(cashierWithdrawState.maximumUsd);
+    const amountHint = document.getElementById('cashier-withdraw-amount-hint');
+    if (amountHint && Number.isFinite(minimumUsd) && Number.isFinite(maximumUsd)) {
+        amountHint.textContent = `Minimum $${minimumUsd.toFixed(2)}. Maximum $${maximumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
+    }
+    const amountInput = document.getElementById('cashier-withdraw-amount');
+    if (amountInput) {
+        if (Number.isFinite(minimumUsd)) amountInput.min = String(minimumUsd);
+        if (Number.isFinite(maximumUsd)) amountInput.max = String(maximumUsd);
+    }
+    if (typeof updateCashierWithdrawFields === 'function') updateCashierWithdrawFields();
+}
+
+function refreshCashierWithdrawSources() {
+    const sourceSelect = document.getElementById('cashier-withdraw-source');
+    if (!sourceSelect) return;
+
+    const cashBal = Number.isFinite(accountState.balance) ? accountState.balance : 0;
+    const options = [
+        {
+            value: 'USD',
+            label: 'Cash (USD)',
+            sublabel: 'USD',
+            badge: formatBalance(cashBal)
+        }
+    ];
+
+    const heldCoins = (Array.isArray(accountState.coins) ? accountState.coins : []).filter((c) => {
+        const amt = Number(c?.amount);
+        return Number.isFinite(amt) && amt > 0;
+    });
+
+    for (const coin of heldCoins) {
+        const sym = String(coin.symbol || '').toUpperCase();
+        const fiatVal = Number.isFinite(Number(coin.fiatAmount)) ? ` (${formatBalance(Number(coin.fiatAmount))})` : '';
+        options.push({
+            value: sym,
+            label: coin.label || coin.name || sym,
+            sublabel: sym,
+            badge: `${formatCoinAmount(coin.amount)} ${sym}${fiatVal}`,
+            icon: getCryptoIconUrl(sym)
+        });
+    }
+
+    setCashierSelectOptions(sourceSelect, options, 'Cash (USD)');
+    const valid = options.some((o) => o.value === cashierWithdrawState.sourceAsset);
+    if (!valid) cashierWithdrawState.sourceAsset = 'USD';
+    sourceSelect.value = cashierWithdrawState.sourceAsset;
+
+    if (sourceSelect._cashierSourceChange) {
+        sourceSelect.removeEventListener('change', sourceSelect._cashierSourceChange);
+    }
+    sourceSelect._cashierSourceChange = (event) => {
+        const nextSource = String(event.detail?.value ?? sourceSelect.value ?? 'USD').toUpperCase();
+        cashierWithdrawState.sourceAsset = nextSource || 'USD';
+        const badgeEl = document.getElementById('cashier-withdraw-badge');
+        if (badgeEl) badgeEl.textContent = cashierWithdrawState.sourceAsset;
+
+        // If user switched to a held crypto balance, auto-select that coin as destination if present
+        if (cashierWithdrawState.sourceAsset !== 'USD') {
+            const currencySelect = document.getElementById('cashier-withdraw-currency');
+            if (currencySelect && Array.isArray(currencySelect.options) && currencySelect.options.some((o) => o.value === cashierWithdrawState.sourceAsset)) {
+                currencySelect.value = cashierWithdrawState.sourceAsset;
+                currencySelect.dispatchEvent(new CustomEvent('change', { detail: { value: cashierWithdrawState.sourceAsset } }));
+            }
+        }
+        updateCashierBalance();
+        if (typeof updateCashierWithdrawFields === 'function') updateCashierWithdrawFields();
+    };
+    sourceSelect.addEventListener('change', sourceSelect._cashierSourceChange);
+
+    const badgeEl = document.getElementById('cashier-withdraw-badge');
+    if (badgeEl) badgeEl.textContent = cashierWithdrawState.sourceAsset || 'USD';
+}
 
 async function loadCashierWithdrawalOptions() {
     const currencySelect = document.getElementById('cashier-withdraw-currency');
@@ -6668,18 +9621,23 @@ async function loadCashierWithdrawalOptions() {
         cashierWithdrawState.minimumUsd = minimumUsd;
         cashierWithdrawState.maximumUsd = maximumUsd;
 
-        const currencyOptions = assets.map((asset) => ({
-            value: asset.code,
-            label: asset.code,
-            icon: getCryptoIconDataUrl(asset.code),
-            iconFallback: true,
-            color: getCurrencyMeta(asset.code).color,
-            monogram: asset.code
-        }));
+        refreshCashierWithdrawSources();
 
-        setCashierSelectOptions(currencySelect, currencyOptions, 'Select coin');
+        const currencyOptions = assets.map((asset) => {
+            const networks = Array.isArray(asset.networks) ? asset.networks : [];
+            return cashierCoinOption(asset.code, { badge: cashierNetworkBadge(networks.length) });
+        });
+
+        setCashierSelectOptions(currencySelect, currencyOptions, currencyOptions.length ? 'Select coin' : 'No funded coins');
         currencySelect.disabled = currencyOptions.length === 0;
+        if (cashierWithdrawState.asset && !currencyOptions.some((o) => o.value === cashierWithdrawState.asset)) {
+            cashierWithdrawState.asset = '';
+        }
         currencySelect.value = cashierWithdrawState.asset || '';
+
+        if (currencyOptions.length === 0) {
+            setCashierWithdrawMessage('No crypto currencies are currently funded in the payout wallet. Please try again later.', 'error');
+        }
 
         const syncNetworks = (assetCode) => {
             cashierWithdrawState.asset = assetCode || '';
@@ -6687,20 +9645,18 @@ async function loadCashierWithdrawalOptions() {
 
             const asset = assets.find((entry) => entry.code === cashierWithdrawState.asset);
             const networks = asset && Array.isArray(asset.networks) ? asset.networks : [];
-            const networkOptions = networks.map((net) => ({
-                value: net.value,
-                label: net.label,
-                icon: getNetworkIconDataUrl(net.value),
-                iconFallback: true,
-                color: '#6B7280',
-                monogram: String(net.value).slice(0, 3).toUpperCase(),
-                // Kept on the option object, not in `dataset`: the custom element serialises
-                // its options to JSON and only ever reads this object.
-                addressHint: net.addressHint || asset.addressHint || '',
-                requiresDestinationTag: net.requiresDestinationTag === true || asset.requiresDestinationTag === true,
-                minimumCoin: net.minimumCoin,
-                estimatedFeeCoin: net.estimatedFeeCoin
-            }));
+            const networkOptions = networks.map((net) => {
+                const option = cashierNetworkOption(net, asset.code);
+                return {
+                    ...option,
+                    // Kept on the option object, not in `dataset`: the custom element serialises
+                    // its options to JSON and only ever reads this object.
+                    addressHint: net.addressHint || asset.addressHint || '',
+                    requiresDestinationTag: net.requiresDestinationTag === true || asset.requiresDestinationTag === true,
+                    minimumCoin: net.minimumCoin,
+                    estimatedFeeCoin: net.estimatedFeeCoin
+                };
+            });
 
             setCashierSelectOptions(
                 networkSelect,
@@ -6739,15 +9695,7 @@ async function loadCashierWithdrawalOptions() {
         // Restore the selection after a tab switch, if one was already made.
         syncNetworks(cashierWithdrawState.asset);
 
-        const amountHint = document.getElementById('cashier-withdraw-amount-hint');
-        if (amountHint) {
-            amountHint.textContent = `Minimum $${minimumUsd.toFixed(2)}. Maximum $${maximumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
-        }
-        const amountInput = document.getElementById('cashier-withdraw-amount');
-        if (amountInput) {
-            amountInput.min = String(minimumUsd);
-            amountInput.max = String(maximumUsd);
-        }
+        paintCashierWithdrawLimits();
 
         // Form submit
         const form = document.getElementById('cashier-withdraw-form');
@@ -6837,7 +9785,7 @@ function updateCashierWithdrawConversionIcon() {
     const asset = cashierWithdrawState.asset;
     if (!icon || !conversion) return;
     if (asset && !conversion.hidden) {
-        const src = getCryptoIconDataUrl(asset);
+        const src = getCryptoIconUrl(asset);
         if (src) {
             icon.src = src;
             icon.hidden = false;
@@ -6847,6 +9795,81 @@ function updateCashierWithdrawConversionIcon() {
     } else {
         icon.hidden = true;
     }
+}
+
+function validateWithdrawAddressFormat(asset, network, rawAddress) {
+    const address = String(rawAddress || '').trim();
+    if (!address) return { valid: true, message: '' };
+    if (/\s/.test(address)) {
+        return { valid: false, message: 'Address cannot contain spaces.' };
+    }
+    const coin = String(asset || '').toUpperCase();
+    const net = String(network || '').toLowerCase();
+
+    if (net.includes('erc20') || net.includes('bep20') || net.includes('bsc') || net.includes('polygon') || net.includes('matic') || net.includes('base') || net.includes('arb') || net.includes('optimism') || net.includes('avaxc') || ['ETH', 'BNB', 'POL', 'MATIC', 'AVAX'].includes(coin) && !net.includes('sol') && !net.includes('trc') && !net.includes('ton')) {
+        if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+            return { valid: false, message: `Invalid ${coin} address — expected 0x followed by 40 hex characters.` };
+        }
+        return { valid: true, message: `Valid ${coin} address format.` };
+    }
+    if (net.includes('trc20') || coin === 'TRX') {
+        if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
+            return { valid: false, message: 'Invalid TRON address — expected T followed by 33 base58 characters.' };
+        }
+        return { valid: true, message: 'Valid TRON (TRC20) address format.' };
+    }
+    if (net.includes('sol') || coin === 'SOL') {
+        if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) {
+            return { valid: false, message: 'Invalid Solana address format (32–44 base58 characters).' };
+        }
+        return { valid: true, message: 'Valid Solana address format.' };
+    }
+    if (coin === 'BTC') {
+        if (!/^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(address)) {
+            return { valid: false, message: 'Invalid Bitcoin address (expected bc1..., 1..., or 3...).' };
+        }
+        return { valid: true, message: 'Valid Bitcoin address format.' };
+    }
+    if (coin === 'LTC') {
+        if (!/^(ltc1[ac-hj-np-z02-9]{11,71}|[LM3][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(address)) {
+            return { valid: false, message: 'Invalid Litecoin address (expected ltc1..., L..., or M...).' };
+        }
+        return { valid: true, message: 'Valid Litecoin address format.' };
+    }
+    if (coin === 'XRP') {
+        if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(address)) {
+            return { valid: false, message: 'Invalid XRP address (expected r... address).' };
+        }
+        return { valid: true, message: 'Valid XRP address format.' };
+    }
+    if (coin === 'DOGE') {
+        if (!/^[DA9][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(address)) {
+            return { valid: false, message: 'Invalid Dogecoin address format.' };
+        }
+        return { valid: true, message: 'Valid Dogecoin address format.' };
+    }
+    if (coin === 'BCH') {
+        if (!/^((bitcoincash:)?[qp][a-z0-9]{41}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(address)) {
+            return { valid: false, message: 'Invalid Bitcoin Cash address (expected q.../p... or bitcoincash:...).' };
+        }
+        return { valid: true, message: 'Valid Bitcoin Cash address format.' };
+    }
+    if (coin === 'TON') {
+        if (!/^(EQ|UQ)[A-Za-z0-9_-]{46}$/.test(address)) {
+            return { valid: false, message: 'Invalid TON address (expected EQ... or UQ...).' };
+        }
+        return { valid: true, message: 'Valid TON address format.' };
+    }
+    if (coin === 'XLM') {
+        if (!/^G[A-Z2-7]{55}$/.test(address)) {
+            return { valid: false, message: 'Invalid Stellar address (expected G... 56 characters).' };
+        }
+        return { valid: true, message: 'Valid Stellar address format.' };
+    }
+    if (address.length < 16) {
+        return { valid: false, message: 'Address looks too short — double check before withdrawing.' };
+    }
+    return { valid: true, message: 'Address format looks valid.' };
 }
 
 function updateCashierWithdrawFields() {
@@ -6871,6 +9894,9 @@ function updateCashierWithdrawFields() {
     const addressHintText = selectedOption?.addressHint;
     const estimatedFee = selectedOption?.estimatedFeeCoin;
 
+    const addressInputEl = document.getElementById('cashier-withdraw-address');
+    if (addressInputEl) addressInputEl.placeholder = 'Your wallet address';
+
     // Tag field for networks that need it (XRP, etc.)
     if (requiresTag) {
         if (tagField) tagField.hidden = false;
@@ -6879,22 +9905,63 @@ function updateCashierWithdrawFields() {
     }
 
     // Update fee hint
+    const minCoin = selectedOption?.minimumCoin;
     if (feeHint && estimatedFee) {
-        feeHint.textContent = `Network fee: ~${estimatedFee}`;
+        feeHint.textContent = minCoin
+            ? `Network fee: ~${estimatedFee} · Provider min: ${minCoin} ${cashierWithdrawState.asset}`
+            : `Network fee: ~${estimatedFee}`;
     } else if (feeHint) {
-        feeHint.textContent = 'Network fee: varies by network';
+        feeHint.textContent = minCoin
+            ? `Network fee: varies by network · Provider min: ${minCoin} ${cashierWithdrawState.asset}`
+            : 'Network fee: varies by network';
     }
 
-    // Enable/disable submit
+    // Enable/disable submit and explain any blocking constraint clearly
     const balance = accountState.balance;
     const minimum = cashierWithdrawState.minimumUsd || 1;
+    const maximum = cashierWithdrawState.maximumUsd || 10000;
     const hasBalance = Number.isFinite(balance) && balance >= minimum;
     const addressInput = document.getElementById('cashier-withdraw-address');
-    const hasAddress = addressInput && addressInput.value.trim().length > 0;
-    const hasAmount = amountInput && Number(amountInput.value) >= minimum;
+    const rawAddress = addressInput ? addressInput.value.trim() : '';
+    const hasAddress = rawAddress.length > 0;
+    const addrCheck = validateWithdrawAddressFormat(cashierWithdrawState.asset, cashierWithdrawState.network, rawAddress);
+    const addressValid = !hasAddress || addrCheck.valid;
+
+    if (addressHint) {
+        addressHint.classList.remove('is-valid', 'is-invalid');
+        if (hasAddress && addrCheck.message) {
+            addressHint.textContent = addrCheck.valid ? `✓ ${addrCheck.message}` : `⚠ ${addrCheck.message}`;
+            addressHint.classList.add(addrCheck.valid ? 'is-valid' : 'is-invalid');
+        } else if (requiresTag) {
+            addressHint.textContent = addressHintText || 'This network requires a destination tag/memo.';
+        }
+    }
+    const rawAmount = amountInput ? amountInput.value.trim() : '';
+    const parsedAmount = Number(rawAmount);
+    const amountWithinBounds = Number.isFinite(parsedAmount) && parsedAmount >= minimum && parsedAmount <= maximum && (!Number.isFinite(balance) || parsedAmount <= balance);
+    const hasTag = !requiresTag || (tagInput && tagInput.value.trim().length > 0);
+
+    const amountHint = document.getElementById('cashier-withdraw-amount-hint');
+    if (amountHint) {
+        if (!hasBalance && Number.isFinite(balance)) {
+            amountHint.textContent = `Available balance (${balance.toFixed(2)}) is below the ${minimum.toFixed(2)} minimum withdrawal.`;
+        } else if (rawAmount && Number.isFinite(parsedAmount)) {
+            if (parsedAmount < minimum) {
+                amountHint.textContent = `Minimum withdrawal is ${minimum.toFixed(2)} USD.`;
+            } else if (parsedAmount > maximum) {
+                amountHint.textContent = `Maximum withdrawal is ${maximum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD.`;
+            } else if (Number.isFinite(balance) && parsedAmount > balance) {
+                amountHint.textContent = `Amount exceeds your available balance (${balance.toFixed(2)} USD).`;
+            } else {
+                amountHint.textContent = `Minimum ${minimum.toFixed(2)}. Maximum ${maximum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
+            }
+        } else {
+            amountHint.textContent = `Minimum ${minimum.toFixed(2)}. Maximum ${maximum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
+        }
+    }
 
     if (submitBtn) {
-        submitBtn.disabled = !(hasAsset && hasNetwork && hasAddress && hasAmount && hasBalance);
+        submitBtn.disabled = !(hasAsset && hasNetwork && hasAddress && addressValid && amountWithinBounds && hasBalance && hasTag);
     }
 
     updateCashierWithdrawConversion();
@@ -6931,7 +9998,11 @@ function loadCashierWithdrawalHistory() {
     // Placeholder for withdrawal history in cashier
 }
 
+let cashierWithdrawInFlight = false;
+let cashierWithdrawLastSentAt = 0;
+
 async function submitCashierWithdrawal() {
+    if (cashierWithdrawInFlight || Date.now() - cashierWithdrawLastSentAt < 1200) return;
     const submitBtn = document.getElementById('cashier-withdraw-submit');
     const messageEl = document.getElementById('cashier-withdraw-message');
     const addressInput = document.getElementById('cashier-withdraw-address');
@@ -6942,9 +10013,38 @@ async function submitCashierWithdrawal() {
     const amount = Number(amountInput?.value);
     const tag = tagInput?.value.trim();
     const minimum = cashierWithdrawState.minimumUsd || 1;
+    const maximum = cashierWithdrawState.maximumUsd || 10000;
+    const balance = accountState.balance;
+    const networkSelect = document.getElementById('cashier-withdraw-network');
+    const selectedOption = selectedCashierOption(networkSelect);
+    const requiresTag = selectedOption?.requiresDestinationTag === true;
 
-    if (!address || !Number.isFinite(amount) || amount < minimum) return;
+    if (!cashierWithdrawState.asset || !cashierWithdrawState.network) {
+        setCashierWithdrawMessage('Please choose a coin and network before withdrawing.', 'error');
+        return;
+    }
+    if (!address) {
+        setCashierWithdrawMessage('Please enter your destination wallet address.', 'error');
+        return;
+    }
+    if (requiresTag && !tag) {
+        setCashierWithdrawMessage('This network needs a destination tag or memo to route your funds correctly.', 'error');
+        return;
+    }
+    if (!Number.isFinite(amount) || amount < minimum) {
+        setCashierWithdrawMessage(`The minimum withdrawal is $${minimum.toFixed(2)} USD.`, 'error');
+        return;
+    }
+    if (amount > maximum) {
+        setCashierWithdrawMessage(`The maximum withdrawal is $${maximum.toFixed(2)} USD.`, 'error');
+        return;
+    }
+    if (Number.isFinite(balance) && amount > balance) {
+        setCashierWithdrawMessage(`Insufficient balance. You have $${balance.toFixed(2)} USD available.`, 'error');
+        return;
+    }
 
+    cashierWithdrawInFlight = true;
     submitBtn.disabled = true;
     submitBtn.textContent = 'Processing...';
     setCashierWithdrawMessage('');
@@ -6955,6 +10055,7 @@ async function submitCashierWithdrawal() {
             headers: authHeaders(),
             body: JSON.stringify({
                 paymentMethod: 'crypto',
+                sourceAsset: cashierWithdrawState.sourceAsset || 'USD',
                 paymentAddress: address,
                 assetCode: cashierWithdrawState.asset,
                 network: cashierWithdrawState.network,
@@ -6967,22 +10068,41 @@ async function submitCashierWithdrawal() {
         // withdrawal_code_required preference. The client never second-guesses it: if the server
         // says confirmed, we're done; if it says requiresConfirmation, show the code panel.
         if (response.requiresConfirmation) {
-            showCashierWithdrawConfirmation(response);
-        } else if (response.success || response.message) {
-            setCashierWithdrawMessage('Withdrawal submitted successfully.', 'success');
+            showCashierWithdrawConfirmation({
+                ...response,
+                amount,
+                address,
+                tag,
+                assetCode: cashierWithdrawState.asset,
+                network: cashierWithdrawState.network
+            });
+        } else if (response.withdrawalId || response.message || response.success) {
+            const successMsg = response.message || 'Withdrawal submitted successfully.';
+            setCashierWithdrawMessage(successMsg, 'success');
+            if (typeof showToast === 'function') {
+                showToast('Withdrawal submitted', successMsg, { tone: 'success' });
+            }
+            cashierWithdrawLastSentAt = Date.now();
+            refreshBalance();
             setTimeout(() => {
                 resetCashierForms();
                 switchCashierTab('withdraw');
+                updateCashierWithdrawFields();
             }, 2000);
         } else {
-            setCashierWithdrawMessage(response.error || 'Withdrawal failed.', 'error');
+            setCashierWithdrawMessage(response.error || 'We couldn\'t process your withdrawal. Please try again.', 'error');
         }
     } catch (err) {
+        if (handleUnauthorized(err)) return;
         console.error('Withdrawal failed:', err);
-        setCashierWithdrawMessage('Withdrawal failed. Please try again.', 'error');
+        setCashierWithdrawMessage(err?.message || 'We couldn\'t process your withdrawal. Please try again.', 'error');
     } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Withdraw';
+        cashierWithdrawInFlight = false;
+        if (submitBtn) {
+            submitBtn.innerHTML = 'Withdraw <span id="cashier-withdraw-coin">COIN</span>';
+            updateCashierWithdrawButtonLabel();
+            updateCashierWithdrawFields();
+        }
     }
 }
 
@@ -7019,22 +10139,52 @@ function showCashierWithdrawConfirmation(data) {
 
     // Code send button
     const sendBtn = document.getElementById('cashier-withdraw-code-send');
+    const resendBtnEl = document.getElementById('cashier-withdraw-code-resend');
+    const codeHintEl = document.getElementById('cashier-withdraw-code-hint');
     if (sendBtn) {
+        sendBtn.hidden = false;
+        if (resendBtnEl) resendBtnEl.hidden = true;
+        if (codeHintEl) { codeHintEl.hidden = true; codeHintEl.textContent = ''; }
         sendBtn.onclick = async () => {
-            sendBtn.disabled = true;
-            sendBtn.textContent = 'Sending...';
+            const activeBtn = !sendBtn.hidden ? sendBtn : resendBtnEl;
+            if (activeBtn) {
+                activeBtn.disabled = true;
+                activeBtn.textContent = 'Sending...';
+            }
+            setCashierWithdrawMessage('');
             try {
-                await requestJson('/api/user/withdrawals/code', {
+                const payload = {
+                    paymentMethod: 'crypto',
+                    paymentAddress: String(address || '').trim(),
+                    assetCode: currency,
+                    network,
+                    amount: Number(amount),
+                    destinationTag: tag ? String(tag).trim() : undefined
+                };
+                const sent = await requestJson('/api/user/withdrawals/code', {
                     method: 'POST',
                     headers: authHeaders(),
-                    body: JSON.stringify({})
+                    body: JSON.stringify(payload)
                 });
+                sendBtn.hidden = true;
+                if (resendBtnEl) resendBtnEl.hidden = false;
+                if (codeHintEl) {
+                    codeHintEl.textContent = sent.expiresInMinutes
+                        ? `Code sent. It expires in ${sent.expiresInMinutes} minutes.`
+                        : 'Code sent to your email.';
+                    codeHintEl.hidden = false;
+                }
                 setCashierWithdrawMessage('Verification code sent to your email.', 'success');
             } catch (err) {
-                setCashierWithdrawMessage('Failed to send code. Please try again.', 'error');
+                if (handleUnauthorized(err)) return;
+                setCashierWithdrawMessage(err?.message || 'Failed to send code. Please try again.', 'error');
             } finally {
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Email me a code';
+                if (resendBtnEl) {
+                    resendBtnEl.disabled = false;
+                    resendBtnEl.textContent = 'Send another';
+                }
             }
         };
     }
@@ -7098,6 +10248,7 @@ async function confirmCashierWithdrawal() {
             headers: authHeaders(),
             body: JSON.stringify({
                 paymentMethod: 'crypto',
+                sourceAsset: cashierWithdrawState.sourceAsset || 'USD',
                 paymentAddress: document.getElementById('cashier-withdraw-address')?.value.trim(),
                 assetCode: cashierWithdrawState.asset,
                 network: cashierWithdrawState.network,
@@ -7107,18 +10258,25 @@ async function confirmCashierWithdrawal() {
             })
         });
 
-        if (response.success) {
-            setCashierWithdrawMessage('Withdrawal confirmed and submitted.', 'success');
+        if (response.withdrawalId || response.message || response.success) {
+            const successMsg = response.message || 'Withdrawal confirmed and submitted.';
             if (confirmSection) confirmSection.hidden = true;
             if (entry) entry.hidden = false;
+            refreshBalance();
             resetCashierForms();
             switchCashierTab('withdraw');
+            updateCashierWithdrawFields();
+            if (typeof showToast === 'function') {
+                showToast('Withdrawal confirmed', successMsg, { tone: 'success' });
+            }
+            setCashierWithdrawMessage(successMsg, 'success');
         } else {
             setCashierWithdrawMessage(response.error || 'Confirmation failed.', 'error');
         }
     } catch (err) {
+        if (handleUnauthorized(err)) return;
         console.error('Confirmation failed:', err);
-        setCashierWithdrawMessage('Confirmation failed. Please try again.', 'error');
+        setCashierWithdrawMessage(err?.message || 'Confirmation failed. Please try again.', 'error');
     } finally {
         if (confirmBtn) {
             confirmBtn.disabled = false;
@@ -7134,6 +10292,7 @@ function setCashierWithdrawMessage(text, tone) {
     box.classList.toggle('is-error', tone === 'error');
     box.classList.toggle('is-success', tone === 'success');
     box.hidden = !text;
+    if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 /* ------------------------------------------------------------------- cashier tip */
@@ -7161,6 +10320,16 @@ function syncCashierTipBalance() {
 
     const hint = document.getElementById('cashier-tip-amount-hint');
     if (hint) hint.textContent = `Minimum ${formatBalance(TIP_MINIMUM_USD)}. No maximum.`;
+
+    const tipMaxBtn = document.getElementById('cashier-tip-max');
+    if (tipMaxBtn) {
+        tipMaxBtn.onclick = () => {
+            if (Number.isFinite(available) && amountInput) {
+                amountInput.value = available.toFixed(2);
+                amountInput.dispatchEvent(new Event('input'));
+            }
+        };
+    }
 
     // Quick amount buttons
     document.querySelectorAll('.cashier-quick-amount-btn').forEach((btn) => {
@@ -7203,7 +10372,7 @@ function loadCashierTipHistory() {
                         <div class="cashier-history-recipient">${escapeHtml(row.counterparty || '—')}</div>
                         <div class="cashier-history-meta">${sent ? 'Sent to' : 'Received from'} · ${formatDateTime ? formatDateTime(row.createdAt) : row.createdAt}</div>
                     </div>
-                    <div class="cashier-history-amount" style="color:${sent ? 'var(--cashier-text)' : 'var(--cashier-emerald)'}">${sign}${formatBalance(Number(row.amount))}</div>
+                    <div class="cashier-history-amount ${sent ? 'is-sent' : 'is-received'}">${sign}${formatBalance(Number(row.amount))}</div>
                 `;
                 historyList.appendChild(item);
             }
@@ -7221,7 +10390,11 @@ function setCashierRedeemMessage(text, tone) {
     box.classList.toggle('is-error', tone === 'error');
     box.classList.toggle('is-success', tone === 'success');
     box.hidden = !text;
+    if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
+
+let cashierRedeemInFlight = false;
+let cashierRedeemLastSentAt = 0;
 
 function setupCashierRedeem() {
     const form = document.getElementById('cashier-redeem-form');
@@ -7232,11 +10405,13 @@ function setupCashierRedeem() {
 
     form.onsubmit = async (e) => {
         e.preventDefault();
+        if (cashierRedeemInFlight || Date.now() - cashierRedeemLastSentAt < 1200) return;
         const code = codeInput ? codeInput.value.trim() : '';
         if (!code) {
-            setCashierRedeemMessage('Enter a code.', 'error');
+            setCashierRedeemMessage('Please enter a gift or reward code.', 'error');
             return;
         }
+        cashierRedeemInFlight = true;
         if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Redeeming...'; }
         setCashierRedeemMessage('');
         try {
@@ -7245,25 +10420,34 @@ function setupCashierRedeem() {
                 headers: authHeaders(),
                 body: JSON.stringify({ code })
             });
-            if (response.success) {
-                setCashierRedeemMessage('Code redeemed successfully.', 'success');
+            if (response && (response.ok || response.success || response.amount != null)) {
+                cashierRedeemLastSentAt = Date.now();
+                const msg = response.message || 'Code redeemed successfully.';
+                setCashierRedeemMessage(msg, 'success');
+                if (typeof showToast === 'function') {
+                    showToast('Promo code redeemed', msg, { tone: 'success' });
+                }
                 if (codeInput) codeInput.value = '';
                 refreshBalance();
             } else {
-                setCashierRedeemMessage(response.error || 'Redeem failed.', 'error');
+                setCashierRedeemMessage(response?.error || 'We couldn\'t redeem that code. Please check it and try again.', 'error');
             }
         } catch (err) {
+            if (handleUnauthorized(err)) return;
             console.error('Redeem failed:', err);
-            // No redeem endpoint exists on the backend yet: say so plainly rather than
-            // pretending the code went through.
-            setCashierRedeemMessage('Redeem codes are not available yet.', 'error');
+            setCashierRedeemMessage(err?.message || 'We couldn\'t redeem that code. Please try again.', 'error');
         } finally {
+            cashierRedeemInFlight = false;
             if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Redeem'; }
         }
     };
 }
 
+let cashierTipInFlight = false;
+let cashierTipLastSentAt = 0;
+
 async function submitCashierTip() {
+    if (cashierTipInFlight || Date.now() - cashierTipLastSentAt < 1200) return;
     const usernameInput = document.getElementById('cashier-tip-username');
     const amountInput = document.getElementById('cashier-tip-amount');
     const submitBtn = document.getElementById('cashier-tip-submit');
@@ -7271,37 +10455,62 @@ async function submitCashierTip() {
 
     const username = usernameInput?.value.trim();
     const amount = Number(amountInput?.value);
+    const available = accountState.balance;
 
-    if (!username || !Number.isFinite(amount) || amount < TIP_MINIMUM_USD) {
-        setCashierTipMessage('Enter a valid username and amount.', 'error');
+    if (!username) {
+        setCashierTipMessage('Please enter the username you\'d like to tip.', 'error');
+        usernameInput?.focus();
+        return;
+    }
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
+        setCashierTipMessage('Usernames should be 3-32 characters: letters, numbers, underscores or hyphens.', 'error');
+        usernameInput?.focus();
+        return;
+    }
+    if (!Number.isFinite(amount) || amount < TIP_MINIMUM_USD) {
+        setCashierTipMessage(`The minimum tip is $${TIP_MINIMUM_USD.toFixed(2)} USD.`, 'error');
+        amountInput?.focus();
+        return;
+    }
+    if (Number.isFinite(available) && amount > available) {
+        setCashierTipMessage(`Insufficient balance. You have $${available.toFixed(2)} USD available.`, 'error');
+        amountInput?.focus();
         return;
     }
 
+    cashierTipInFlight = true;
     submitBtn.disabled = true;
     submitBtn.textContent = 'Sending...';
     setCashierTipMessage('');
 
     try {
-        const response = await requestJson('/api/user/tip', {
+        const response = await requestJson('/api/user/tips', {
             method: 'POST',
             headers: authHeaders(),
             body: JSON.stringify({ username, amount })
         });
 
-        if (response.success) {
-            setCashierTipMessage('Tip sent successfully!', 'success');
+        if (response && (response.id || response.amount != null || response.success)) {
+            cashierTipLastSentAt = Date.now();
+            const successMsg = `Sent $${amount.toFixed(2)} tip to ${response.recipientUsername || username}.`;
+            setCashierTipMessage(successMsg, 'success');
+            if (typeof showToast === 'function') {
+                showToast('Tip sent', successMsg, { tone: 'success' });
+            }
             usernameInput.value = '';
             amountInput.value = '';
             document.querySelectorAll('.cashier-quick-amount-btn').forEach(b => b.classList.remove('is-active'));
             loadCashierTipHistory();
             refreshBalance();
         } else {
-            setCashierTipMessage(response.error || 'Failed to send tip.', 'error');
+            setCashierTipMessage(response?.error || 'We couldn\'t send your tip. Please try again.', 'error');
         }
     } catch (err) {
+        if (handleUnauthorized(err)) return;
         console.error('Tip failed:', err);
-        setCashierTipMessage('Failed to send tip. Please try again.', 'error');
+        setCashierTipMessage(err?.message || 'We couldn\'t send your tip. Please try again.', 'error');
     } finally {
+        cashierTipInFlight = false;
         if (submitBtn) {
             const available = accountState.balance;
             submitBtn.disabled = !Number.isFinite(available) || available < TIP_MINIMUM_USD;
@@ -7317,6 +10526,7 @@ function setCashierTipMessage(text, tone) {
     box.classList.toggle('is-error', tone === 'error');
     box.classList.toggle('is-success', tone === 'success');
     box.hidden = !text;
+    if (text && tone === 'error') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 /* ------------------------------------------------------------------- tip (legacy redirect) */

@@ -716,6 +716,35 @@ async function getMinimumAmount(priceCurrency, payCurrency, {
     }
 }
 
+/**
+ * Queries `/v1/min-amount?currency_from=<coin>&currency_to=<coin>&fiat_equivalent=usd`
+ * to check the live network minimum for minting a permanent deposit address.
+ */
+async function getCoinMinimumUsd(currency) {
+    const coin = String(currency || '').toLowerCase();
+    if (!coin) return null;
+    try {
+        const minData = await request('GET', '/v1/min-amount', {
+            query: {
+                currency_from: coin,
+                currency_to: coin,
+                fiat_equivalent: 'usd'
+            },
+            timeoutMs: 8000
+        });
+        const fiatEquivalent = Number(minData?.fiat_equivalent);
+        if (Number.isFinite(fiatEquivalent) && fiatEquivalent > 0) return fiatEquivalent;
+        const raw = Number(minData?.min_amount);
+        if (Number.isFinite(raw) && raw > 0) return await convertToFiat(raw, coin, 'usd');
+    } catch {
+        // Fall back to pair minimum from usd -> coin.
+    }
+    return getMinimumAmount('usd', coin, {
+        isFixedRate: fixedRateEnabled(),
+        isFeePaidByUser: feePaidByUserEnabled()
+    });
+}
+
 function fixedRateEnabled() {
     return process.env.NOWPAYMENTS_FIXED_RATE === 'true';
 }
@@ -781,6 +810,40 @@ async function createPayment({
 async function getPaymentStatus(paymentId) {
     if (!paymentId) throw new NowPaymentsError('A payment id is required to read payment status.');
     return request('GET', `/v1/payment/${encodeURIComponent(paymentId)}`, { timeoutMs: 12000 });
+}
+
+let custodyBalanceCache = null;
+let custodyBalanceExpiresAt = 0;
+
+/**
+ * Reads the merchant's NOWPayments custody/hot-wallet balances (`GET /v1/balance`).
+ * Returns a lowercase-keyed map `{ [coin]: { amount, pendingAmount } }`, or null if unavailable.
+ */
+async function getCustodyBalances() {
+    if (!isConfigured() || !isTrustedBaseUrl()) return null;
+    if (custodyBalanceCache && Date.now() < custodyBalanceExpiresAt) {
+        return custodyBalanceCache;
+    }
+    try {
+        const result = await request('GET', '/v1/balance', { timeoutMs: 8000 });
+        if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+        const normalized = {};
+        for (const [key, val] of Object.entries(result)) {
+            const coin = String(key || '').toLowerCase();
+            if (!coin) continue;
+            const amount = Number(val?.amount ?? val ?? 0);
+            const pendingAmount = Number(val?.pendingAmount ?? 0);
+            normalized[coin] = {
+                amount: Number.isFinite(amount) ? amount : 0,
+                pendingAmount: Number.isFinite(pendingAmount) ? pendingAmount : 0,
+            };
+        }
+        custodyBalanceCache = normalized;
+        custodyBalanceExpiresAt = Date.now() + 60 * 1000;
+        return normalized;
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -1722,9 +1785,11 @@ module.exports = {
     getSupportedCurrencies,
     getCurrencyLimits,
     getMinimumAmount,
+    getCoinMinimumUsd,
     convertToFiat,
     createPayment,
     getPaymentStatus,
+    getCustodyBalances,
     fixedRateEnabled,
     feePaidByUserEnabled,
 

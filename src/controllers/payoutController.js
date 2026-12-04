@@ -18,6 +18,67 @@ const withdrawalCode = require('../services/withdrawalCode');
 const autoPayouts = require('../services/autoPayouts');
 const eventNotifications = require('../services/eventNotifications');
 
+// Gambling limits from owner config (gambling_limits table), with app defaults as fallback.
+let _gwLimits = null;
+let _gwLimitsTs = 0;
+// Kept short so an owner change to the withdrawal limits takes effect on the next
+// request instead of being masked for a minute. The options endpoint and the live
+// `/updates` poll both read through here, so a small window is enough to absorb a
+// burst of requests without leaving an open wallet showing a stale minimum.
+const GW_LIMITS_TTL_MS = 2000; // re-fetch at most once every two seconds
+
+/**
+ * Reads the owner-configured withdrawal limits, treating a stored `0` as "no
+ * operator limit" and falling back to the app defaults.
+ *
+ * The previous `Number(row.x) || default` form was correct for a real value like
+ * `4` but silently turned a deliberate `0` (no minimum / no maximum) into the
+ * default, so an owner who cleared a limit did not get the behaviour they set.
+ * The explicit `> 0` test keeps a genuine `4` and still maps `0` to the default.
+ */
+async function _ensureGwLimits() {
+    const now = Date.now();
+    if (_gwLimits && now < _gwLimitsTs + GW_LIMITS_TTL_MS) return;
+    try {
+        // `pool.query` resolves to a Result object, not an array: destructuring it as
+        // `const [gl] = ...` throws "is not iterable" and silently fell through to the
+        // defaults, so the owner's minimum withdrawal was never actually enforced.
+        const gl = await pool.query(
+            `SELECT min_withdrawal, max_withdrawal FROM gambling_limits WHERE id = 1`
+        );
+        if (gl && gl.rows && gl.rows.length > 0) {
+            const row = gl.rows[0];
+            const storedMin = Number(row.min_withdrawal);
+            const storedMax = Number(row.max_withdrawal);
+            _gwLimits = {
+                minWithdrawal: Number.isFinite(storedMin) && storedMin > 0 ? storedMin : minimumWithdrawalUsd,
+                maxWithdrawal: Number.isFinite(storedMax) && storedMax > 0 ? storedMax : maximumWithdrawalUsd,
+            };
+        } else {
+            _gwLimits = { minWithdrawal: minimumWithdrawalUsd, maxWithdrawal: maximumWithdrawalUsd };
+        }
+        _gwLimitsTs = now;
+    } catch (e) {
+        console.warn('_ensureGwLimits fetch failed, using defaults:', e.message);
+        _gwLimits = { minWithdrawal: minimumWithdrawalUsd, maxWithdrawal: maximumWithdrawalUsd };
+        _gwLimitsTs = now;
+    }
+}
+
+/**
+ * The current effective withdrawal limits as plain numbers, for callers that need
+ * to surface them outside the options endpoint (the live `/updates` poll).
+ *
+ * Reads through the same cache as the withdrawal form, so a change an owner makes
+ * is reflected here and on the form within one `GW_LIMITS_TTL_MS` window.
+ */
+async function getWithdrawalLimitsSnapshot() {
+    await _ensureGwLimits();
+    const minWithdrawal = Number.isFinite(_gwLimits?.minWithdrawal) ? _gwLimits.minWithdrawal : minimumWithdrawalUsd;
+    const maxWithdrawal = Number.isFinite(_gwLimits?.maxWithdrawal) ? _gwLimits.maxWithdrawal : maximumWithdrawalUsd;
+    return { minimumUsd: minWithdrawal, maximumUsd: maxWithdrawal };
+}
+
 // ---------------------------------------------------------------------------
 // Schema prerequisites
 // ---------------------------------------------------------------------------
@@ -429,22 +490,28 @@ async function getPayoutLimits() {
  * on any failure, so the caller is a linear sequence of returns rather than a
  * nest of `if` blocks.
  */
-async function validateWithdrawalRequest(body) {
+async function validateWithdrawalRequest(body, limits) {
     const paymentMethod = String(body.paymentMethod || '').toLowerCase();
+    const sourceAsset = String(body.sourceAsset || 'USD').trim().toUpperCase();
     const paymentAddress = String(body.paymentAddress || '').trim();
     const assetCode = String(body.assetCode || '').toUpperCase();
     const network = String(body.network || '').toLowerCase();
     const destinationTag = normaliseDestinationTag(body.destinationTag);
 
+    // Use owner-configured limits when provided; otherwise fall back to the
+    // app-level defaults from payoutOptions.
+    const minUsd = Number.isFinite(limits?.minWithdrawal) ? limits.minWithdrawal : minimumWithdrawalUsd;
+    const maxUsd = Number.isFinite(limits?.maxWithdrawal) ? limits.maxWithdrawal : maximumWithdrawalUsd;
+    if (maxUsd > 0 && minUsd > maxUsd) minUsd = maxUsd;
     const amount = parseAmountInRange(body.amount, {
-        min: minimumWithdrawalUsd,
-        max: maximumWithdrawalUsd,
+        min: minUsd,
+        max: maxUsd,
     });
     if (amount === null) {
         return {
             ok: false,
             status: 400,
-            error: `Enter an amount between $${formatUsd(minimumWithdrawalUsd)} and $${formatUsd(maximumWithdrawalUsd)}.`,
+            error: `Enter an amount between $${formatUsd(minUsd)} and $${formatUsd(maxUsd)}.`,
         };
     }
 
@@ -473,6 +540,7 @@ async function validateWithdrawalRequest(body) {
         ok: true,
         data: {
             paymentMethod,
+            sourceAsset,
             paymentAddress,
             assetCode,
             network,
@@ -500,7 +568,7 @@ async function validateCryptoWithdrawal({ assetCode, network, paymentAddress, de
     if (!isValidCryptoAddress(assetCode, network, paymentAddress)) {
         return {
             status: 400,
-            error: 'That address does not match the valid format for the selected network.',
+            error: `That address does not match the valid format for ${assetCode} on the ${network} network. Double-check the address and selected network.`,
         };
     }
 
@@ -546,20 +614,57 @@ async function validateCryptoWithdrawal({ assetCode, network, paymentAddress, de
 
 async function withdrawalOptions(req, res) {
     let limits = APP_DEFAULT_LIMITS;
+    let custodyBalances = null;
+    await _ensureGwLimits();
     try {
-        limits = await getPayoutLimits();
+        [limits, custodyBalances] = await Promise.all([
+            getPayoutLimits(),
+            nowPayments.getCustodyBalances().catch(() => null),
+        ]);
     } catch (error) {
         console.error('Could not load NOWPayments payout limits:', error.message);
     }
 
+    const isDevelopment = process.env.NODE_ENV !== 'production';
+
     try {
+        const assets = cryptoDestinations
+            .map((asset) => {
+                const networks = asset.networks
+                    .filter((network) => {
+                        // In development, show all networks regardless of custody balances
+                        if (isDevelopment) return true;
+                        if (!custodyBalances) return true;
+                        const entry = custodyBalances[String(network.providerCoin || '').toLowerCase()];
+                        const available = Number(entry?.amount ?? 0);
+                        const minCoin = Number(limits.minimums[network.providerCoin] ?? 0);
+                        return Number.isFinite(available) && available > 0 && (!Number.isFinite(minCoin) || minCoin <= 0 || available >= minCoin);
+                    })
+                    .map((network) => ({
+                        value: network.value,
+                        label: network.label,
+                        addressHint: network.addressHint || asset.addressHint,
+                        providerCoin: network.providerCoin,
+                        minimumCoin: limits.minimums[network.providerCoin] ?? null,
+                        estimatedFeeCoin: limits.fees[network.providerCoin] ?? null,
+                    }));
+                return {
+                    code: asset.assetCode,
+                    label: asset.label,
+                    symbol: asset.symbol,
+                    addressHint: asset.addressHint,
+                    requiresDestinationTag: requiresDestinationTag(asset.assetCode),
+                    networks,
+                };
+            })
+            .filter((asset) => asset.networks.length > 0);
+
+        const minUsd = _gwLimits?.minWithdrawal ?? minimumWithdrawalUsd;
+        const maxUsd = _gwLimits?.maxWithdrawal ?? maximumWithdrawalUsd;
+
         return res.json({
-            // Crypto only, so there is no method to pick. A picker with one option permanently
-            // selected is not a choice -- it is a dead control with a promise on it, and the
-            // reader is made to read a label that cannot change. `cryptoOnly` says so explicitly
-            // so the client can skip the group rather than render a single card that looks
-            // like it should be tappable.
             cryptoOnly: fiatMethods.length === 0,
+            hotWalletFiltered: Boolean(custodyBalances),
             methods: [
                 ...fiatMethods,
                 {
@@ -568,23 +673,9 @@ async function withdrawalOptions(req, res) {
                     hint: 'Sent to a wallet address you control. Check the network carefully.',
                 },
             ],
-            assets: cryptoDestinations.map((asset) => ({
-                code: asset.assetCode,
-                label: asset.label,
-                symbol: asset.symbol,
-                addressHint: asset.addressHint,
-                requiresDestinationTag: requiresDestinationTag(asset.assetCode),
-                networks: asset.networks.map((network) => ({
-                    value: network.value,
-                    label: network.label,
-                    addressHint: network.addressHint || asset.addressHint,
-                    providerCoin: network.providerCoin,
-                    minimumCoin: limits.minimums[network.providerCoin] ?? null,
-                    estimatedFeeCoin: limits.fees[network.providerCoin] ?? null,
-                })),
-            })),
-            minimumUsd: minimumWithdrawalUsd,
-            maximumUsd: maximumWithdrawalUsd,
+            assets,
+            minimumUsd: minUsd,
+            maximumUsd: maxUsd,
             limitsSource: {
                 minimums: limits.minimumsSource,
                 fees: limits.feesSource,
@@ -630,7 +721,8 @@ async function sendWithdrawalCode(req, res) {
         return res.status(401).json({ error: 'Sign in to request a withdrawal.' });
     }
 
-    const validated = await validateWithdrawalRequest(req.body);
+    await _ensureGwLimits();
+    const validated = await validateWithdrawalRequest(req.body, _gwLimits);
     if (!validated.ok) {
         return res.status(validated.status).json({ error: validated.error });
     }
@@ -652,7 +744,9 @@ async function sendWithdrawalCode(req, res) {
             return res.status(500).json({ error: 'Internal server error processing payout.' });
         }
         if (currentBalance < amount) {
-            return res.status(400).json({ error: 'Insufficient balance.' });
+            return res.status(400).json({
+                error: `Insufficient balance. Available: $${formatUsd(currentBalance)}, requested: $${formatUsd(amount)}.`
+            });
         }
 
         const { code } = await withdrawalCode.issueWithdrawalCode({
@@ -731,11 +825,12 @@ async function requestWithdrawal(req, res) {
         return res.status(401).json({ error: 'Sign in to request a withdrawal.' });
     }
 
-    const validated = await validateWithdrawalRequest(req.body);
+    await _ensureGwLimits();
+    const validated = await validateWithdrawalRequest(req.body, _gwLimits);
     if (!validated.ok) {
         return res.status(validated.status).json({ error: validated.error });
     }
-    const { paymentMethod, paymentAddress, assetCode, network, destinationTag, amount, destination } = validated.data;
+    const { paymentMethod, sourceAsset, paymentAddress, assetCode, network, destinationTag, amount, destination } = validated.data;
 
     // Only require a confirmation code when the user has withdrawal codes enabled. Users who
     // disabled them (settings → Require withdrawal code) can withdraw without the email code.
@@ -816,7 +911,42 @@ async function requestWithdrawal(req, res) {
         }
         if (currentBalance < amount) {
             await client.query('ROLLBACK');
-            return res.status(400).json({ error: 'Insufficient balance.' });
+            return res.status(400).json({
+                error: `Insufficient balance. Available: $${formatUsd(currentBalance)}, requested: $${formatUsd(amount)}.`
+            });
+        }
+
+        if (sourceAsset && sourceAsset !== 'USD') {
+            const coinBalRes = await client.query(
+                `SELECT amount, fiat_amount
+                   FROM user_coin_balances
+                  WHERE user_id = $1 AND asset_code = $2
+                  FOR UPDATE`,
+                [userId, sourceAsset]
+            );
+            const coinRow = coinBalRes.rows[0];
+            const heldCoin = Number(coinRow?.amount || 0);
+            const heldFiat = Number(coinRow?.fiat_amount || 0);
+            if (!coinRow || !Number.isFinite(heldCoin) || heldCoin <= 0 || (Number.isFinite(heldFiat) && heldFiat > 0 && heldFiat + 0.01 < amount)) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({
+                    error: `Insufficient ${sourceAsset} balance for this withdrawal (available: ${heldCoin} ${sourceAsset}).`
+                });
+            }
+            const deductCoin = heldFiat > 0
+                ? Math.min(heldCoin, Number((heldCoin * (amount / heldFiat)).toFixed(8)))
+                : 0;
+            await client.query(
+                `UPDATE user_coin_balances
+                    SET amount = GREATEST(0, amount - $1),
+                        fiat_amount = CASE
+                            WHEN fiat_amount IS NULL THEN NULL
+                            ELSE GREATEST(0, fiat_amount - $2)
+                        END,
+                        updated_at = NOW()
+                  WHERE user_id = $3 AND asset_code = $4`,
+                [deductCoin, amount, userId, sourceAsset]
+            );
         }
 
         // The insert is the point where idempotency is decided, not the balance
@@ -961,4 +1091,5 @@ module.exports.resetPayoutLimitsCache = resetPayoutLimitsCache;
 // controller's own request handlers go through the cache, so there is no other way to observe
 // the fan-out without standing up the whole route and a fake provider.
 module.exports.fetchPayoutLimits = fetchPayoutLimits;
+module.exports.getWithdrawalLimitsSnapshot = getWithdrawalLimitsSnapshot;
 module.exports.__private = { validateWithdrawalRequest, withdrawalMethodLabel };

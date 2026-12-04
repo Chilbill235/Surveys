@@ -38,25 +38,25 @@
  */
 
 const DEPOSIT_ASSETS = [
-    { code: 'BTC', label: 'Bitcoin', symbol: 'BTC', providerCode: ['btc'], withdrawalAssetCode: 'BTC' },
-    { code: 'ETH', label: 'Ethereum', symbol: 'ETH', providerCode: ['eth'], withdrawalAssetCode: 'ETH' },
-    { code: 'LTC', label: 'Litecoin', symbol: 'LTC', providerCode: ['ltc'], withdrawalAssetCode: 'LTC' },
-    { code: 'BCH', label: 'Bitcoin Cash', symbol: 'BCH', providerCode: ['bch'], withdrawalAssetCode: 'BCH' },
-    { code: 'SOL', label: 'Solana', symbol: 'SOL', providerCode: ['sol'], withdrawalAssetCode: 'SOL' },
-    { code: 'DOGE', label: 'Dogecoin', symbol: 'DOGE', providerCode: ['doge'], withdrawalAssetCode: 'DOGE' },
-    { code: 'XRP', label: 'XRP', symbol: 'XRP', providerCode: ['xrp'], withdrawalAssetCode: 'XRP' },
+    { code: 'BTC', label: 'Bitcoin', symbol: 'BTC', providerCode: ['btc'], withdrawalAssetCode: 'BTC', network: { value: 'bitcoin', label: 'Bitcoin' } },
+    { code: 'ETH', label: 'Ethereum', symbol: 'ETH', providerCode: ['eth'], withdrawalAssetCode: 'ETH', network: { value: 'ethereum', label: 'Ethereum (ERC-20)' } },
+    { code: 'LTC', label: 'Litecoin', symbol: 'LTC', providerCode: ['ltc'], withdrawalAssetCode: 'LTC', network: { value: 'litecoin', label: 'Litecoin' } },
+    { code: 'BCH', label: 'Bitcoin Cash', symbol: 'BCH', providerCode: ['bch'], withdrawalAssetCode: 'BCH', network: { value: 'bitcoin-cash', label: 'Bitcoin Cash' } },
+    { code: 'SOL', label: 'Solana', symbol: 'SOL', providerCode: ['sol'], withdrawalAssetCode: 'SOL', network: { value: 'solana', label: 'Solana' } },
+    { code: 'DOGE', label: 'Dogecoin', symbol: 'DOGE', providerCode: ['doge'], withdrawalAssetCode: 'DOGE', network: { value: 'dogecoin', label: 'Dogecoin' } },
+    { code: 'XRP', label: 'XRP', symbol: 'XRP', providerCode: ['xrp'], withdrawalAssetCode: 'XRP', network: { value: 'ripple', label: 'XRP Ledger' } },
 
     // Deposit-only. The app can receive these and cannot send them, so a balance in one of these
     // is a real position with no withdrawal route out of it.
-    { code: 'ADA', label: 'Cardano', symbol: 'ADA', providerCode: ['ada'], withdrawalAssetCode: null },
-    { code: 'AVAX', label: 'Avalanche', symbol: 'AVAX', providerCode: ['avax'], withdrawalAssetCode: null },
-    { code: 'BNB', label: 'BNB', symbol: 'BNB', providerCode: ['bnb'], withdrawalAssetCode: null },
-    { code: 'DOT', label: 'Polkadot', symbol: 'DOT', providerCode: ['dot'], withdrawalAssetCode: null },
-    { code: 'POL', label: 'Polygon', symbol: 'POL', providerCode: ['pol', 'matic'], withdrawalAssetCode: null },
-    { code: 'TON', label: 'Toncoin', symbol: 'TON', providerCode: ['ton'], withdrawalAssetCode: null },
-    { code: 'TRX', label: 'TRON', symbol: 'TRX', providerCode: ['trx'], withdrawalAssetCode: null },
-    { code: 'USDC', label: 'USD Coin', symbol: 'USDC', providerCode: ['usdc'], withdrawalAssetCode: 'USDC' },
-    { code: 'USDT', label: 'Tether', symbol: 'USDT', providerCode: ['usdt'], withdrawalAssetCode: null },
+    { code: 'ADA', label: 'Cardano', symbol: 'ADA', providerCode: ['ada'], withdrawalAssetCode: null, network: { value: 'cardano', label: 'Cardano' } },
+    { code: 'AVAX', label: 'Avalanche', symbol: 'AVAX', providerCode: ['avax'], withdrawalAssetCode: null, network: { value: 'avalanche', label: 'Avalanche' } },
+    { code: 'BNB', label: 'BNB', symbol: 'BNB', providerCode: ['bnb'], withdrawalAssetCode: null, network: { value: 'bsc', label: 'BNB Smart Chain (BEP-20)' } },
+    { code: 'DOT', label: 'Polkadot', symbol: 'DOT', providerCode: ['dot'], withdrawalAssetCode: null, network: { value: 'polkadot', label: 'Polkadot' } },
+    { code: 'POL', label: 'Polygon', symbol: 'POL', providerCode: ['pol', 'matic'], withdrawalAssetCode: null, network: { value: 'polygon', label: 'Polygon' } },
+    { code: 'TON', label: 'Toncoin', symbol: 'TON', providerCode: ['ton'], withdrawalAssetCode: null, network: { value: 'ton', label: 'Toncoin' } },
+    { code: 'TRX', label: 'TRON', symbol: 'TRX', providerCode: ['trx'], withdrawalAssetCode: null, network: { value: 'tron', label: 'TRON (TRC-20)' } },
+    { code: 'USDC', label: 'USD Coin', symbol: 'USDC', providerCode: ['usdc'], withdrawalAssetCode: 'USDC', network: { value: 'ethereum', label: 'Ethereum (ERC-20)' } },
+    { code: 'USDT', label: 'Tether', symbol: 'USDT', providerCode: ['usdt'], withdrawalAssetCode: null, network: { value: 'ethereum', label: 'Ethereum (ERC-20)' } },
 ];
 
 const BY_PROVIDER_CODE = new Map();

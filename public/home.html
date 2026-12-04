@@ -136,15 +136,33 @@
                 </button>
                 <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
                     <div class="account-menu-header">
-                        <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="56" height="56">
-                        <div class="account-menu-header-text">
-                            <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
-                            <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                        <div class="account-menu-header-top">
+                            <div class="account-menu-avatar-wrap">
+                                <img class="account-menu-avatar-lg" id="account-menu-avatar-lg" src="/brand.gif" alt="" width="48" height="48">
+                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                            </div>
+                            <div class="account-menu-header-text">
+                                <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
+                                <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                            </div>
+                        </div>
+                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
+                            <div class="account-menu-level-info">
+                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            </div>
+                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
+                            </div>
+                            <div class="account-menu-level-meta">
+                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
+                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                            </div>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account" role="menuitem">Profile &amp; settings</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/transactions" role="menuitem">Transactions</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/offers" role="menuitem">Offers</a>
+                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -189,67 +207,48 @@
             a second column should not have a decoration floating in the margins, which is what
             the centred version did with them.
         -->
-        <section class="home-hero" aria-labelledby="home-title">
-            <div class="home-hero-copy">
-                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> RewardZone&trade;</p>
-
-                <h1 id="home-title" class="display">Make every offer count.</h1>
-                <p class="home-copy">
-                    Complete surveys and offers from real partners, track your balance from one
-                    place, and withdraw once your rewards are confirmed.
-                </p>
-
-                <div class="home-hero-actions">
-                    <a class="home-cta" href="/offers">
-                        Browse offers <span aria-hidden="true">&#8594;</span>
-                    </a>
-                    <a class="home-text-link" href="#home-steps">See how it works</a>
+        <section class="hoodbit-bento hoodbit-hero-bento" aria-labelledby="home-title">
+            <article class="hoodbit-card hoodbit-card-earn">
+                <div class="hoodbit-card-body">
+                    <div class="hoodbit-card-content">
+                        <h1 id="home-title" class="hoodbit-card-title">Complete &amp; Earn</h1>
+                        <p class="hoodbit-card-sub">Verified offers &amp; surveys</p>
+                    </div>
                 </div>
-
-                <!--
-                    Three lines of plain facts, not marketing claims. Each is a
-                    policy the rest of the app enforces, so a user can check it.
-                    A trust line that cannot be checked is worse than none.
-
-                    The fourth was "Crypto or PayPal", which was the only thing the
-                    "Built to pay you fairly" section below added that this list did not already
-                    say -- that section restated the first three in longer sentences and then had
-                    to be a whole screen of scrolling to say so. It is gone, and its one new
-                    fact moved here, where the reader who wanted it was already looking.
-
-                    Four rather than three is the widest this row has been, and it is the widest it
-                    needs to be: at 320px these wrap to two rows of two, which is the most they
-                    ever need to be, because the list stops at four.
-                -->
-                <ul class="home-hero-signals">
-                    <li><span class="signal-check" aria-hidden="true">&#10003;</span> Free to join</li>
-                    <li><span class="signal-check" aria-hidden="true">&#10003;</span> Payouts from $1.00</li>
-                    <li><span class="signal-check" aria-hidden="true">&#10003;</span> No hidden fees</li>
-                    <li><span class="signal-check" aria-hidden="true">&#10003;</span> Crypto or PayPal</li>
-                </ul>
-            </div>
-
-            <!--
-                A decorative arrangement of floating reward chips. `aria-hidden` because
-                it is a picture of the product, not information -- the actual numbers
-                come from the live stats strip underneath, and announcing both would be
-                saying the same thing twice.
-            -->
-            <div class="home-hero-visual" aria-hidden="true">
-                <div class="hero-chip hero-chip-1">
-                    <span class="hero-chip-label">Survey complete</span>
-                    <span class="hero-chip-value">+$4.50</span>
+                <div class="hoodbit-card-foot">
+                    <span class="hoodbit-foot-status"><span class="hoodbit-dot is-green" aria-hidden="true"></span> Payouts from <strong>$1.00</strong></span>
+                    <a class="hoodbit-foot-link" href="/offers">Browse Offers <span aria-hidden="true">&#8250;</span></a>
                 </div>
-                <div class="hero-chip hero-chip-2">
-                    <span class="hero-chip-label">Offer confirmed</span>
-                    <span class="hero-chip-value">+$12.00</span>
-                </div>
-                <div class="hero-chip hero-chip-3">
-                    <span class="hero-chip-label">Withdrawn</span>
-                    <span class="hero-chip-value">$25.00</span>
-                </div>
-            </div>
+            </article>
 
+            <article class="hoodbit-card hoodbit-card-promo">
+                <div class="hoodbit-card-body">
+                    <div class="hoodbit-card-content">
+                        <h2 class="hoodbit-card-title"><span class="hoodbit-gold">$1.00</span> Instant Cashouts</h2>
+                        <p class="hoodbit-card-sub">Crypto payouts, tips &amp; promo codes</p>
+                    </div>
+                    <div class="hoodbit-card-art" aria-hidden="true">
+                        <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="hb-trophy-gold" x1="16" y1="12" x2="80" y2="84" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#fde047"/>
+                                    <stop offset="55%" stop-color="#f59e0b"/>
+                                    <stop offset="100%" stop-color="#d97706"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M28 20h40v18c0 11.046-8.954 20-20 20s-20-8.954-20-20V20z" fill="url(#hb-trophy-gold)"/>
+                            <path d="M28 24H18c0 10 4.5 16 10 18M68 24h10c0 10-4.5 16-10 18" stroke="#fbbf24" stroke-width="5" stroke-linecap="round"/>
+                            <rect x="42" y="56" width="12" height="14" rx="2" fill="#f59e0b"/>
+                            <rect x="30" y="68" width="36" height="9" rx="4" fill="#b45309"/>
+                            <path d="M48 28l3.1 6.3 6.9 1-5 4.9 1.2 6.8L48 43.8 41.8 47l1.2-6.8-5-4.9 6.9-1L48 28z" fill="#fef08a"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="hoodbit-card-foot">
+                    <span class="hoodbit-foot-status"><span class="hoodbit-dot is-amber" aria-hidden="true"></span> Zero hidden fees</span>
+                    <a class="hoodbit-foot-link" href="/account">Open Cashier <span aria-hidden="true">&#8250;</span></a>
+                </div>
+            </article>
         </section>
 
         <section class="home-stats" aria-label="Platform summary" aria-live="polite" role="status">
@@ -571,7 +570,7 @@
             <a href="/">Home</a>
             <a href="/offers">Offers</a>
             <a href="/account">Your account</a>
-            <a href="/u/login">Sign in</a>
+            <a href="/identity/u/login">Sign in</a>
         </nav>
 
         <nav class="site-footer-group" aria-label="Help">

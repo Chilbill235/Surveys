@@ -697,14 +697,25 @@ function renderHistoryList(filter) {
         // exactly or the link scrolls nowhere.
         const record = recordFor(item);
         if (record) row.id = historyRowId(record.kind, record.id);
+
+        // For credit grants and removals (adjustments) show who did it (Owner / Admin / System)
+        // alongside the reason so the reader is not left guessing who changed their balance.
+        let actorLine = '';
+        if (type === 'adjustment') {
+            const actor = historyActorFor(item.source_id);
+            const reason = item.description ? ` — ${escapeHtml(item.description)}` : '';
+            actorLine = `<span class="history-item-actor">${escapeHtml(actor)}${reason}</span>`;
+        }
+
         row.innerHTML = `
             <span class="history-item-icon" aria-hidden="true">
                 ${historyIconFor(type)}
             </span>
             <div class="history-item-details">
                 <div class="history-item-title">${escapeHtml(historyTitleFor(item))}</div>
-                ${test ? '<span class="history-item-badge">Test balance</span>' : ''}
+                ${actorLine}
                 ${item.description ? `<div class="history-item-desc">${escapeHtml(item.description)}</div>` : ''}
+                ${test ? '<span class="history-item-badge">Test balance</span>' : ''}
                 <div class="history-item-time">${formatDateTime(item.created_at)}</div>
             </div>
             <span class="history-item-amount is-${type}">
@@ -1122,6 +1133,25 @@ function historyIconFor(type) {
         case 'adjustment': return NOTIFICATION_CATEGORY_ICONS.survey;
         default:           return TOAST_ICONS.info;
     }
+}
+
+/**
+ * Determines who performed an adjustment from its source_id.
+ * source_id patterns:
+ *   - owner:{ownerId}:{timestamp} → Owner
+ *   - reward:* / affiliate:* / instant_rakeback:* / daily_rakeback:* / etc. → System (reward)
+ *   - {userId}:{reference} (maintenance) → Admin
+ *   - other → Unknown
+ */
+function historyActorFor(sourceId) {
+    const s = String(sourceId || '');
+    if (s.startsWith('owner:')) return 'Owner';
+    if (s.startsWith('reward:') || s.startsWith('affiliate:') ||
+        s.startsWith('instant_rakeback:') || s.startsWith('daily_rakeback:') ||
+        s.startsWith('weekly_rakeback:') || s.startsWith('monthly_rakeback:') ||
+        s.startsWith('daily_reload:')) return 'System';
+    if (/^\d+:/.test(s)) return 'Admin'; // maintenance: userId:reference
+    return 'Unknown';
 }
 
 /**

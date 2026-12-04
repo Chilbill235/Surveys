@@ -63,6 +63,7 @@ const allScripts = [...new Set(pages.flatMap(
 ))];
 
 const css = read('style.css');
+const cashierCss = read('cashier-new.css');
 
 // ---------------------------------------------------------------- JS parses
 //
@@ -615,7 +616,7 @@ for (const htmlFile of pages) {
 const embeddedCss = allScripts
     .map((jsFile) => [...read(jsFile).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n'))
     .join('\n');
-const allCssForClasses = `${css}\n${embeddedCss}`;
+const allCssForClasses = `${css}\n${cashierCss}\n${embeddedCss}`;
 const cssClasses = new Set([...allCssForClasses.matchAll(/\.([a-z][a-z0-9_-]*)/g)].map((m) => m[1]));
 
 const builtClasses = new Set();

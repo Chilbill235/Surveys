@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { parseAmountInRange } = require('../services/money');
+const { awardXp, XP_SOURCES, calculateOfferXp } = require('../services/levels');
+const { formatUsd } = require('../services/money');
 
 // ---------------------------------------------------------------------------
 // Postback authentication
@@ -306,6 +308,16 @@ async function creditConversion(client, { userId, amount, clickId, revision, des
          VALUES ($1, $2, 'conversion', $3, $4)`,
         [userId, amount, `conversion:${clickId}:${revision}`, description]
     );
+
+    // Award XP for offer completion
+    try {
+        const xpAmount = await calculateOfferXp(amount);
+        if (xpAmount > 0) {
+            await awardXp(userId, XP_SOURCES.OFFER_COMPLETION, xpAmount, clickId, `Offer completed (${formatUsd(amount)})`, client);
+        }
+    } catch (xpError) {
+        console.error('Failed to award XP for offer completion:', xpError.message);
+    }
 }
 
 async function reverseConversion(client, { userId, amount, clickId, revision, description }) {

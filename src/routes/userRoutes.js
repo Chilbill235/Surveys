@@ -10,9 +10,42 @@ const emailPreferences = require('../services/emailPreferences');
 const notificationService = require('../services/notificationService');
 const profile = require('../services/profile');
 const tips = require('../services/tips');
+const promoCodes = require('../services/promoCodes');
+const ownerService = require('../services/owner');
+const rewardsService = require('../services/rewards');
+const affiliatePayouts = require('../services/affiliatePayouts');
 const depositCancellation = require('../services/depositCancellation');
 const withdrawalResolution = require('../services/withdrawalResolution');
 const { explorerLinks } = require('../services/explorerLinks');
+const { checkAccountStatus } = require('../services/accountStatus');
+const casinoService = require('../services/casino');
+const accountStatusService = require('../services/accountStatus');
+
+/**
+ * Middleware factory to enforce site feature flags.
+ * Returns a middleware that checks if the named feature is enabled.
+ * If disabled, responds with 403 and a friendly message.
+ */
+function checkSiteFeature(featureName) {
+    return async (req, res, next) => {
+        try {
+            const result = await pool.query(
+                `SELECT enabled FROM site_features WHERE name = $1`,
+                [featureName]
+            );
+            if (result.rows.length === 0 || result.rows[0].enabled !== true) {
+                return res.status(403).json({
+                    error: 'Feature disabled',
+                    message: `This feature (${featureName}) is currently disabled by the site operator.`
+                });
+            }
+            next();
+        } catch (err) {
+            console.error(`checkSiteFeature(${featureName}) error:`, err);
+            return res.status(500).json({ error: 'Could not verify feature status.' });
+        }
+    };
+}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -164,6 +197,9 @@ router.use((req, res, next) => {
 // Every route on this router requires a valid JWT. Registered before any
 // handler so `req.user` is always populated when handlers read `req.user.id`.
 router.use(requireAuth);
+
+// Enforce per-user account status restrictions (frozen/banned / with drawals allowed when balance > 0).
+router.use(checkAccountStatus);
 
 // ---------------------------------------------------------------------------
 // Response helpers
@@ -645,6 +681,24 @@ router.get('/balance', async (req, res) => {
     }
 });
 
+router.get('/account-status', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT account_status, balance FROM users WHERE id = $1`,
+            [req.user.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+        return res.json({
+            accountStatus: result.rows[0].account_status || 'active',
+            balance: result.rows[0].balance
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Account Status Error', error);
+    }
+});
+
 // ---------------------------------------------------------------------------
 // Notifications
 // ---------------------------------------------------------------------------
@@ -805,7 +859,7 @@ router.get('/updates', async (req, res) => {
     const knownVersion = String(req.query.version || '').slice(0, 120);
     try {
         const result = await pool.query(
-            `SELECT u.balance, u.demo_balance, u.token_version, u.referral_earnings,
+            `SELECT u.balance, u.demo_balance, u.token_version, u.referral_earnings, u.account_status, u.account_status_reason,
                     (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM deposits WHERE user_id = u.id) AS deposits_at,
                     (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM withdrawals WHERE user_id = u.id) AS withdrawals_at,
                     (SELECT COALESCE(MAX(created_at)::TEXT, '') FROM balance_transactions WHERE user_id = u.id) AS ledger_at,
@@ -823,7 +877,15 @@ router.get('/updates', async (req, res) => {
                     -- earnings figure and a new signup changes the list; neither is the balance,
                     -- so without these the panel would show yesterday's count until a reload.
                     (SELECT COALESCE(MAX(id)::TEXT, '0') FROM users WHERE referred_by = u.id) AS referrals_id,
-                    (SELECT COALESCE(MAX(email_verified_at)::TEXT, '') FROM users WHERE referred_by = u.id) AS referrals_at
+                    (SELECT COALESCE(MAX(email_verified_at)::TEXT, '') FROM users WHERE referred_by = u.id) AS referrals_at,
+                    -- Owner-controlled settings that change what an open wallet shows without
+                    -- touching the balance: the withdrawal minimum/maximum, the site feature
+                    -- flags, and promo code status. Each carries its own updated_at so a
+                    -- change moves the version and the open page repaints instead of waiting
+                    -- for a reload.
+                    (SELECT COALESCE(updated_at::TEXT, '') FROM gambling_limits WHERE id = 1) AS limits_at,
+                    (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM site_features) AS features_at,
+                    (SELECT COALESCE(MAX(updated_at)::TEXT, '') FROM promo_codes) AS promos_at
              FROM users u
              WHERE u.id = $1`,
             [req.user.id]
@@ -853,7 +915,15 @@ router.get('/updates', async (req, res) => {
             // a referral credited, or a new signup confirmed.
             row.referral_earnings,
             row.referrals_id,
-            row.referrals_at
+            row.referrals_at,
+            // Owner settings that repaint an open wallet live. See the version query above.
+            row.limits_at,
+            row.features_at,
+            row.promos_at,
+            // Account status (active/frozen/under_investigation/banned) so an open
+            // cashier re-gates the moment an owner freezes or bans the account.
+            row.account_status,
+            row.account_status_reason
         ].join('|');
 
         // `no-store` is not optional here. A cached poll result would report "unchanged"
@@ -944,6 +1014,10 @@ router.get('/updates', async (req, res) => {
             // date whether or not the panel is on screen, so switching to it after a referral
             // lands shows the current count rather than the one from when the page loaded.
             referralEarnings: Number(row.referral_earnings ?? 0),
+            // Pending/paid totals move when the biweekly payout runs, which also changes the
+            // balance -- but the panel used to read these only on its own first load. Sent on
+            // the same poll so the Affiliates card cannot sit on a stale "pending" figure.
+            affiliateSummary: await affiliatePayouts.getAffiliateSummary(req.user.id),
             referrals: await pool.query(
                 `SELECT id, username, display_name, created_at
                    FROM users
@@ -956,7 +1030,22 @@ router.get('/updates', async (req, res) => {
                 username: r.username,
                 displayName: r.display_name || null,
                 joinedAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at
-            })))
+            }))),
+            // The effective withdrawal limits, so an open cashier repaints its
+            // minimum/maximum the moment an owner changes them. Read through the
+            // same cache the withdrawal form uses, so the two cannot disagree.
+            gamblingLimits: await payoutController.getWithdrawalLimitsSnapshot(),
+            // The site feature flags, so a toggle an owner flips hides or reveals
+            // the matching cashier tab without a reload.
+            siteFeatures: await ownerService.getSiteFeatures(),
+            // The timestamp of the most recent promo code change, so an open owner
+            // console repaints the promo list when a code is created, toggled, or
+            // deleted on another device. The list itself is refetched by the client.
+            promosAt: row.promos_at || '',
+            // The account status, so the open cashier hides the deposit/tip/redeem
+            // tabs (or closes entirely when banned) in real time.
+            accountStatus: row.account_status || 'active',
+            accountStatusReason: row.account_status_reason || ''
         });
     } catch (error) {
         return sendDatabaseFailure(res, 'Updates Error', error);
@@ -1158,6 +1247,7 @@ router.get('/deposits', async (req, res) => {
 // every request answered `{"error":"Deposit not found."}` with a 404 -- naming a deposit that did
 // not exist rather than the routing mistake that caused it.
 router.get('/deposits/addresses', paymentController.listDepositAddresses);
+router.get('/deposit-estimate', paymentController.depositEstimate);
 
 router.get('/deposits/:id', async (req, res) => {
     const depositId = String(req.params.id);
@@ -1342,15 +1432,17 @@ router.get('/history', async (req, res) => {
 
 router.get('/payment-options', paymentController.providerOptions);
 router.get('/withdrawal-options', payoutController.withdrawalOptions);
-router.post('/deposits', financialMutationLimit, paymentController.createDeposit);
-router.post('/withdraw', financialMutationLimit, payoutController.requestWithdrawal);
+router.post('/deposits', financialMutationLimit, checkSiteFeature('deposits'), paymentController.createDeposit);
+router.post('/withdraw', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
 
 registerMethod(/^\/api\/user\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/balance\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/account-status\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/coins\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/referrals\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/tips\/?$/, ['GET', 'POST']);
 registerMethod(/^\/api\/user\/tips\/recipient\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/redeem\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/updates\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/profile\/?$/, ['GET', 'PATCH']);
 registerMethod(/^\/api\/user\/sessions\/revoke\/?$/, ['POST']);
@@ -1361,6 +1453,7 @@ registerMethod(/^\/api\/user\/deposits\/?$/, ['GET', 'POST']);
 // ordered that way: `\d{1,19}` would not match it and the path would fall through to the 404
 // handler, which answers an API route not found for a route that exists.
 registerMethod(/^\/api\/user\/deposits\/addresses\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/deposit-estimate\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/email-preferences\/?$/, ['GET', 'PATCH']);
@@ -1380,14 +1473,18 @@ registerMethod(/^\/api\/user\/wallet-settings\/?$/, ['GET', 'PATCH']);
  */
 router.get('/referrals', async (req, res) => {
     try {
-        // The page size is read here and capped again in the service, because the caller is not
-        // trusted to ask for a sane one. Dropping it entirely -- which this did once -- makes the
-        // list silently uncapped and a reader with a long tail gets all of it in one response.
         const limit = Number(req.query.limit);
-        return res.json(await profile.listReferrals(
-            req.user.id,
-            Number.isFinite(limit) ? limit : undefined
-        ));
+        const [referrals, summary] = await Promise.all([
+            profile.listReferrals(
+                req.user.id,
+                Number.isFinite(limit) ? limit : undefined
+            ),
+            affiliatePayouts.getAffiliateSummary(req.user.id)
+        ]);
+        return res.json({
+            ...referrals,
+            ...summary
+        });
     } catch (error) {
         return sendDatabaseFailure(res, 'Referrals Error', error);
     }
@@ -1400,7 +1497,7 @@ router.get('/referrals', async (req, res) => {
  * but only within 24 hours of account creation. This is a one-time action
  * and cannot be changed once set.
  */
-router.post('/referral-code', async (req, res) => {
+router.post('/referral-code', checkSiteFeature('referrals'), async (req, res) => {
     try {
         const { identity } = require('../services/identity');
         const code = (req.body.referralCode ?? '').trim();
@@ -1449,7 +1546,7 @@ router.get('/tips', async (req, res) => {
     }
 });
 
-router.post('/tips', financialMutationLimit, async (req, res) => {
+router.post('/tips', financialMutationLimit, checkSiteFeature('tipping'), async (req, res) => {
     try {
         const result = await tips.sendTip({
             senderId: req.user.id,
@@ -1461,6 +1558,16 @@ router.post('/tips', financialMutationLimit, async (req, res) => {
         return res.status(201).json(result.tip);
     } catch (error) {
         return sendDatabaseFailure(res, 'Tip Error', error);
+    }
+});
+
+router.post('/redeem', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await promoCodes.redeemPromoCode(req.user.id, req.body?.code);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.status(200).json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Redeem Error', error);
     }
 });
 
@@ -1535,11 +1642,260 @@ router.get('/coins', async (req, res) => {
     }
 });
 
-router.post('/withdrawals/code', financialMutationLimit, payoutController.sendWithdrawalCode);
-router.post('/withdrawals', financialMutationLimit, payoutController.requestWithdrawal);
+router.post('/withdrawals/code', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.sendWithdrawalCode);
+router.post('/withdrawals', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
 registerMethod(/^\/api\/user\/withdrawals\/?$/, ['GET', 'POST']);
 registerMethod(/^\/api\/user\/withdrawals\/code\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/cancel\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/withdraw\/?$/, ['POST']);
+
+// ---------------------------------------------------------------------------
+// Owner controls (restricted strictly to OWNER_EMAIL via requireOwner)
+// ---------------------------------------------------------------------------
+
+router.get('/owner/overview', ownerService.requireOwner, async (req, res) => {
+    try {
+        const overview = await ownerService.getOwnerOverview();
+        return res.json(overview);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Overview Error', error);
+    }
+});
+
+/**
+ * Recent credit grants / removals (balance adjustments) across all users, so the
+ * owner tab can show who changed whose balance, when, and why.
+ */
+router.get('/owner/adjustments', ownerService.requireOwner, async (req, res) => {
+    try {
+        const adjustments = await ownerService.getRecentAdjustments();
+        return res.json({ adjustments });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Adjustments Error', error);
+    }
+});
+
+router.post('/owner/promos', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await ownerService.createPromoCode(req.body || {});
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.status(result.status).json(result.promo);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Create Promo Error', error);
+    }
+});
+
+router.post('/owner/gambling-limits', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await ownerService.saveGamblingLimits(req.body || {});
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json(result.limits);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Gambling Limits Error', error);
+    }
+});
+
+router.get('/site-features', async (req, res) => {
+    try {
+        const features = await ownerService.getSiteFeatures();
+        return res.json(features);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Site Features Error', error);
+    }
+});
+
+router.get('/owner/site-features', ownerService.requireOwner, async (req, res) => {
+    try {
+        const features = await ownerService.getSiteFeatures();
+        return res.json(features);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Site Features Error', error);
+    }
+});
+
+router.patch('/owner/site-features/:name', ownerService.requireOwner, async (req, res) => {
+    try {
+        const name = req.params.name;
+        const enabled = req.body?.enabled === true;
+        const result = await ownerService.updateSiteFeature(name, enabled);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json(result.feature);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Update Site Feature Error', error);
+    }
+});
+
+router.patch('/owner/promos/:id', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await ownerService.updatePromoCode(req.params.id, req.body || {});
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json(result.promo);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Update Promo Error', error);
+    }
+});
+
+router.delete('/owner/promos/:id', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await ownerService.deletePromoCode(req.params.id);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json({ ok: true });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Delete Promo Error', error);
+    }
+});
+
+router.get('/owner/users', ownerService.requireOwner, async (req, res) => {
+    try {
+        const users = await ownerService.searchUsers(req.query.q);
+        return res.json({ users });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Users Search Error', error);
+    }
+});
+
+router.post('/owner/users/:id/credit', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await ownerService.adjustUserBalance({
+            ownerId: req.user.id,
+            targetUserId: req.params.id,
+            amount: req.body?.amount,
+            reason: req.body?.reason
+        });
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Adjust Balance Error', error);
+    }
+});
+
+router.patch('/owner/users/:id/status', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await accountStatusService.setUserAccountStatus(req.params.id, req.body?.status, req.body?.reason ?? null);
+        if (!result.ok) return res.status(400).json({ error: result.error });
+        accountStatusService.invalidateStatusCache(req.params.id);
+        return res.json({ ok: true, status: req.body?.status });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Update Account Status Error', error);
+    }
+});
+
+// Revoke every session on another account by bumping its token_version. The same
+// mechanism the user's own "sign out everywhere" uses, exposed to the owner as a
+// moderation control (e.g. a compromised or shared account).
+router.post('/owner/users/:id/revoke-sessions', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await pool.query(
+            'UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING id',
+            [req.params.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+        return res.json({ ok: true, signedOutEverywhere: true });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Revoke Sessions Error', error);
+    }
+});
+
+registerMethod(/^\/api\/user\/owner\/overview\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/owner\/promos\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/owner\/promos\/\d{1,19}\/?$/, ['PATCH', 'DELETE']);
+registerMethod(/^\/api\/user\/owner\/gambling-limits\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/owner\/site-features\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/owner\/site-features\/[a-zA-Z0-9_-]+\/?$/, ['PATCH']);
+registerMethod(/^\/api\/user\/owner\/users\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/credit\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/status\/?$/, ['PATCH']);
+registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/revoke-sessions\/?$/, ['POST']);
+
+// ---------------------------------------------------------------------------
+// Casino games (provably fair, single-shot)
+// ---------------------------------------------------------------------------
+
+router.get('/casino/games', (req, res) => {
+    return res.json({ games: casinoService.GAMES });
+});
+
+router.post('/casino/play', async (req, res) => {
+    try {
+        const result = await casinoService.playGame(req.user.id, {
+            game: req.body?.game,
+            bet: req.body?.bet,
+            params: req.body?.params || {}
+        });
+        if (result.error) return res.status(400).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Casino Play Error', error);
+    }
+});
+
+router.get('/casino/history', async (req, res) => {
+    try {
+        const rows = await casinoService.history(req.user.id, req.query?.limit);
+        return res.json({ history: rows });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Casino History Error', error);
+    }
+});
+
+registerMethod(/^\/api\/user\/casino\/games\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/play\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/casino\/history\/?$/, ['GET']);
+
+
+// ---------------------------------------------------------------------------
+// User Rewards & Rakeback
+// ---------------------------------------------------------------------------
+
+router.get('/rewards', async (req, res) => {
+    try {
+        const data = await rewardsService.getUserRewards(req.user.id);
+        // Include level info
+        const levelInfo = await require('../services/levels').getUserLevelInfo(req.user.id);
+        if (!levelInfo) return res.status(404).json({ error: 'Account not found.' });
+        return res.json({ ...data, level: levelInfo });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Rewards Error', error);
+    }
+});
+
+router.post('/rewards/claim', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await rewardsService.claimUserReward(req.user.id, req.body?.rewardType);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Reward Claim Error', error);
+    }
+});
+
+// Level info endpoint
+router.get('/level', async (req, res) => {
+    try {
+        const levelInfo = await require('../services/levels').getUserLevelInfo(req.user.id);
+        if (!levelInfo) return res.status(404).json({ error: 'Account not found.' });
+        return res.json(levelInfo);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Level Error', error);
+    }
+});
+
+// XP history endpoint
+router.get('/xp/history', async (req, res) => {
+    try {
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
+        const history = await require('../services/levels').getXpHistory(req.user.id, limit);
+        return res.json({ history });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'XP History Error', error);
+    }
+});
+
+registerMethod(/^\/api\/user\/rewards\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/rewards\/claim\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/level\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/xp\/history\/?$/, ['GET']);
 
 module.exports = router;
