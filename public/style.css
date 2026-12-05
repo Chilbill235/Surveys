@@ -9052,6 +9052,779 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
 }
 
 /* ==========================================================================
+   Mobile UI Fixes - Comprehensive responsive improvements
+   -------------------------------------------------------------------------- */
+
+/* ===== LOGIN PAGE MOBILE IMPROVEMENTS ===== */
+@media (max-width: 480px) {
+    .login-page {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+    }
+    
+    .login-shell {
+        width: calc(100% - 16px);
+        margin: 0;
+        border-radius: 0;
+        padding: 24px 16px 32px;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-height: 0;
+    }
+    
+    .login-card {
+        padding: 24px 16px;
+        border-radius: var(--r-lg);
+        max-height: none;
+    }
+    
+    .login-brand {
+        margin-bottom: 8px;
+    }
+    .login-brand .brand-mark { width: 48px; height: 48px; }
+    .login-brand span { font-size: var(--step-1); }
+    
+    .login-heading { margin-bottom: 16px; }
+    .login-heading h1 { font-size: var(--step-2); }
+    .login-heading .body-text { font-size: var(--step--1); }
+    
+    .auth-mode { gap: 3px; padding: 3px; margin-bottom: 20px; }
+    .auth-mode-button { min-height: 48px; font-size: var(--step--1); padding: 0 12px; }
+    
+    .auth-row { margin-top: 16px; }
+    .form-label { font-size: var(--step-0); }
+    .form-control { min-height: 52px; font-size: 16px; padding: 14px 16px; }
+    
+    .auth-password .form-control { padding-right: 56px; }
+    .auth-password-toggle { width: 48px; height: 48px; right: 4px; }
+    
+    #connect-submit { min-height: 56px; font-size: var(--step-0); margin-top: 24px; }
+    .button-wide { min-height: 52px; }
+    
+    #forgot-password-link { margin-top: 14px; font-size: var(--step-0); }
+    
+    .passkey-button { min-height: 52px; }
+    
+    .verify-step { padding: 18px; margin-top: 18px; }
+    .verify-code { font-size: var(--step-2); letter-spacing: 0.3em; min-height: 56px; }
+    .verify-actions { gap: 8px; }
+    .verify-actions .link-button { min-height: 44px; padding: 8px 12px; }
+    
+    .login-foot { font-size: var(--step--1); padding-top: 16px; }
+    
+    .terms-check, .referral-check { padding: 14px; }
+    .terms-check .check-label, .referral-check .check-label { font-size: var(--step-0); }
+    .auth-referral-field .form-control { min-height: 52px; }
+}
+
+/* Extra small mobile login */
+@media (max-width: 360px) {
+    .login-shell { padding: 16px 12px 24px; }
+    .login-card { padding: 20px 12px; }
+    .form-control { min-height: 48px; padding: 12px 14px; }
+    .auth-mode-button { min-height: 44px; }
+    #connect-submit { min-height: 52px; }
+    .button-wide { min-height: 48px; }
+    .verify-code { font-size: var(--step-1); letter-spacing: 0.2em; }
+}
+
+/* ===== HEADER/TOPBAR MOBILE IMPROVEMENTS ===== */
+
+/* Better clock visibility on mobile */
+@media (max-width: 720px) {
+    .topbar-clock {
+        min-height: 40px;
+        padding: 4px 12px;
+        gap: 8px;
+    }
+    .topbar-clock-date { font-size: 0.7rem; }
+    #topbar-clock-time { font-size: 0.8rem; }
+}
+
+/* Better account menu on mobile */
+@media (max-width: 480px) {
+    .account-menu-trigger { padding: 4px; }
+    .account-menu-avatar { width: 32px; height: 32px; }
+    
+    .account-menu-panel { width: calc(100vw - 16px); right: 8px; }
+    .account-menu-header { padding: 12px; }
+    .account-menu-avatar-lg { width: 44px; height: 44px; }
+    .account-menu-header-name { font-size: 0.85rem; }
+    .account-menu-header-email { font-size: 0.68rem; }
+    .account-menu-item { padding: 10px 12px; font-size: 0.85rem; min-height: 48px; }
+    .account-menu-level-card { padding: 10px; }
+}
+
+/* Better balance cluster on mobile */
+@media (max-width: 480px) {
+    .balance-cluster { gap: 4px; padding: 4px; }
+    .balance-trigger { padding: 4px 8px; gap: 6px; }
+    .balance-trigger-mark { width: 20px; height: 20px; font-size: 0.65rem; }
+    .balance-trigger-amount { font-size: 0.75rem; }
+    #header-wallet-btn { padding: 4px 10px; font-size: 0.7rem; min-height: 38px; }
+}
+
+/* ===== ACTION BAR MOBILE IMPROVEMENTS ===== */
+@media (max-width: 860px) {
+    .action-bar {
+        gap: 4px;
+        padding: 8px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+        background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 95%, transparent) 0%, var(--surface) 100%);
+        border-top: 1px solid var(--line);
+        box-shadow: 0 -4px 20px rgb(0 0 0 / 0.15), 0 -1px 0 rgb(0 0 0 / 0.05);
+    }
+    
+    .action-bar-item {
+        min-height: 52px;
+        min-width: 52px;
+        flex: 1 1 0;
+        padding: 6px 4px;
+        border-radius: var(--r-md);
+        font-size: 0.68rem;
+        gap: 3px;
+    }
+    
+    .action-bar-icon { height: 20px; font-size: 17px; }
+    .action-bar-label { font-size: 0.65rem; font-weight: 600; }
+    
+    .action-bar-item.is-primary {
+        background: linear-gradient(135deg, var(--indigo-600), var(--indigo-700));
+        border-color: transparent;
+    }
+}
+
+/* ===== DIALOG MOBILE IMPROVEMENTS ===== */
+@media (max-width: 720px) {
+    /* All dialogs become bottom sheets or full screen */
+    .dialog:not(#deposit-dialog):not(#withdraw-dialog):not(#account-dialog) {
+        inset: auto 0 0 0;
+        margin: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 90dvh;
+        border: 1px solid var(--line);
+        border-top: 1px solid var(--line);
+        border-bottom: 0;
+        border-radius: var(--r-xl) var(--r-xl) 0 0;
+        animation: sheet-in 0.26s var(--ease);
+        background: var(--surface);
+    }
+    
+    .dialog::backdrop {
+        background: rgb(10 14 34 / 0.5);
+    }
+    
+    .dialog-panel {
+        padding: 16px 18px calc(24px + env(safe-area-inset-bottom));
+        max-height: calc(90dvh - 60px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    
+    .dialog-panel::before {
+        content: '';
+        display: block;
+        width: 40px;
+        height: 4px;
+        margin: 0 auto 16px;
+        background: var(--line-strong);
+        border-radius: 999px;
+    }
+    
+    .dialog-heading {
+        padding-bottom: 14px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+    .dialog-heading h2 { font-size: var(--step-2); }
+    
+    /* Form elements in dialogs */
+    .dialog .form-label { font-size: var(--step-0); margin-bottom: 6px; }
+    .dialog .form-control { min-height: 52px; font-size: 16px; padding: 14px 16px; }
+    .dialog .button { min-height: 52px; font-size: var(--step-0); }
+    .dialog .button-wide { width: 100%; }
+    
+    /* Auth mode in dialogs */
+    .dialog .auth-mode { gap: 3px; padding: 3px; margin-bottom: 16px; }
+    .dialog .auth-mode-button { min-height: 48px; font-size: var(--step-0); }
+    
+    /* Wallet tabs in dialogs */
+    .dialog .wallet-tabs { gap: 3px; padding: 3px; margin-bottom: 12px; }
+    .dialog .wallet-tab { min-height: 48px; font-size: var(--step-0); }
+    
+    /* Currency select in dialogs */
+    .dialog .currency-select-trigger { min-height: 52px; font-size: var(--step-0); }
+    
+    /* Amount field in dialogs */
+    .dialog .amount-field .form-control { min-height: 56px; font-size: var(--step-1); }
+    .dialog .amount-max { min-height: 44px; padding: 0 14px; font-size: var(--step-0); }
+    
+    /* Deposit/withdraw dialogs - full screen on mobile */
+    #deposit-dialog, #withdraw-dialog {
+        inset: 0;
+        width: 100%;
+        max-width: 100%;
+        height: 100%;
+        max-height: 100dvh;
+        border: 0;
+        border-radius: 0;
+        background: var(--surface);
+        overscroll-behavior: none;
+        animation: none;
+    }
+    #deposit-dialog::backdrop, #withdraw-dialog::backdrop {
+        background: var(--surface);
+    }
+    #deposit-dialog .dialog-panel::before, #withdraw-dialog .dialog-panel::before { display: none; }
+    #deposit-dialog .dialog-panel, #withdraw-dialog .dialog-panel {
+        padding: 20px 18px calc(28px + env(safe-area-inset-bottom));
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+    }
+    #deposit-dialog .dialog-heading, #withdraw-dialog .dialog-heading {
+        flex-shrink: 0;
+        margin-bottom: 12px;
+        padding-bottom: 12px;
+    }
+    
+    /* Submit buttons sticky at bottom */
+    #deposit-dialog #deposit-submit,
+    #withdraw-dialog #withdraw-submit,
+    #cashier-withdraw-submit,
+    #cashier-deposit-submit {
+        position: sticky;
+        bottom: 0;
+        z-index: 10;
+        margin-top: auto;
+        min-height: 56px;
+        box-shadow: 0 -10px 20px -10px rgb(0 0 0 / 0.3);
+    }
+}
+
+/* ===== FORM INPUT MOBILE FIXES (16px min font size to prevent iOS zoom) ===== */
+@media (max-width: 768px) {
+    /* All form controls */
+    .form-control,
+    .form-input,
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="number"],
+    input[type="tel"],
+    input[type="url"],
+    input[type="search"],
+    textarea,
+    select,
+    .auth-password .form-control,
+    .currency-select-trigger,
+    .dark-select select {
+        font-size: 16px !important;
+        min-height: 48px;
+    }
+    
+    /* Buttons */
+    .button,
+    .button-accent,
+    .button-ghost,
+    .button-light,
+    .button-coral,
+    .button-primary,
+    .cashier-submit-btn,
+    .start-button,
+    .action-bar-item,
+    .filter-chip,
+    .choice,
+    .wallet-tab,
+    .cashier-tab {
+        min-height: 48px;
+        font-size: var(--step-0);
+    }
+    
+    /* Select elements */
+    select.form-control,
+    .currency-select-trigger {
+        padding-right: 44px;
+    }
+    
+    /* Checkbox/radio */
+    input[type="checkbox"],
+    input[type="radio"],
+    .wallet-switch {
+        width: 22px;
+        height: 22px;
+    }
+    .wallet-switch::after { width: 18px; height: 18px; }
+    .wallet-switch:checked::after { transform: translateX(16px); }
+}
+
+/* ===== SAFE AREA INSETS FOR NOTCHED DEVICES ===== */
+@supports (padding: max(0px)) {
+    /* Body safe areas */
+    body {
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+    }
+    
+    /* Topbar safe area */
+    .topbar {
+        padding-top: calc(12px + env(safe-area-inset-top));
+        padding-left: calc(22px + env(safe-area-inset-left));
+        padding-right: calc(18px + env(safe-area-inset-right));
+    }
+    
+    @media (max-width: 720px) {
+        .topbar {
+            padding-top: calc(8px + env(safe-area-inset-top));
+            padding-left: calc(14px + env(safe-area-inset-left));
+            padding-right: calc(14px + env(safe-area-inset-right));
+        }
+    }
+    
+    /* Action bar safe area */
+    .action-bar {
+        padding-bottom: calc(8px + env(safe-area-inset-bottom));
+        padding-left: max(12px, env(safe-area-inset-left));
+        padding-right: max(12px, env(safe-area-inset-right));
+    }
+    
+    /* Dialog safe area */
+    @media (max-width: 720px) {
+        .dialog-panel {
+            padding-bottom: calc(24px + env(safe-area-inset-bottom));
+        }
+        .dialog-profile .dialog-panel {
+            padding-bottom: calc(20px + env(safe-area-inset-bottom));
+        }
+        #deposit-dialog .dialog-panel,
+        #withdraw-dialog .dialog-panel {
+            padding-bottom: calc(28px + env(safe-area-inset-bottom));
+        }
+        .dialog-helpdesk .helpdesk-panel {
+            padding-bottom: calc(20px + env(safe-area-inset-bottom));
+        }
+    }
+    
+    /* Toast region safe area */
+    .toast-region {
+        top: max(16px, env(safe-area-inset-top));
+        right: max(16px, env(safe-area-inset-right));
+        left: max(16px, env(safe-area-inset-left));
+    }
+    
+    /* Helpdesk launcher safe area */
+    .helpdesk-launcher {
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        right: calc(16px + env(safe-area-inset-right));
+    }
+    
+    @media (max-width: 560px) {
+        .helpdesk-launcher {
+            left: calc(14px + env(safe-area-inset-left));
+            bottom: calc(14px + env(safe-area-inset-bottom));
+        }
+    }
+    
+    /* Notification dropdown safe area */
+    @media (max-width: 720px) {
+        .notification-dropdown {
+            bottom: calc(var(--action-bar-h, 68px) + env(safe-area-inset-bottom) + 8px);
+            left: max(8px, env(safe-area-inset-left));
+            right: max(8px, env(safe-area-inset-right));
+        }
+    }
+    
+    /* Balance panel safe area */
+    @media (max-width: 720px) {
+        .balance-panel {
+            left: max(12px, env(safe-area-inset-left));
+            right: max(12px, env(safe-area-inset-right));
+        }
+    }
+    
+    /* Account menu panel safe area */
+    @media (max-width: 480px) {
+        .account-menu-panel {
+            left: max(8px, env(safe-area-inset-left));
+            right: max(8px, env(safe-area-inset-right));
+        }
+    }
+    
+    /* Footer safe area */
+    .site-footer {
+        padding-bottom: calc(36px + env(safe-area-inset-bottom));
+    }
+    
+    @media (max-width: 480px) {
+        .site-footer {
+            padding-bottom: calc(32px + env(safe-area-inset-bottom));
+        }
+    }
+}
+
+/* ===== TOUCH TARGET IMPROVEMENTS ===== */
+@media (pointer: coarse) {
+    /* Minimum 48x48px touch targets */
+    .button,
+    .button-accent,
+    .button-ghost,
+    .button-light,
+    .button-coral,
+    .button-primary,
+    .action-bar-item,
+    .filter-chip,
+    .choice,
+    .wallet-tab,
+    .cashier-tab,
+    .auth-mode-button,
+    .account-tab,
+    .history-filter-button,
+    .notification-tab,
+    .helpdesk-chip,
+    .start-button,
+    .balance-trigger,
+    #header-wallet-btn,
+    .account-menu-trigger,
+    .notification-bell,
+    .icon-button,
+    .passkey-button,
+    .verify-code,
+    .link-button,
+    .inline-action,
+    .copy-address,
+    .affiliate-copy-btn,
+    .cashier-copy-btn,
+    .cashier-max-btn,
+    .cashier-quick-amount-btn,
+    .amount-max,
+    .max-button,
+    .balance-panel-settings,
+    .wallet-settings-close,
+    .profile-avatar-buttons button,
+    .dialog .button {
+        min-height: 48px;
+        min-width: 48px;
+    }
+    
+    /* Form controls */
+    .form-control,
+    .form-input,
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="number"],
+    textarea,
+    select,
+    .currency-select-trigger {
+        min-height: 48px;
+    }
+    
+    /* Links in footer and similar */
+    .site-footer a,
+    .home-text-link,
+    .link-button {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        padding: 8px 12px;
+    }
+    
+    /* Checkbox/radio larger hit area */
+    .check-row input[type="checkbox"],
+    .terms-check input[type="checkbox"],
+    .referral-check input[type="checkbox"],
+    .wallet-switch,
+    input[type="radio"] {
+        min-width: 24px;
+        min-height: 24px;
+    }
+    
+    /* Close buttons */
+    .icon-button[data-close],
+    .legal-modal-close,
+    .cashier-close,
+    .notification-item-close {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+/* ===== GENERAL MOBILE USABILITY ===== */
+@media (max-width: 768px) {
+    /* Prevent horizontal scroll */
+    html, body {
+        overflow-x: hidden;
+        max-width: 100vw;
+    }
+    
+    /* Better text sizing */
+    .body-text { font-size: var(--step-0); }
+    .field-hint { font-size: var(--step-0); }
+    .form-message { font-size: var(--step-0); }
+    
+    /* Better spacing for cards */
+    .offer-card, .home-offer, .account-setting-card, .history-row {
+        padding: 16px;
+    }
+    
+    /* Better grid layouts */
+    .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .offer-grid, .home-offer-grid { grid-template-columns: minmax(0, 1fr); }
+    
+    /* Home hero adjustments */
+    .home-hero {
+        padding: 40px 16px 50px;
+        min-height: auto;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 24px;
+    }
+    .home-hero::after { display: none; }
+    .home-hero-visual { display: none; }
+    .home-hero-copy { max-width: 100%; }
+    .home-hero h1 { max-width: 100%; font-size: var(--step-4); }
+    .home-copy { font-size: var(--step-0); max-width: 100%; }
+    .home-hero-actions { flex-direction: column; width: 100%; gap: 12px; }
+    .home-cta, .home-text-link { width: 100%; justify-content: center; }
+    .home-hero-signals { justify-content: center; }
+    
+    /* Stats bar */
+    .home-stats, .casino-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; }
+    .home-stat, .casino-stat { padding: 18px 12px; }
+    .home-stat strong, .casino-stat strong { font-size: var(--step-1); }
+    .home-stat span, .casino-stat span { font-size: var(--step--1); }
+    
+    /* Steps */
+    .home-step-list, .casino-step-list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .home-step, .casino-step { padding: 18px; }
+    
+    /* Support section */
+    .home-support { padding: 28px 16px; }
+    .home-support-frame { width: 100%; max-width: 346px; }
+    
+    /* Footer */
+    .site-footer { padding: 24px 0 32px; }
+    .site-footer-brand { text-align: center; justify-items: center; }
+    .site-footer-tagline { max-width: 100%; text-align: center; }
+    
+    /* Casino hero */
+    .casino-hero-section {
+        padding: 32px 16px;
+        flex-direction: column;
+        text-align: center;
+    }
+    .casino-hero-content { max-width: 100%; }
+    .casino-hero-title { font-size: var(--step-3); }
+    .casino-hero-desc { font-size: var(--step-0); }
+    .casino-hero-actions { flex-direction: column; width: 100%; gap: 12px; }
+    .casino-hero-actions .button { width: 100%; }
+    .casino-hero-art { display: none; }
+    
+    /* Casino stats */
+    .casino-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .casino-stat { padding: 16px 12px; }
+    .casino-stat strong { font-size: var(--step-1); }
+    .casino-stat span { font-size: var(--step--1); }
+    
+    /* Casino preview */
+    .casino-preview-grid { grid-template-columns: minmax(0, 1fr); }
+    
+    /* How it works */
+    .casino-step-list { grid-template-columns: minmax(0, 1fr); }
+    
+    /* Fair section */
+    .casino-fair-home { padding: 24px 16px; flex-direction: column; text-align: center; }
+    .casino-fair-home-icon { font-size: 3rem; }
+    .casino-fair-home-text h2 { font-size: var(--step-2); }
+    .casino-fair-home-text p { font-size: var(--step-0); }
+    
+    /* FAQ */
+    .casino-faq-list { gap: 8px; }
+    .casino-faq-item summary { padding: 14px 16px; font-size: var(--step-0); }
+    .casino-faq-item p { padding: 0 16px 16px; font-size: var(--step--1); }
+}
+
+/* ===== SPECIFIC MOBILE FIXES FOR CASHIER ===== */
+@media (max-width: 720px) {
+    .cashier-header { padding: 16px; }
+    .cashier-title { font-size: var(--step-1); }
+    .cashier-balance-amount { font-size: var(--step-1); }
+    
+    .cashier-tabs { gap: 2px; padding: 4px; }
+    .cashier-tab { min-height: 44px; padding: 0 10px; font-size: var(--step-0); }
+    
+    .cashier-section { padding: 0 16px 16px; }
+    .cashier-field-row { flex-direction: column; gap: 12px; }
+    .cashier-field { width: 100%; }
+    .cashier-field-label { font-size: var(--step-0); margin-bottom: 6px; }
+    .cashier-field-input,
+    .dark-select select { min-height: 52px; font-size: 16px; padding: 14px 16px; }
+    
+    .cashier-qr-image { padding: 16px; }
+    .cashier-qr-image img { max-width: 200px; }
+    
+    .cashier-address-block { padding: 16px; }
+    .cashier-address-value { font-size: var(--step-0); word-break: break-all; }
+    .cashier-copy-btn { min-height: 44px; padding: 8px 12px; }
+    
+    .cashier-amount-header { flex-wrap: wrap; gap: 8px; }
+    .cashier-amount-symbol { font-size: var(--step-1); }
+    .cashier-amount-input { min-height: 56px; font-size: var(--step-1); padding: 14px 16px 14px 44px; }
+    .cashier-max-btn { min-height: 48px; padding: 0 16px; font-size: var(--step-0); }
+    
+    .cashier-withdraw-address-row { flex-wrap: wrap; gap: 8px; }
+    .cashier-withdraw-address-btn { min-height: 44px; width: 44px; }
+    
+    .cashier-submit-btn {
+        min-height: 56px;
+        font-size: var(--step-0);
+        width: 100%;
+        position: sticky;
+        bottom: 0;
+        z-index: 10;
+        margin-top: 16px;
+        box-shadow: 0 -10px 20px -10px rgb(0 0 0 / 0.3);
+    }
+    
+    .cashier-confirm-section { padding: 0 16px 16px; }
+    .cashier-confirm-facts { font-size: var(--step-0); }
+    .cashier-code-input { min-height: 56px; font-size: var(--step-2); letter-spacing: 0.2em; }
+    .cashier-btn { min-height: 48px; font-size: var(--step-0); }
+    .cashier-submit-btn-coral { min-height: 56px; width: 100%; }
+    
+    .cashier-tip-history { padding: 0 16px 16px; }
+    .cashier-history-list { max-height: 300px; }
+}
+
+/* ===== MOBILE SPECIFIC: CLOCK IMPROVEMENTS ===== */
+@media (max-width: 480px) {
+    .topbar-clock { gap: 6px; padding: 2px 10px; }
+    .topbar-clock-date { display: none; } /* Hide date on very small screens */
+    #topbar-clock-time { font-size: 0.85rem; }
+    
+    /* Live indicator on mobile */
+    .live-indicator { font-size: 0.6rem; }
+    .live-indicator-summary { min-height: 32px; padding: 4px 10px; font-size: 0.7rem; }
+    .live-indicator-dot { width: 6px; height: 6px; }
+}
+
+/* ===== MOBILE: PROFILE/ACCOUNT PAGE ===== */
+@media (max-width: 720px) {
+    .account-dashboard { padding: 16px 12px; }
+    .account-tabs { gap: 2px; padding: 4px; }
+    .account-tab { min-height: 44px; padding: 10px 14px; font-size: var(--step-0); }
+    
+    .account-identity { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
+    .account-identity .account-identity-avatar { width: 48px; height: 48px; }
+    .account-identity-text { width: 100%; text-align: left; }
+    .account-identity-edit { width: 100%; }
+    .account-identity-edit .button { width: 100%; }
+    
+    .account-profile { padding: 16px; }
+    .account-profile-identity { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .account-profile-avatar { width: 52px; height: 52px; }
+    .profile-avatar-buttons { justify-content: flex-start; width: 100%; }
+    .profile-avatar-buttons .button { flex: 1; min-height: 44px; }
+    
+    .account-setting-card { padding: 18px 16px; }
+    .account-setting-title { font-size: var(--step-0); }
+    .account-setting-card .button-ghost { min-height: 44px; width: 100%; }
+    
+    .account-activity { padding: 16px; }
+    .activity-link { padding: 12px 8px; }
+    .activity-kind { font-size: var(--step-0); }
+    .activity-amount { font-size: var(--step-0); }
+}
+
+/* ===== MOBILE: HISTORY PAGE ===== */
+@media (max-width: 720px) {
+    .history-section { padding: 20px 12px 80px; }
+    .history-heading .eyebrow { font-size: var(--step--1); }
+    .history-section .home-section-heading h2 { font-size: var(--step-2); }
+    .history-intro { font-size: var(--step-0); max-width: 100%; }
+    
+    .history-filters { gap: 2px; padding: 4px; margin-bottom: 12px; }
+    .history-filter-button { padding: 8px 14px; font-size: var(--step-0); }
+    .history-menu-trigger { padding: 8px 14px; font-size: var(--step-0); }
+    
+    .history-page-size { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .history-page-size-select { width: 100%; min-width: 0; }
+    
+    .history-row { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
+    .history-row > div { width: 100%; }
+    .history-cancel { margin-left: 0; width: 100%; justify-content: center; min-height: 44px; }
+    
+    .history-detail-list { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
+    .history-detail-label { margin-top: 8px; }
+    .history-detail-label:first-child { margin-top: 0; }
+    .history-detail-value { text-align: left; }
+}
+
+/* ===== MOBILE: VERIFICATION/OTP INPUT ===== */
+@media (max-width: 480px) {
+    .verify-code,
+    .code-input,
+    .cashier-code-input {
+        font-size: var(--step-1);
+        letter-spacing: 0.15em;
+        text-indent: 0.15em;
+        min-height: 56px;
+    }
+}
+
+/* ===== MOBILE: TOAST NOTIFICATIONS ===== */
+@media (max-width: 720px) {
+    .toast-region {
+        top: auto;
+        bottom: calc(var(--action-bar-h, 68px) + env(safe-area-inset-bottom) + 16px);
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: none;
+        align-items: stretch;
+    }
+    .toast { width: 100%; }
+}
+
+/* ===== MOBILE: REDUCED MOTION RESPECT ===== */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+    .dialog, .balance-panel, .account-menu-panel,
+    .notification-dropdown, .live-indicator-panel {
+        animation: none !important;
+    }
+}
+
+/* ===== MOBILE: HIGH CONTRAST MODE SUPPORT ===== */
+@media (prefers-contrast: high) {
+    :root {
+        --line: #000;
+        --line-strong: #000;
+        --border: #000;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --line: #fff;
+            --line-strong: #fff;
+            --border: #fff;
+        }
+    }
+    .button, .form-control, .account-tab, .action-bar-item {
+        border-width: 2px;
+    }
+}
+
+/* ==========================================================================
    Toast notifications
    -------------------------------------------------------------------------- */
 
