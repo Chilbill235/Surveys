@@ -7,28 +7,29 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Learn how Hoodbits provably fair crypto casino works. Verify every bet with server seeds, client seeds, and nonces.">
     <title>Provably Fair | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261204-04">
-    <link rel="stylesheet" href="/fairness-ui.css?v=20261204-01">
-    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
-    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261206-55">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261205-07">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
-    <script src="/clock.js" defer></script>
+    <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/session-gate.js" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js" defer></script>
-    <script src="/fairness-core.js" defer></script>
+    <script src="/app.js?v=20261207-04" defer></script>
+    <script src="/site-sidebar.js?v=20261206-49" defer></script>
+    <script src="/fairness-core.js?v=20261207-04" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
 </head>
-<body class="has-action-bar" data-page="fairness">
+<body class="has-action-bar" data-page="fairness" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <header class="topbar">
         <a class="brand" href="/casino/originals" aria-label="Hoodbits home">
@@ -73,7 +74,7 @@
                         </button>
                     </div>
                 </div>
-                <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
+                <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M16 13h2"/></svg><span>Cashier</span></button>
             </div>
             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
@@ -82,6 +83,7 @@
                     <span class="account-menu-identity">
                         <span class="account-menu-name" id="account-menu-name">Your account</span>
                         <span class="account-menu-email" id="account-menu-email"></span>
+                        <span class="account-menu-trigger-level" id="account-menu-trigger-level" hidden></span>
                     </span>
                     <span class="account-menu-caret" aria-hidden="true"></span>
                 </button>
@@ -98,22 +100,30 @@
                             </div>
                         </div>
                         <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-info">
-                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            <div class="account-menu-level-heading">
+                                <div class="account-menu-level-identity">
+                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
+                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                </div>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
+                            </div>
+                            <div class="account-menu-level-progress-labels">
+                                <span id="account-menu-level-current-label">Level —</span>
+                                <span id="account-menu-level-next-label">Level —</span>
                             </div>
                             <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
                             </div>
                             <div class="account-menu-level-meta">
-                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 &middot; 1/5 in tier</span>
-                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                                <span id="account-menu-level-progress-copy">— / — XP</span>
+                                <span id="account-menu-level-progress-percent">—% complete</span>
                             </div>
+                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
+                    <a class="account-menu-item" id="account-menu-casino" href="/casino/originals" role="menuitem">Casino</a>
                     <div class="account-menu-divider" role="separator"></div>
                     <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                 </div>
@@ -139,12 +149,17 @@
         </div>
     </header>
 
-    <main class="home-shell">
-        <section class="fairness-hero">
+    <main class="home-shell fairness-shell">
+        <section class="fairness-hero" aria-labelledby="fairness-title">
             <div class="fairness-hero-content">
-                <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Provably Fair</span>
-                <h1>Every bet is verifiable</h1>
-                <p class="fairness-lead">Hoodbits uses cryptographic proofs so you can verify every single round. No trust required &mdash; just math.</p>
+                <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Provably fair</span>
+                <h1 id="fairness-title">Every round is provable</h1>
+                <p class="fairness-lead">Hoodbits commits to a seed before you bet and reveals it after the round settles. Nothing here asks for trust: every result can be recomputed in your own browser.</p>
+                <div class="fairness-hero-points">
+                    <span><strong>1%</strong> flat house edge</span>
+                    <span><strong>99%</strong> return to player</span>
+                    <span><strong>20</strong> rounds kept for review</span>
+                </div>
             </div>
             <div class="fairness-hero-visual" aria-hidden="true">
                 <svg viewBox="0 0 200 200" class="fairness-svg">
@@ -160,52 +175,37 @@
             </div>
         </section>
 
-        <section class="fairness-section">
-            <h2>How it works</h2>
-            <div class="fairness-steps">
-                <article class="fairness-step">
-                    <span class="fairness-step-number">1</span>
-                    <h3>Server seed generated</h3>
-                    <p>Before each round, the server generates a cryptographically random 32-byte seed. This seed is hashed and the hash is shown to you <strong>before</strong> you place your bet.</p>
-                </article>
-                <article class="fairness-step">
-                    <span class="fairness-step-number">2</span>
-                    <h3>Client seed &amp; nonce</h3>
-                    <p>Your browser provides a client seed (or uses a default), and a nonce increments with each bet. Both are combined with the server seed to determine the outcome.</p>
-                </article>
-                <article class="fairness-step">
-                    <span class="fairness-step-number">3</span>
-                    <h3>Outcome calculated</h3>
-                    <p>The game result is derived from <code>HMAC_SHA256(serverSeed, nonce)</code>. The first 8 hex characters become a float between 0 and 1, which determines the roll, crash point, card draw, or slot symbols.</p>
-                </article>
-                <article class="fairness-step">
-                    <span class="fairness-step-number">4</span>
-                    <h3>Verification after the round</h3>
-                    <p>After the round settles, the server reveals the original server seed. You can now verify: hash the revealed seed &mdash; it must match the pre-round hash. Then recompute the HMAC with the nonce &mdash; the result must match your outcome.</p>
-                </article>
-            </div>
-        </section>
-
-        <section class="fairness-section">
-            <h2>Recent Verified Rounds</h2>
-            <p class="fairness-section-lead">Every settled round stores its seed commitment and revealed seed. Sign in to see your recent rounds and verify them here.</p>
-            <div id="fairness-recent-mount" class="fairness-recent-card">
-                <div class="fairness-empty" id="fairness-recent-empty">
-                    <p>Sign in to view your recent verified rounds.</p>
-                    <a href="/account/profile" class="button button-accent button-wide" style="margin-top: 10px; display: inline-block;">Go to account</a>
+        <section class="fairness-workbench" aria-labelledby="fairness-workbench-title">
+            <div class="fairness-workbench-head">
+                <div>
+                    <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Proof workbench</p>
+                    <h2 id="fairness-workbench-title">Check any round</h2>
+                    <p class="fairness-workbench-lead">Pick one of your settled rounds to load its seeds, or paste a seed, a nonce and the bet parameters by hand. The outcome is recomputed here, not asked of the server.</p>
                 </div>
-                <div id="fairness-recent-list" hidden></div>
+                <a class="fairness-workbench-link" href="/casino/originals">Play a round <span aria-hidden="true">&rarr;</span></a>
             </div>
-        </section>
-
-        <section class="fairness-section">
-            <h2>Verify a past bet</h2>
-            <p class="fairness-section-lead">Every settled round stores the seed commitment, the revealed seed, the nonce, and the exact bet parameters. Pick a round or paste the values, and this page recomputes the result in your browser.</p>
+            <ol class="fairness-path" aria-label="Three steps to check a round">
+                <li>
+                    <span class="fairness-path-num" aria-hidden="true">1</span>
+                    <div><strong>Load the round</strong><p>Pick one from Recent rounds, or type its number, which is on every bet in your account history.</p></div>
+                </li>
+                <li>
+                    <span class="fairness-path-num" aria-hidden="true">2</span>
+                    <div><strong>Check the proof</strong><p>The outcome is recomputed here from the revealed seed and compared with the round that was booked.</p></div>
+                </li>
+                <li>
+                    <span class="fairness-path-num" aria-hidden="true">3</span>
+                    <div><strong>Share or look it up</strong><p>Every round has a link, so a proof can be checked by anyone, later, without you.</p></div>
+                </li>
+            </ol>
             <div id="fairness-verifier-mount"></div>
         </section>
 
-        <section class="fairness-section">
-            <h2>Per-game fairness details</h2>
+        <section class="fairness-section" aria-labelledby="fairness-games-title">
+            <div class="fairness-section-head">
+                <h2 id="fairness-games-title">How each game is drawn</h2>
+                <p class="fairness-section-lead">The same HMAC stream feeds every game. What changes is how a float becomes a card, a reel, or a roll.</p>
+            </div>
             <div class="fairness-games-grid">
                 <article class="fairness-game-card">
                     <h3>Dice</h3>
@@ -275,21 +275,24 @@
             </div>
         </section>
 
-        <section class="fairness-section">
-            <h2>House edge</h2>
+        <section class="fairness-section" aria-labelledby="fairness-edge-title">
+            <div class="fairness-section-head">
+                <h2 id="fairness-edge-title">The 1% edge</h2>
+                <p class="fairness-section-lead">Payouts are the mathematically fair multiplier multiplied by 0.99, applied the same way to every bet on every game.</p>
+            </div>
             <div class="fairness-edge">
                 <p>Every game has a <strong>flat 1% house edge</strong>. The expected return to player (RTP) is exactly 99% on every bet, on every game.</p>
-                <p>Payouts are calculated as the mathematically fair multiplier multiplied by <code>0.99</code>. This is applied uniformly &mdash; no hidden fees, no variable edges.</p>
+                <p>No hidden fees and no variable edges: the only thing the house takes is that one percent, and it is visible in every multiplier on this page.</p>
                 <div class="edge-formula">
                     <code>playerPayout = fairMultiplier &times; 0.99</code>
                 </div>
             </div>
         </section>
 
-        <section class="fairness-section">
-            <h2>Ready to verify?</h2>
-            <p style="max-width: 56ch; margin: 0 auto 24px; color: var(--muted);">Play any game, then visit your <a href="/casino/originals">bet history</a> to see the server seed, nonce, and outcome for every round. Copy them into the verifier above to prove the result was fair.</p>
-            <a href="/casino/originals" class="button button-accent button-wide" style="max-width: 280px; display: block; margin: 0 auto;">Play at the casino</a>
+        <section class="fairness-section fairness-cta" aria-labelledby="fairness-cta-title">
+            <h2 id="fairness-cta-title">Play, then check the proof</h2>
+            <p class="fairness-section-lead">Every settled bet appears in the recent rounds list above and in your account history. Open its proof, share the link, or copy the round number and look it up later.</p>
+            <a href="/casino/originals" class="button button-accent button-wide">Play at the casino</a>
         </section>
     </main>
 
@@ -307,6 +310,7 @@
             <h2 class="site-footer-heading">Menu</h2>
             <a href="/casino/originals">Home</a>
             <a href="/casino/originals">Casino</a>
+            <a href="/leaderboard">Leaderboard</a>
             <a href="/account/profile">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
@@ -345,42 +349,24 @@
             <span class="action-bar-label">Notifications</span>
         </button>
     </nav>
-    <script>
-    document.addEventListener('DOMContentLoaded', async function () {
-        if (window.HoodbitsFairness) {
-            window.HoodbitsFairness.mountStandalone(document.getElementById('fairness-verifier-mount'), { game: 'dice' });
-        }
+        <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const mount = document.getElementById('fairness-verifier-mount');
+        if (!mount || !window.HoodbitsFairness) return;
 
-        // Fetch recent verified rounds when signed in
-        const token = sessionStorage.getItem('offerNetworkSessionToken');
-        if (!token) return;
+        // `/fairness?bet=123` opens with that round already loaded and verified.
+        // A shared proof link is what a verification page is for, and a page that
+        // ignored the round in its own URL made the sender explain how to find the
+        // round again by hand. `?round=` and `#123` are accepted for links
+        // written before this one.
+        const params = new URLSearchParams(window.location.search);
+        const fromQuery = params.get('bet') || params.get('round');
+        const fromHash = (window.location.hash.match(/^#(?:round-|bet-)?(\d+)$/) || [])[1];
 
-        try {
-            const res = await fetch('/api/user/casino/history?limit=10', {
-                headers: { 'Authorization': 'Bearer ' + token }
-            });
-            if (!res.ok) return;
-            const data = await res.json();
-            const rounds = Array.isArray(data.history) ? data.history : [];
-            const empty = document.getElementById('fairness-recent-empty');
-            const list = document.getElementById('fairness-recent-list');
-            if (empty) empty.hidden = true;
-            if (list) {
-                list.hidden = false;
-                list.innerHTML = rounds.map((r) => `
-                    <div class="fairness-round" role="button" tabindex="0">
-                        <div class="fairness-round-icon" aria-hidden="true">🎲</div>
-                        <div class="fairness-round-main">
-                            <strong>Bet #${r.betNumber}</strong>
-                            <span>${r.game} &middot; ${r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''}</span>
-                        </div>
-                        <div class="fairness-round-badge is-verified">Verified</div>
-                    </div>
-                `).join('');
-            }
-        } catch {
-            // Silently fail -- the page still works without recent rounds.
-        }
+        window.HoodbitsFairness.mountStandalone(mount, {
+            game: 'dice',
+            bet: fromQuery || fromHash || null
+        });
     });
     </script>
 </body>

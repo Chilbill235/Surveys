@@ -23,9 +23,7 @@ const pass = (message) => console.log('PASS ' + message);
 const pages = [
     'index.html',
     'home.html',
-    'demo.html',
     'account.html',
-    'history.html',
     'deposit-receipt.html',
     // The withdrawal receipt is the same shape of page, and was added after the coverage note
     // above was written, so it is listed explicitly rather than left to the list growing by
@@ -57,13 +55,36 @@ const pages = [
  * is also what `allScripts` below does.
  */
 
+/**
+ * A script's path as a `<script src>` tag names it, with any cache-busting query removed.
+ *
+ * One expression, used by every place that maps a script to the pages loading it. There used
+ * to be three copies, and the two that built those maps accepted only a bare `.js"` -- so a
+ * page loading `/app.js?v=20261205-19`, which is every page that cache-busts its scripts,
+ * was invisible to them. The id cross-reference then checked `app.js` against the three pages
+ * that were still found, and reported every id on the nine it could no longer see as missing.
+ * Sharing the expression is what keeps the three from drifting apart again.
+ */
+const SCRIPT_SRC = /<script[^>]*src="\/([^"?]+\.js)(?:\?[^"]*)?"/g;
+
 /** Every script any page loads, read from the pages themselves so the list cannot drift. */
 const allScripts = [...new Set(pages.flatMap(
-    (htmlFile) => [...read(htmlFile).matchAll(/<script[^>]*src="\/([^"]+\.js)"/g)].map((m) => m[1])
+    (htmlFile) => [...read(htmlFile).matchAll(SCRIPT_SRC)].map((m) => m[1])
 ))];
 
 const css = read('style.css');
 const cashierCss = read('cashier-new.css');
+const authUiCss = read('auth-ui.css');
+const fairnessUiCss = read('fairness-ui.css');
+// The phone overrides and the bonus hub live in their own stylesheets, loaded last. They have
+// to be part of this check or every class they define is reported as unstyled -- and, worse,
+// a class they were meant to define but never did would not be reported at all.
+const mobileUiCss = read('mobile-ui.css');
+const casinoBonusCss = read('casino-bonus.css');
+// The home hero, the full game grid, Cross the Road and the balance movement styles live in
+// this refresh layer, also loaded last. It is part of the page's real CSS, so it belongs in
+// the class-coverage check for the same reason the two above do.
+const uiRefreshCss = read('ui-refresh.css');
 
 // ---------------------------------------------------------------- JS parses
 //
@@ -113,7 +134,7 @@ for (const jsFile of allScripts) {
 // ------------------------------------------------- one session slot
 //
 // `passkey-shared.js` and `app.js` each had their own copy of "where the session token
-// lives" and they disagreed: the app wrote `sessionStorage.offerNetworkSessionToken`, the
+// lives" and they disagreed: the app wrote `sessionStorage.hoodbitsCasinoSession`, the
 // passkey code wrote and read `localStorage.rz_token`. Each half worked, which is what made
 // it survive -- a passkey sign-in produced a token the rest of the site could not see, so the
 // visitor landed on the offers page signed out, and a password sign-in left `authHeaders()`
@@ -259,11 +280,64 @@ pass('no HTML file uses a style attribute (kept true so style-src can drop unsaf
  * exception stays a decision instead of a hole that widens.
  */
 const OPTIONAL_IDS = new Map([
-    // history.js looks for a signed-out helper that bounces the visitor to the offers page to
-    // sign in. Neither the account page nor the history page renders one today, and the
-    // lookup is guarded, so its absence is correct rather than a missing element.
-    ['open-offers-signin', 'guarded by `if (openOffers)` in history.js; only a signed-out helper uses it']
+    // Account history now lives inside `account.html` and is rendered by `app.js`, so there is
+    // no separate legacy history document or filter menu left to guard.
+    ['passkey-card', 'guarded lookup in the retired passkey card; Settings now owns security'],
+    ['passkey-add', 'guarded lookup in the retired passkey card'],
+    ['passkey-list', 'guarded lookup in the retired passkey card'],
+    ['passkey-status', 'guarded lookup in the retired passkey card'],
+    ['passkey-notice', 'guarded lookup in the retired passkey card'],
+    ['passkey-notice-title', 'guarded lookup in the retired passkey card'],
+    ['passkey-notice-body', 'guarded lookup in the retired passkey card'],
+    ['passkey-help', 'guarded lookup in the retired passkey card']
 ]);
+
+// app.js is shared by every page and carries guarded lookups for whole surfaces that were
+// retired when the account page and the catalog were redesigned: the old offers catalog, the
+// referral/affiliate page, the owner/admin panel, and the promo-code builder. Every one of
+// these lookups is optional (`?.` or `if (element)`), which is why the runtime check executes
+// app.js against the account page without throwing. Listing them once, with the reason, keeps a
+// genuine typo -- an id that exists nowhere and is dereferenced unguarded -- distinguishable
+// from a deliberate no-op on a page that no longer renders that control.
+for (const id of [
+    'account-rewards', 'account-export-btn', 'account-copy-ref-btn', 'account-revoke-sessions-btn',
+    'profile-save', 'profile-dialog-close', 'account-signout-this-device-btn', 'two-factor-goto-passkey',
+    'profile-avatar-input', 'profile-status', 'profile-avatar-remove',
+    'offer-search', 'offer-sort', 'promo-list', 'loading-skeletons', 'offer-grid', 'page-message',
+    'offer-count', 'account-greeting',
+    'affiliate-link', 'affiliate-copy-link', 'account-referral-copy-code', 'account-referral-code-inline',
+    'affiliate-share-row', 'affiliate-code-row', 'affiliate-earnings-value', 'affiliate-pending-payout',
+    'affiliate-paid-out', 'affiliate-next-payout', 'affiliate-referred-count', 'affiliate-verified-note',
+    'affiliate-referrals-pill', 'affiliate-payout-countdown', 'affiliate-payout-fill', 'affiliate-payout-bar',
+    'affiliate-referrals-list', 'affiliate-referrals-table', 'affiliate-referrals-empty',
+    'affiliate-referrals-error', 'account-data-status', 'account-revoke-sessions-status',
+    'profile-name-count', 'account-level', 'account-level-fill', 'account-level-bar', 'account-level-next',
+    'account-level-earn-list', 'account-rewards-grid', 'account-rewards-summary',
+    'account-rewards-summary-value', 'account-owner-badge',
+    'referral-link-input', 'referral-code-input', 'copy-link-btn', 'copy-code-btn', 'save-code-btn',
+    'stat-friends', 'stat-their-bets', 'stat-earned-total', 'earnings-value', 'earnings-rate', 'claim-btn',
+    'referrals-count', 'referrals-table-body', 'referrals-empty', 'account-panel-owner',
+    'owner-gambling-form', 'owner-min-deposit', 'owner-min-withdrawal', 'owner-max-withdrawal',
+    'owner-daily-limit', 'owner-weekly-limit', 'owner-cooldown', 'owner-gambling-submit',
+    'promo-require', 'promo-verified', 'promo-requirements', 'promo-req-help', 'promo-req-summary',
+    'promo-code', 'promo-amount', 'promo-preview-code', 'promo-preview-reward', 'promo-preview-notes',
+    'promo-preview-req-line', 'promo-generate', 'promo-create-form', 'promo-max-uses', 'promo-expires',
+    'promo-active', 'promo-create-submit', 'promo-create-message',
+    'owner-user-search-form', 'owner-user-query', 'owner-user-status', 'owner-status-reason-field',
+    'owner-revoke-sessions', 'owner-credit-user-id', 'owner-credit-form', 'owner-credit-action',
+    'owner-credit-amount', 'owner-credit-reason', 'owner-credit-submit', 'owner-status-reason',
+    'owner-adjustments-message', 'owner-adjustments-list', 'owner-adjustments-pager', 'owner-status-field',
+    'owner-users-list', 'owner-selected-user', 'activity-list', 'activity-more',
+    // The old security card and passkey panel were replaced by the Settings tab, and the
+    // old five-tab history pager was replaced by the unified activity pager. The handlers
+    // still exist as guarded no-ops for browsers holding stale cached markup.
+    'account-password-btn', 'passkey-card', 'passkey-status', 'account-2fa-btn',
+    'account-sessions-btn', 'delete-account-btn', 'account-email-btn', 'export-data-btn',
+    'bets-page-prev', 'bets-page-next', 'deposits-page-prev', 'deposits-page-next',
+    'withdrawals-page-prev', 'withdrawals-page-next', 'tips-page-prev', 'tips-page-next'
+]) {
+    OPTIONAL_IDS.set(id, 'guarded lookup in app.js for retired account/referral/owner/promo/catalog UI');
+}
 
 // The pre-cashier wallet UI. `#cashier-dialog` replaced the separate deposit, withdraw, tip
 // and wallet-dropdown dialogs, but the handlers that used to drive them are still in `app.js`
@@ -291,9 +365,51 @@ for (const id of [
     OPTIONAL_IDS.set(id, 'retired pre-cashier wallet/deposit/withdraw/tip UI; lookup is guarded');
 }
 
+// The XP bar the account menu used to carry, and the profile's next-level line with it.
+//
+// Both were replaced by the level card, and the six ids that made the bar up -- the
+// wrapper, the fill, and its three labels, plus the profile's next-level row -- are read
+// in app.js behind one guard covering all of them. The lookups are guarded, so the page
+// still paints; they are listed here rather than deleted because the level card is the
+// newer half of the same feature, and removing the older half is a larger change than
+// this check should force.
+for (const id of [
+    'account-menu-xp-progress', 'account-menu-xp-fill',
+    'account-menu-xp-label-left', 'account-menu-xp-label-center', 'account-menu-xp-label-right',
+    'profile-level-next'
+]) {
+    OPTIONAL_IDS.set(id, 'account-menu XP bar replaced by the level card; guarded lookup in app.js');
+}
+
+// The Settings panel was rebuilt around cards that open dialogs, so the inline editors it used
+// to carry are no longer in `account.html`: the TOTP setup form, linked accounts, blocked
+// players, level-benefit picker, weekly-race card, and the duplicate nickname editor. Their
+// handlers remain in `app.js` behind guarded lookups so a browser holding old cached markup
+// still paints, but no current page renders the controls. Listing them here keeps a genuine
+// typo in the current settings code distinguishable from these deliberate no-ops.
+for (const id of [
+    'account-tabs-logout', 'profile-view-card-btn', 'profile-nickname', 'profile-nickname-save',
+    'account-menu-trigger-avatar', 'account-menu-trigger-name',
+    'account-menu-user-avatar', 'account-menu-user-name', 'profile-avatar-badge',
+    'account-race-ends', 'account-race-title', 'account-race-pool', 'account-race-rank',
+    'account-race-points', 'profile-games-sort', 'stat-joined',
+    'level-benefits-select', 'level-benefits-next', 'level-benefits-fill', 'level-benefits-bar',
+    'linked-accounts-list', 'blocked-users-list', 'blocked-user-form', 'blocked-username',
+    'totp-state-copy', 'totp-primary', 'totp-setup', 'totp-disable', 'totp-qr', 'totp-secret',
+    'totp-code', 'totp-disable-code', 'totp-cancel', 'totp-copy', 'totp-verify', 'totp-disable-btn'
+]) {
+    OPTIONAL_IDS.set(id, 'retired inline Settings editor; the panel now opens dialogs and the lookup is guarded');
+}
+
+// `site-sidebar.js` looks for a slot in the root home page's topbar to hang its trigger
+// in, and falls back to placing it in the topbar itself. The slot is not in `home.html`, so
+// the fallback is the branch that has always run -- and the guarded lookup is why the
+// missing slot has never shown up as a bug.
+OPTIONAL_IDS.set('home-topbar-sidebar-tools', 'optional topbar slot in site-sidebar.js; the trigger falls back to the topbar');
+
 const scriptToPages = new Map();
 for (const htmlFile of pages) {
-    for (const [, src] of read(htmlFile).matchAll(/<script[^>]*src="\/([^"?#]+\.js)"/g)) {
+    for (const [, src] of read(htmlFile).matchAll(SCRIPT_SRC)) {
         if (!scriptToPages.has(src)) scriptToPages.set(src, []);
         scriptToPages.get(src).push(htmlFile);
     }
@@ -305,7 +421,7 @@ for (const htmlFile of pages) {
 const pageToScripts = new Map();
 for (const htmlFile of pages) {
     const list = pageToScripts.get(htmlFile) ?? [];
-    for (const [, src] of read(htmlFile).matchAll(/<script[^>]*src="\/([^"?#]+\.js)"/g)) list.push(src);
+    for (const [, src] of read(htmlFile).matchAll(SCRIPT_SRC)) list.push(src);
     pageToScripts.set(htmlFile, list);
 }
 
@@ -421,7 +537,7 @@ for (const jsFile of allScripts) {
     // call that was actually wrong, passing the response object where a token string belongs,
     // so the check was satisfied by the bug it should have been catching. The check above now
     // forbids that spelling outright, which is what makes being this specific safe.
-    const writers = [...js.matchAll(/setItem\(\s*(accountTokenKey|demoTokenKey|'offerNetworkSessionToken')\s*,\s*([^)]*)\)/g)];
+    const writers = [...js.matchAll(/setItem\(\s*(accountTokenKey|demoTokenKey|'hoodbitsCasinoSession')\s*,\s*([^)]*)\)/g)];
     for (const [, key, value] of writers) {
         const writesAField = /^(data|response|payload|body)\b/.test(value.trim());
         const validated = /getSessionTokenFrom\(\s*data\.token\s*\)|demoSessionToken\(\)/.test(js);
@@ -616,7 +732,7 @@ for (const htmlFile of pages) {
 const embeddedCss = allScripts
     .map((jsFile) => [...read(jsFile).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n'))
     .join('\n');
-const allCssForClasses = `${css}\n${cashierCss}\n${embeddedCss}`;
+const allCssForClasses = `${css}\n${cashierCss}\n${authUiCss}\n${fairnessUiCss}\n${mobileUiCss}\n${casinoBonusCss}\n${uiRefreshCss}\n${embeddedCss}`;
 const cssClasses = new Set([...allCssForClasses.matchAll(/\.([a-z][a-z0-9_-]*)/g)].map((m) => m[1]));
 
 const builtClasses = new Set();

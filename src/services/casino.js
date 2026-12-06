@@ -1,8 +1,12 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const levels = require('./levels');
+const limits = require('./casinoLimits');
+const casinoWallet = require('./casinoWallet');
+const { createServerSeed } = require('./serverSeed');
 
 /**
- * RewardZone Originals " crypto-casino game engine.
+ * HoodBits Originals " crypto-casino game engine.
  *
  * Every game is provably fair: the outcome is derived from an HMAC of a per-round
  * server seed and a nonce, so any round can be replayed and verified after the fact.
@@ -17,19 +21,24 @@ const pool = require('../config/db');
 const EDGE_KEEP = 0.99; // player keeps 99% of fair value -> 1% house edge
 
 const GAMES = {
-    dice: { name: 'Dice', min: 0.1, max: 1000 },
-    coinflip: { name: 'Coinflip', min: 0.1, max: 1000 },
-    limbo: { name: 'Limbo', min: 0.1, max: 1000 },
-    crash: { name: 'Crash', min: 0.1, max: 1000 },
-    plinko: { name: 'Plinko', min: 0.1, max: 1000 },
-    slots: { name: 'Slots', min: 0.1, max: 1000 },
-    roulette: { name: 'Roulette', min: 0.1, max: 1000 },
-    wheel: { name: 'Wheel', min: 0.1, max: 1000 },
-    keno: { name: 'Keno', min: 0.1, max: 1000 },
-    dragon_tiger: { name: 'Dragon Tiger', min: 0.1, max: 1000 },
-    sic_bo: { name: 'Sic Bo', min: 0.1, max: 1000 },
-    baccarat: { name: 'Baccarat', min: 0.1, max: 1000 },
-    rps: { name: 'Rock Paper Scissors', min: 0.1, max: 1000 }
+    dice: { name: 'Dice', min: limits.MIN_BET, max: limits.MAX_BET },
+    coinflip: { name: 'Coinflip', min: limits.MIN_BET, max: limits.MAX_BET },
+    limbo: { name: 'Limbo', min: limits.MIN_BET, max: limits.MAX_BET },
+    crash: { name: 'Crash', min: limits.MIN_BET, max: limits.MAX_BET },
+    plinko: { name: 'Plinko', min: limits.MIN_BET, max: limits.MAX_BET },
+    slots: { name: 'Slots', min: limits.MIN_BET, max: limits.MAX_BET },
+    roulette: { name: 'Roulette', min: limits.MIN_BET, max: limits.MAX_BET },
+    wheel: { name: 'Wheel', min: limits.MIN_BET, max: limits.MAX_BET },
+    keno: { name: 'Keno', min: limits.MIN_BET, max: limits.MAX_BET },
+    dragon_tiger: { name: 'Dragon Tiger', min: limits.MIN_BET, max: limits.MAX_BET },
+    sic_bo: { name: 'Sic Bo', min: limits.MIN_BET, max: limits.MAX_BET },
+    baccarat: { name: 'Baccarat', min: limits.MIN_BET, max: limits.MAX_BET },
+    rps: { name: 'Rock Paper Scissors', min: limits.MIN_BET, max: limits.MAX_BET },
+    cross_road: { name: 'Cross the Road', min: limits.MIN_BET, max: limits.MAX_BET },
+    // Themed five-reel slots. They share the audited slots engine and paytable, so the math
+    // is one implementation; the theme is presentation only.
+    outlaw_hoodies: { name: 'Outlaw Hoodies', min: limits.MIN_BET, max: limits.MAX_BET },
+    candyhood: { name: 'Candyhood', min: limits.MIN_BET, max: limits.MAX_BET }
 };
 
 // ------------------------------------------------------------------ fairness
@@ -182,80 +191,316 @@ function playPlinko(fair, params, nonce, serverSeed) {
     return { win, push, rows, bucket, multiplier, payout: multiplier };
 }
 
-const SLOT_SYMBOLS = ['\u{1F352}', '\u{1F34B}', '\u{1F34A}', '\u{1F349}', '\u{2B50}', '7\u{FE0F}\u{20E3}', '\u{1F48E}'];
-const SLOT_WEIGHTS = [24, 22, 20, 16, 10, 5, 3];
-function pickWeighted(f) {
-    let r = f * 100;
+/*
+ * Le Bandit-style video slot: five reels, three rows, ten fixed paylines.
+ *
+ * Pays are quoted in line-bet units. The line bet is a tenth of the total bet, so a
+ * 40-unit line win pays 4x the stake. Wilds substitute for every paying symbol; three
+ * safes (scatters) trigger eight free spins, and every wild that lands during the bonus
+ * stays on the reels for the rest of it. The whole bonus is resolved here, from the same
+ * committed seed, and returned as a sequence. The browser only plays that sequence back,
+ * so refreshing mid-bonus cannot reroll it and the verifier can reproduce every spin.
+ */
+const SLOT_REELS = 5;
+const SLOT_ROWS = 3;
+const SLOT_LINES = [
+    [1, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0],
+    [2, 2, 2, 2, 2],
+    [0, 1, 2, 1, 0],
+    [2, 1, 0, 1, 2],
+    [1, 0, 0, 0, 1],
+    [1, 2, 2, 2, 1],
+    [0, 0, 1, 2, 2],
+    [2, 2, 1, 0, 0],
+    [0, 1, 2, 2, 1]
+];
+const SLOT_SYMBOLS = [
+    { id: 'ten', label: '10', type: 'royal', weight: 22, pays: [4, 12, 40] },
+    { id: 'jack', label: 'J', type: 'royal', weight: 19, pays: [5, 15, 50] },
+    { id: 'queen', label: 'Q', type: 'royal', weight: 17, pays: [6, 20, 60] },
+    { id: 'king', label: 'K', type: 'royal', weight: 15, pays: [8, 25, 80] },
+    { id: 'ace', label: 'A', type: 'royal', weight: 13, pays: [10, 35, 110] },
+    { id: 'whiskey', label: '\u{1F943}', type: 'premium', weight: 9, pays: [15, 60, 250] },
+    { id: 'money', label: '\u{1F4B0}', type: 'premium', weight: 6, pays: [25, 120, 500] },
+    { id: 'dynamite', label: '\u{1F9E8}', type: 'premium', weight: 4, pays: [40, 250, 1200] },
+    { id: 'bandit', label: '\u{1F920}', type: 'premium', weight: 2.5, pays: [80, 500, 3000] },
+    { id: 'wild', label: 'WILD', type: 'wild', weight: 2.5, pays: [150, 900, 6000] },
+    { id: 'safe', label: '\u{1F512}', type: 'scatter', weight: 2.5, pays: [0, 0, 0] }
+];
+const SLOT_BY_ID = Object.fromEntries(SLOT_SYMBOLS.map((s) => [s.id, s]));
+const SLOT_WEIGHT_TOTAL = SLOT_SYMBOLS.reduce((sum, s) => sum + s.weight, 0);
+const SLOT_SCATTER_PAYS = [0, 0, 0, 2, 5, 12];
+// Calibrated with scripts/slot-rtp.js so the base game plus the bonus returns ~99%.
+const SLOT_PAY_SCALE = 2.59;
+const SLOT_FREE_SPINS = 8;
+const SLOT_FREE_SPIN_CAP = 40;
+
+function pickSlotSymbol(f) {
+    let r = f * SLOT_WEIGHT_TOTAL;
     for (let i = 0; i < SLOT_SYMBOLS.length; i += 1) {
-        r -= SLOT_WEIGHTS[i];
-        if (r < 0) return i;
+        r -= SLOT_SYMBOLS[i].weight;
+        if (r < 0) return SLOT_SYMBOLS[i].id;
     }
-    return SLOT_SYMBOLS.length - 1;
+    return SLOT_SYMBOLS[SLOT_SYMBOLS.length - 1].id;
 }
-// Base three-of-a-kind pays (index-aligned to SLOT_SYMBOLS); pairs pay 1.5x.
-const SLOT_TRIPLE_BASE = [5, 5, 5, 8, 10, 20, 50];
-const SLOT_TRIPLE = (() => {
-    // Probability of each exact triple and of "any pair" under the weighted reels.
-    const total = SLOT_WEIGHTS.reduce((a, b) => a + b, 0);
-    const probs = SLOT_WEIGHTS.map((w) => w / total);
-    const tripleProb = probs.map((p) => p * p * p);
-    let pairProb = 0;
-    for (let a = 0; a < 7; a += 1) {
-        for (let b = 0; b < 7; b += 1) {
-            for (let c = 0; c < 7; c += 1) {
-                const matches = (a === b ? 1 : 0) + (b === c ? 1 : 0) + (a === c ? 1 : 0);
-                if (matches === 1) pairProb += probs[a] * probs[b] * probs[c];
-            }
-        }
+
+function slotLineWin(symbols) {
+    let base = symbols.find((id) => id !== 'wild' && id !== 'safe');
+    if (!base) base = 'wild';
+    if (base === 'safe') return null;
+    let count = 0;
+    for (const id of symbols) {
+        if (id === base || id === 'wild') count += 1;
+        else break;
     }
-    // Pairs pay a fixed 1.5x; scale the three-of-a-kind pays so the TOTAL RTP is 99%.
-    const pairReturn = pairProb * 1.5;
-    const tripleEV = tripleProb.reduce((s, p, i) => s + p * SLOT_TRIPLE_BASE[i], 0);
-    const scale = tripleEV > 0 ? (EDGE_KEEP - pairReturn) / tripleEV : 1;
-    return SLOT_TRIPLE_BASE.map((m) => Math.max(1, round(m * scale)));
-})();
+    if (count < 3) return null;
+    const def = SLOT_BY_ID[base];
+    return { symbol: base, count, pay: round(def.pays[count - 3] * SLOT_PAY_SCALE) };
+}
+
+function evaluateSlotGrid(grid) {
+    const lines = [];
+    let total = 0;
+    SLOT_LINES.forEach((rows, index) => {
+        const symbols = rows.map((row, reel) => grid[reel][row]);
+        const win = slotLineWin(symbols);
+        if (!win) return;
+        const positions = [];
+        for (let reel = 0; reel < win.count; reel += 1) positions.push([reel, rows[reel]]);
+        const line = {
+            line: index,
+            symbol: win.symbol,
+            count: win.count,
+            pay: win.pay,
+            bet: round(win.pay / SLOT_LINES.length),
+            positions
+        };
+        lines.push(line);
+        total += win.pay;
+    });
+    return { lines, multiplier: round(total / SLOT_LINES.length) };
+}
+
+function drawSlotGrid(stream, offset) {
+    const grid = [];
+    let i = offset;
+    for (let reel = 0; reel < SLOT_REELS; reel += 1) {
+        const column = [];
+        for (let row = 0; row < SLOT_ROWS; row += 1) {
+            column.push(pickSlotSymbol(stream[i % stream.length]));
+            i += 1;
+        }
+        grid.push(column);
+    }
+    return { grid, next: i };
+}
+
+function slotScatterCount(grid) {
+    let count = 0;
+    for (const column of grid) for (const id of column) if (id === 'safe') count += 1;
+    return count;
+}
+
 function playSlots(fair, params, nonce, serverSeed) {
-    const stream = fairStream(serverSeed, nonce, 3);
-    const idx = stream.map(pickWeighted);
-    const reels = idx.map((i) => SLOT_SYMBOLS[i]);
-    const [a, b, c] = idx;
-    let multiplier = 0;
-    if (a === b && b === c) multiplier = SLOT_TRIPLE[a];
-    else if (a === b || b === c || a === c) multiplier = 1.5;
+    // A normal spin needs fifteen cells. The remaining floats are only drawn when the
+    // base game actually triggers a bonus; the indices are the same because every float
+    // is addressed as `nonce:i`.
+    const base = drawSlotGrid(fairStream(serverSeed, nonce, 15), 0);
+    const baseEval = evaluateSlotGrid(base.grid);
+    const scatters = slotScatterCount(base.grid);
+    const scatterPay = SLOT_SCATTER_PAYS[Math.min(scatters, 5)] || 0;
+    const baseMultiplier = round(baseEval.multiplier + scatterPay);
+
+    const freeSpins = { triggered: scatters >= 3, awarded: 0, spins: [], totalMultiplier: 0, stickyWilds: 0 };
+    if (scatters >= 3) {
+        const stream = fairStream(serverSeed, nonce, 15 * (SLOT_FREE_SPIN_CAP + 1));
+        freeSpins.awarded = SLOT_FREE_SPINS + Math.max(0, scatters - 3) * 2;
+        let remaining = freeSpins.awarded;
+        let played = 0;
+        let cursor = base.next;
+        const sticky = new Set();
+        while (remaining > 0 && played < SLOT_FREE_SPIN_CAP) {
+            const draw = drawSlotGrid(stream, cursor);
+            cursor = draw.next;
+            const grid = draw.grid.map((column) => column.slice());
+            for (const key of sticky) {
+                const [reel, row] = key.split(':').map(Number);
+                grid[reel][row] = 'wild';
+            }
+            for (let reel = 0; reel < SLOT_REELS; reel += 1) {
+                for (let row = 0; row < SLOT_ROWS; row += 1) {
+                    if (grid[reel][row] === 'wild') sticky.add(`${reel}:${row}`);
+                }
+            }
+            const evaluated = evaluateSlotGrid(grid);
+            const extra = slotScatterCount(grid) >= 3 ? 2 : 0;
+            if (extra) remaining = Math.min(SLOT_FREE_SPIN_CAP, remaining + extra);
+            freeSpins.spins.push({
+                index: played + 1,
+                grid,
+                lines: evaluated.lines,
+                scatterCount: slotScatterCount(grid),
+                retriggered: extra > 0,
+                win: evaluated.multiplier,
+                stickyWilds: sticky.size
+            });
+            freeSpins.totalMultiplier = round(freeSpins.totalMultiplier + evaluated.multiplier);
+            freeSpins.stickyWilds = sticky.size;
+            remaining -= 1;
+            played += 1;
+        }
+        freeSpins.awarded = freeSpins.spins.length;
+    }
+
+    const multiplier = round(baseMultiplier + freeSpins.totalMultiplier);
     const win = multiplier > 0;
-    return { win, reels, multiplier, payout: win ? multiplier : 0 };
+    return {
+        win,
+        // Kept for older receipts: the middle row is the old three-reel display.
+        reels: base.grid.map((column) => column[1]),
+        grid: base.grid,
+        lines: baseEval.lines,
+        scatterCount: scatters,
+        scatterPay,
+        baseMultiplier,
+        freeSpins: freeSpins.triggered ? freeSpins : { triggered: false },
+        multiplier,
+        payout: win ? multiplier : 0
+    };
 }
 
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const ROULETTE_NUMBER = round(EDGE_KEEP * 37); // 36.63 (P = 1/37)
 const ROULETTE_EVEN = round((EDGE_KEEP * 37) / 18); // 2.04 (P = 18/37, the zero loses)
-function playRoulette(fair, params) {
+
+// Hood roulette: the fast 15-pocket reel shown on the roulette page. One green "Hood"
+// pocket and fourteen numbered pockets (odds red, evens black) chosen by one float.
+// Payouts are 0.99 / probability, so the wheel keeps the same 1% edge.
+const HOOD_POCKETS = 15;
+const HOOD_RED = new Set([1, 3, 5, 7, 9, 11, 13]); // 7 red, 7 black
+const HOOD_RED_MULT = round(EDGE_KEEP * HOOD_POCKETS / 7); // 2.12
+const HOOD_HOOD_MULT = round(EDGE_KEEP * HOOD_POCKETS); // 14.85
+
+function hoodRouletteColor(pocket) {
+    if (pocket === 0) return 'hood';
+    return HOOD_RED.has(pocket) ? 'red' : 'black';
+}
+
+function playHoodRoulette(fair, params) {
     const pick = String(params.pick || '').toLowerCase();
-    const spin = Math.floor(fair * 37);
-    let win = false;
-    let multiplier = 0;
+    if (pick !== 'red' && pick !== 'black' && pick !== 'hood') {
+        return { error: 'Choose red, black or hood.' };
+    }
+    const spin = Math.floor(fair * HOOD_POCKETS);
+    const color = hoodRouletteColor(spin);
+    const win = color === pick;
+    const multiplier = pick === 'hood' ? HOOD_HOOD_MULT : HOOD_RED_MULT;
+    return {
+        win,
+        wheel: 'hood',
+        spin,
+        number: spin,
+        pick,
+        color,
+        multiplier,
+        payout: win ? multiplier : 0
+    };
+}
+
+/** One chip's outcome against a spun number: what it pays and whether it won. */
+function rouletteChip(pick, value, spin) {
     if (pick === 'number') {
-        const number = Number(params.number);
-        if (!Number.isInteger(number) || number < 0 || number > 36) return { error: 'Pick a number 0-36.' };
-        win = spin === number;
-        multiplier = ROULETTE_NUMBER;
-        return { win, spin, pick, number, multiplier, payout: win ? multiplier : 0 };
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 0 || n > 36) return { error: 'Pick a number 0-36.' };
+        return { win: spin === n, multiplier: ROULETTE_NUMBER };
     }
     if (pick === 'color') {
-        const color = String(params.color || '').toLowerCase();
-        if (color !== 'red' && color !== 'black') return { error: 'Choose red or black.' };
-        win = spin !== 0 && ((color === 'red') === ROULETTE_RED.has(spin));
-        multiplier = ROULETTE_EVEN;
-        return { win, spin, pick, color, multiplier, payout: win ? multiplier : 0 };
+        if (value !== 'red' && value !== 'black') return { error: 'Choose red or black.' };
+        const win = spin !== 0 && ((value === 'red') === ROULETTE_RED.has(spin));
+        return { win, multiplier: ROULETTE_EVEN };
     }
     if (pick === 'parity') {
-        const parity = String(params.parity || '').toLowerCase();
-        if (parity !== 'even' && parity !== 'odd') return { error: 'Choose even or odd.' };
-        win = spin !== 0 && ((parity === 'even') === (spin % 2 === 0));
-        multiplier = ROULETTE_EVEN;
-        return { win, spin, pick, parity, multiplier, payout: win ? multiplier : 0 };
+        if (value !== 'even' && value !== 'odd') return { error: 'Choose even or odd.' };
+        const win = spin !== 0 && ((value === 'even') === (spin % 2 === 0));
+        return { win, multiplier: ROULETTE_EVEN };
     }
     return { error: 'Unknown roulette pick.' };
+}
+
+/**
+ * One roulette spin, with one chip or many.
+ *
+ * A real board takes chips on several numbers and outside bets and spins once, so
+ * `params.bets` is a list of `{ pick, value, amount }`. `staked` and `return` are
+ * the chips' totals; `payout` is what the whole spin returned per dollar staked,
+ * which is what `playGame` books. The old one-chip shape (`pick`/`number`/`color`/
+ * `parity`) still settles, so rounds placed before this still verify.
+ */
+function playRoulette(fair, params) {
+    if (params && params.wheel === 'hood') return playHoodRoulette(fair, params);
+    const spin = Math.floor(fair * 37);
+    const list = Array.isArray(params && params.bets) ? params.bets : null;
+
+    if (!list || !list.length) {
+        const pick = String(params.pick || '').toLowerCase();
+        if (pick === 'number') {
+            const outcome = rouletteChip(pick, params.number, spin);
+            if (outcome.error) return outcome;
+            const number = Number(params.number);
+            return { win: outcome.win, spin, pick, number, multiplier: outcome.multiplier, payout: outcome.win ? outcome.multiplier : 0 };
+        }
+        if (pick === 'color') {
+            const outcome = rouletteChip(pick, String(params.color || '').toLowerCase(), spin);
+            if (outcome.error) return outcome;
+            const color = String(params.color || '').toLowerCase();
+            return { win: outcome.win, spin, pick, color, multiplier: outcome.multiplier, payout: outcome.win ? outcome.multiplier : 0 };
+        }
+        if (pick === 'parity') {
+            const outcome = rouletteChip(pick, String(params.parity || '').toLowerCase(), spin);
+            if (outcome.error) return outcome;
+            const parity = String(params.parity || '').toLowerCase();
+            return { win: outcome.win, spin, pick, parity, multiplier: outcome.multiplier, payout: outcome.win ? outcome.multiplier : 0 };
+        }
+        return { error: 'Unknown roulette pick.' };
+    }
+
+    if (list.length > 18) return { error: 'Place at most 18 chips on one spin.' };
+    const seen = new Set();
+    const bets = [];
+    let staked = 0;
+    let paid = 0;
+    for (const raw of list) {
+        const pick = String((raw && raw.pick) || '').toLowerCase();
+        const value = String(raw && raw.value != null ? raw.value : '').toLowerCase();
+        const amount = round(Number(raw && raw.amount));
+        if (!(amount >= 0.1)) return { error: 'Every chip must be at least $0.10.' };
+        const key = `${pick}:${value}`;
+        if (seen.has(key)) return { error: 'Only one chip can sit on each bet.' };
+        seen.add(key);
+        const outcome = rouletteChip(pick, value, spin);
+        if (outcome.error) return outcome;
+        const payout = outcome.win ? round(amount * outcome.multiplier) : 0;
+        staked = round(staked + amount);
+        paid = round(paid + payout);
+        bets.push({ pick, value, amount, win: outcome.win, multiplier: outcome.multiplier, payout });
+    }
+    // A chip on red and a chip on black covers every non-zero pocket (18/37 each
+    // pays as though 18/37 of the wheel were certain), which is a no-risk bet at
+    // these multipliers. One colour per spin fixes that.
+    if (seen.has('color:red') && seen.has('color:black')) {
+        return { error: 'Back one colour per spin, red or black.' };
+    }
+    return {
+        win: paid > staked,
+        wheel: 'standard',
+        spin,
+        bets,
+        staked,
+        return: paid,
+        multiplier: round(staked > 0 ? paid / staked : 0),
+        payout: round(staked > 0 ? paid / staked : 0)
+    };
 }
 
 // 16-segment wheel; zero segments are losses. Non-zero pays are scaled to a 1% edge.
@@ -443,14 +688,79 @@ function playRps(fair, params) {
     return { win, pick, cpu, outcome, multiplier: m, payout: win ? m : 0 };
 }
 
+// Cross the Road: cross up to ten lanes, one hazard per lane, and cash out at a chosen
+// lane. Each lane survives with probability p and pays (1/p) per lane, with the 1% edge
+// applied once at cash-out, so every cash-out lane has the same 99% return. Pre-committing
+// to a lane is what makes this a single-shot round: the server still resolves every lane
+// up to the target, and the player keeps the payout only if all of them were safe.
+const CROSS_ROAD_MODES = {
+    easy: { label: 'Easy', p: 0.9 },
+    medium: { label: 'Medium', p: 0.8 },
+    hard: { label: 'Hard', p: 0.65 },
+    daredevil: { label: 'Daredevil', p: 0.45 }
+};
+const CROSS_ROAD_LANES = 10;
+
+function crossRoadMultiplier(p, lane) {
+    return round(EDGE_KEEP * Math.pow(1 / p, lane));
+}
+
+function playCrossRoad(fair, params, nonce, serverSeed) {
+    const modeKey = String(params.mode || 'medium').toLowerCase();
+    const mode = CROSS_ROAD_MODES[modeKey] || CROSS_ROAD_MODES.medium;
+    const requested = Number(params.cashoutAt);
+    const target = Number.isFinite(requested)
+        ? Math.min(CROSS_ROAD_LANES, Math.max(1, Math.round(requested)))
+        : CROSS_ROAD_LANES;
+    const floats = fairStream(serverSeed, nonce, target);
+    const lanes = [];
+    let bustedAt = null;
+    for (let i = 0; i < target; i += 1) {
+        const safe = floats[i] < mode.p;
+        lanes.push({
+            lane: i + 1,
+            safe,
+            hazard: !safe,
+            multiplier: crossRoadMultiplier(mode.p, i + 1)
+        });
+        if (!safe) {
+            bustedAt = i + 1;
+            break;
+        }
+    }
+    const crossed = bustedAt === null;
+    const multiplier = crossed ? crossRoadMultiplier(mode.p, target) : 0;
+    return {
+        win: crossed,
+        mode: modeKey,
+        modeLabel: mode.label,
+        survival: mode.p,
+        target,
+        lanes,
+        bustedAt,
+        survived: crossed ? target : Math.max(0, bustedAt - 1),
+        multiplier,
+        payout: multiplier,
+        ladder: Array.from({ length: CROSS_ROAD_LANES }, (_, i) => ({
+            lane: i + 1,
+            multiplier: crossRoadMultiplier(mode.p, i + 1)
+        }))
+    };
+}
+
 // ------------------------------------------------------------------ play
 
-async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }) {
+async function playGame(userId, { game, bet, params = {}, clientSeed, commitId, currency = 'USD' }) {
     const config = GAMES[game];
     if (!config) return { error: 'Unknown game.' };
+    const walletCurrency = casinoWallet.normalizeCurrency(currency);
+    if (!walletCurrency) return { error: 'That currency is not available for play.' };
     const wager = Number(bet);
     if (!Number.isFinite(wager) || wager < config.min || wager > config.max) {
-        return { error: `Bet must be between $${config.min} and $${config.max}.` };
+        return {
+            error: `Bet must be between $${config.min} and $${config.max}.`,
+            limits: limits.describeLimits()
+        };
     }
     const hasCommit = commitId !== undefined && commitId !== null && commitId !== '';
     const commitNumber = hasCommit ? Number(commitId) : null;
@@ -489,7 +799,7 @@ async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }
             serverSeedHash = row.server_seed_hash;
             usedCommitId = Number(row.id);
         } else {
-            serverSeed = crypto.randomBytes(32).toString('hex');
+            serverSeed = createServerSeed(game);
             nonce = crypto.randomBytes(8).toString('hex');
             finalClientSeed = clientSeed && typeof clientSeed === 'string' && clientSeed.length > 0
                 ? clientSeed
@@ -513,6 +823,8 @@ async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }
         else if (game === 'sic_bo') result = playSicBo(fair, params, nonce, serverSeed);
         else if (game === 'baccarat') result = playBaccarat(fair, params, nonce, serverSeed);
         else if (game === 'rps') result = playRps(fair, params);
+        else if (game === 'cross_road') result = playCrossRoad(fair, params, nonce, serverSeed);
+        else if (game === 'outlaw_hoodies' || game === 'candyhood') result = playSlots(fair, params, nonce, serverSeed);
         else result = { error: 'Unknown game.' };
 
         if (result.error) {
@@ -520,34 +832,68 @@ async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }
             return result;
         }
 
-        const payout = round(wager * result.payout);
+        // A multi-chip roulette spin returns what its chips add up to, so the total
+        // sent has to be the total on the table: a mismatch would debit one amount
+        // and book the result of another.
+        if (game === 'roulette' && Array.isArray(result.bets)) {
+            if (Math.abs(round(result.staked) - wager) > 0.009) {
+                await client.query('ROLLBACK');
+                return { error: 'The chips do not add up to the bet total.' };
+            }
+        }
+        // The cap is applied to the money, not to the multiplier: a $5,000 spin at 36x pays
+        // the $10,000 maximum, and the round records that it was capped so the receipt can
+        // say so instead of appearing to have miscalculated the multiplier.
+        const uncappedPayout = round(wager * result.payout);
+        const payout = limits.capWin(uncappedPayout);
+        const capped = payout < uncappedPayout;
         const net = round(payout - wager);
 
-        const debit = await client.query(
-            'UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1 RETURNING balance',
-            [wager, userId]
-        );
-        if (!debit.rows.length) {
+        const debit = await casinoWallet.debit(client, userId, walletCurrency, wager);
+        if (!debit.ok) {
             await client.query('ROLLBACK');
-            return { error: 'Insufficient balance.' };
+            return { error: debit.error };
         }
-        let balance = Number(debit.rows[0].balance);
+        let walletState = debit.state;
+        let coinPayout = 0;
         if (payout > 0) {
-            const credit = await client.query(
-                'UPDATE users SET balance = balance + $1 WHERE id = $2 RETURNING balance',
-                [payout, userId]
-            );
-            balance = Number(credit.rows[0].balance);
+            coinPayout = casinoWallet.roundCoin(payout * debit.rate);
+            walletState = await casinoWallet.credit(client, userId, walletCurrency, payout, debit.rate);
         }
+        // `multiplier` on a settled bet is what the bet actually paid, which is
+        // `result.payout` (plinko pays a sub-1 bucket, a push pays 1x, a loss pays
+        // 0x). It used to store the game's *potential* multiplier, so a losing
+        // 36.63x number bet sat in "High wins" at 36.63x with a $0 payout and the
+        // live table painted it green. `detail` keeps the game's own multiplier,
+        // which is what the verifier recomputes, so proofs are unchanged.
+        const paidMultiplier = round(capped && wager > 0 ? payout / wager : result.payout);
         const insertResult = await client.query(
             `INSERT INTO casino_bets
-                (user_id, game, bet, payout, multiplier, win, detail, server_seed, server_seed_hash, client_seed, nonce)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                (user_id, game, bet, payout, multiplier, win, detail, server_seed, server_seed_hash, client_seed, nonce, currency, coin_bet, coin_payout)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              RETURNING bet_number`,
-            [userId, game, wager, payout, result.multiplier, result.win, JSON.stringify(result),
-                serverSeed, serverSeedHash, finalClientSeed, nonce]
+            [userId, game, wager, payout, paidMultiplier, result.win,
+                JSON.stringify(capped
+                    ? { ...result, capped: true, maxWin: limits.MAX_WIN, uncappedPayout }
+                    : result),
+                serverSeed, serverSeedHash, finalClientSeed, nonce,
+                walletCurrency, debit.coinAmount, coinPayout]
         );
         const betNumber = insertResult.rows[0].bet_number;
+
+        // Wagering is what levels are built on. Every settled bet awards 1 XP per $1
+        // staked (floor), keyed to the bet number so a retried request cannot double it.
+        // Without this, XP only ever came from deposits and the level bar never moved.
+        const wagerXp = Math.floor(wager);
+        await levels.awardXp(
+            userId,
+            levels.XP_SOURCES.WAGER,
+            wagerXp,
+            `bet:${betNumber}`,
+            `Wagered $${wager.toFixed(2)} on ${config.name}`,
+            client,
+            wager
+        );
 
         if (usedCommitId) {
             await client.query(
@@ -566,8 +912,18 @@ async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }
             net,
             win: result.win,
             push: result.push || false,
-            multiplier: result.multiplier,
-            balance: round(balance),
+            multiplier: paidMultiplier,
+            // `balance` stays the cash figure the rest of the app has always read. The game
+            // also receives the ledger it actually staked, which is what its header shows when
+            // the player selected a coin.
+            balance: walletState.cashBalance,
+            playBalance: walletState.fiatBalance,
+            currency: walletState.currency,
+            currencyBalance: walletState.coinBalance,
+            currencyFiatBalance: walletState.fiatBalance,
+            coinPayout,
+            capped,
+            maxWin: limits.MAX_WIN,
             result,
             verification: {
                 serverSeed,
@@ -593,8 +949,8 @@ async function playGame(userId, { game, bet, params = {}, clientSeed, commitId }
  * settled. The caller gets its hash, which is what the player sees (and can keep) before
  * wagering.
  */
-async function createCommit(userId, clientSeed) {
-    const serverSeed = crypto.randomBytes(32).toString('hex');
+async function createCommit(userId, clientSeed, game) {
+    const serverSeed = createServerSeed(game || 'casino');
     const serverSeedHash = seedHash(serverSeed);
     const nonce = crypto.randomBytes(8).toString('hex');
     const finalClientSeed = clientSeed && typeof clientSeed === 'string' && clientSeed.length > 0

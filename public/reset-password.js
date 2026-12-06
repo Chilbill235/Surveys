@@ -18,7 +18,7 @@
  * sent to sign in and returned here afterwards, which is better than a page that explains
  * the next step in prose.
  */
-const SESSION_KEY = 'offerNetworkSessionToken';
+const SESSION_KEY = 'hoodbitsCasinoSession';
 // Cleared alongside the token on the reset page. `app.js` writes it at sign-in and reads it
 // to pre-fill the contact form, so a stale copy would outlive the session the reset revoked.
 const EMAIL_KEY = 'hoodbitsEmail';

@@ -107,7 +107,7 @@ async function setUserAccountStatus(userId, status, reason = null) {
                 banned: {
                     tone: 'error',
                     title: 'Account banned',
-                    message: 'Your account has been banned. You can no longer access offers, surveys, deposits, or withdrawals. Contact support if you believe this is a mistake.'
+                    message: 'Your account has been banned. You can no longer access the casino, deposits, or withdrawals. Contact support if you believe this is a mistake.'
                 },
                 frozen: {
                     tone: 'warning',
@@ -166,12 +166,12 @@ function isWithdrawalCreationPath(path) {
  * Placed after `requireAuth`, so req.user.id is available.
  *
  * Rules:
- * - 'banned'              †’ respond 403 for any request (site access denied).
- * - 'frozen'              †’ block all mutating methods (POST/PUT/PATCH/DELETE),
+ * - 'banned'              ï¿½ï¿½ respond 403 for any request (site access denied).
+ * - 'frozen'              ï¿½ï¿½ block all mutating methods (POST/PUT/PATCH/DELETE),
  *                            except withdrawal creation when the user has a
  *                            positive balance.
- * - 'under_investigation' †’ same as frozen.
- * - 'active'              †’ allow everything.
+ * - 'under_investigation' ï¿½ï¿½ same as frozen.
+ * - 'active'              ï¿½ï¿½ allow everything.
  *
  * Read-only GET requests are always allowed for restricted users so they can
  * view the site; they just cannot perform actions.
@@ -199,7 +199,7 @@ async function checkAccountStatus(req, res, next) {
     }
 
     const isRestricted = status === 'frozen' || status === 'under_investigation';
-    if (!isRestricted) return next(); // active †’ allow everything
+    if (!isRestricted) return next(); // active ï¿½ï¿½ allow everything
 
     // Read-only requests are always allowed for restricted users.
     const method = (req.method || '').toUpperCase();

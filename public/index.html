@@ -7,11 +7,13 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Play provably-fair crypto casino games and cash out instantly.">
     <title>Casino | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261204-05">
-    <link rel="stylesheet" href="/fairness-ui.css?v=20261204-01">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
-<link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
-<link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261206-55">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261205-07">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261206-55">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261207-06">
+    <link rel="stylesheet" href="/casino-bonus.css?v=20261206-70">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+<link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
@@ -20,7 +22,7 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-<script src="/clock.js" defer></script>
+<script src="/clock.js?v=20261205-02" defer></script>
     <script src="/session-gate.js" defer></script>
     <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
      the two execute in document order, so loading it first means `playNotificationSound` is
@@ -31,15 +33,18 @@
 <script src="/crypto-icons.js" defer></script>
 <script src="/dark-select.js" defer></script>
 <script src="/cashier-modal.js" defer></script>
-<script src="/app.js" defer></script>
-<script src="/fairness-core.js" defer></script>
-<script src="/casino.js?v=20261204-01" defer></script>
+<script src="/app.js?v=20261207-04" defer></script>
+<script src="/site-sidebar.js?v=20261206-49" defer></script>
+<script src="/fairness-core.js?v=20261207-04" defer></script>
+<script src="/game-card-artwork.js?v=20261207-03" defer></script>
+    <script src="/casino.js?v=20261207-03" defer></script>
+    <script src="/casino-bonus.js?v=20261207-03" defer></script>
 <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
 </head>
 <body class="has-action-bar" data-page="casino" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
-    <header class="topbar">
+    <header class="topbar casino-topbar">
         <a class="brand" href="/casino/originals" aria-label="Hoodbits home">
             <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36">
                 <defs>
@@ -70,11 +75,9 @@
             <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
-        <div class="account-tools">
-             <!-- The identity first, then the bell, then the signed-out-only action. Same
-                  order as the account page's header, deliberately: the two pages share this
-                  cluster's markup so a visitor who signs out of one and back into the other
-                  finds the controls in the same place. -->
+        <div class="topbar-wallet">
+             <!-- Compatibility avatar node for the shared account renderer; the visible
+                  profile trigger stays with the right-side tools. -->
              <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
                  <defs>
                      <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
@@ -135,13 +138,16 @@
                           </button>
                           </div>
                  </div>
-                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M16 13h2"/></svg><span>Cashier</span></button>
              </div>
+                </div>
+
+<div class="account-tools">
              <!-- The account menu. Same markup and behaviour as the account page, so the
                   identity a visitor sees is identical wherever they are and the only way to
                   sign out is the same place on both. Previously this page had a bare brand
                   mark and a header button that relabelled itself to "Sign out", which meant
-                  signing in on Offers showed no name or picture at all -- the profile was
+                  signing in on the casino showed no name or picture at all -- the profile was
                   only ever read on the account page. -->
              <div class="account-menu" id="account-menu" hidden>
                   <button type="button" class="account-menu-trigger" id="account-menu-trigger"
@@ -160,6 +166,7 @@
                       <span class="account-menu-identity">
                           <span class="account-menu-name" id="account-menu-name">Your account</span>
                           <span class="account-menu-email" id="account-menu-email"></span>
+                          <span class="account-menu-trigger-level" id="account-menu-trigger-level" hidden></span>
                       </span>
                       <span class="account-menu-caret" aria-hidden="true"></span>
                   </button>
@@ -186,23 +193,31 @@
                             </div>
                         </div>
                         <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-info">
-                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            <div class="account-menu-level-heading">
+                                <div class="account-menu-level-identity">
+                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
+                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                </div>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
+                            </div>
+                            <div class="account-menu-level-progress-labels">
+                                <span id="account-menu-level-current-label">Level —</span>
+                                <span id="account-menu-level-next-label">Level —</span>
                             </div>
                             <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
                             </div>
                             <div class="account-menu-level-meta">
-                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
-                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                                <span id="account-menu-level-progress-copy">— / — XP</span>
+                                <span id="account-menu-level-progress-percent">—% complete</span>
                             </div>
+                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
                     <a class="account-menu-item" id="account-menu-settings" href="/account/settings" role="menuitem">Settings</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
-                    <a class="account-menu-item" id="account-menu-offers" href="/casino/originals" role="menuitem">Casino</a>
+                    <a class="account-menu-item" id="account-menu-casino" href="/casino/originals" role="menuitem">Casino</a>
                      <div class="account-menu-divider" role="separator"></div>
                      <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
                  </div>
@@ -230,13 +245,16 @@
                  </div>
              </div>
              <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
+             <button class="button button-ghost button-square casino-header-chat"
+                     type="button" data-helpdesk-trigger aria-label="Open support chat">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                     <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5Z"/>
+                 </svg>
+             </button>
              <!--
-                  Deposit and Withdraw used to live here too, as a second copy of the pair
-                  now in the balance card below. They were hidden below 720px to make room
-                  for the account menu, which left the header with a pair of buttons that
-                  appeared and vanished with the width and a balance block that overflowed
-                  the viewport at 768px. One copy, in the card, on every screen. The narrow
-                  action bar at the foot of the page mirrors the card's pair.
+                  The mobile action bar remains the thumb-reachable wallet entry point on
+                  narrow screens; this right-side cluster is reserved for profile and tools.
               -->
         </div>
     </header>
@@ -276,6 +294,7 @@
             <h2 class="site-footer-heading">Menu</h2>
             <a href="/casino/originals">Home</a>
             <a href="/casino/originals">Casino</a>
+            <a href="/leaderboard">Leaderboard</a>
             <a href="/account">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
@@ -370,7 +389,7 @@
     <label class="form-label" for="account-username">Username</label>
     <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
            autocomplete="username" spellcheck="false" autocapitalize="off"
-           pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint">
+           pattern="[A-Za-z0-9_\-]{3,20}" aria-describedby="account-username-hint">
     <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
 </div>
 
@@ -430,6 +449,13 @@
                 </button>
             </div>
             <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+
+            <div class="auth-row" id="account-2fa-row" hidden>
+                <label class="form-label" for="account-2fa-code">Authenticator code</label>
+                <input class="form-control" id="account-2fa-code" type="text" inputmode="numeric"
+                       autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+                <p class="field-hint">Open your authenticator app and enter the current six-digit code.</p>
+            </div>
 
             <p id="account-message" class="form-message" role="status"></p>
             <button class="button button-accent button-wide" id="connect-submit" type="submit">Sign in</button>
@@ -614,7 +640,7 @@
                                 <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
                             </div>
                             <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
-                                <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" src="" alt="" aria-hidden="true">
+                                <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" alt="" aria-hidden="true">
                                 <span class="cashier-conversion-label">‰ˆ</span>
                                 <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
                             </div>
@@ -687,11 +713,6 @@
                         </button>
                     </div>
                 </form>
-
-                <div class="cashier-tip-history" id="cashier-tip-history" hidden>
-                    <h3 class="cashier-history-title">Your tips</h3>
-                    <div id="cashier-tip-history-list" class="cashier-history-list">Loading tips...</div>
-                </div>
             </div>
 
             <!-- Redeem Panel -->
@@ -743,7 +764,7 @@
                 <label class="wallet-setting">
                     <span class="wallet-setting-text">
                         <span class="wallet-setting-name">Show USD value</span>
-                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
+                        <span class="wallet-setting-note">Read each crypto balance in dollars instead of its own units.</span>
                     </span>
                     <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
                 </label>

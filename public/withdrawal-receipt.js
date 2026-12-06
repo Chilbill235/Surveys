@@ -15,7 +15,7 @@
  * owner-scoped endpoint, so it cannot show a withdrawal that is not the signed-in user's.
  */
 
-const sessionKey = 'offerNetworkSessionToken';
+const sessionKey = 'hoodbitsCasinoSession';
 
 /** True once nothing more can change about this withdrawal. */
 const terminalStatuses = new Set(['paid', 'failed', 'cancelled', 'expired', 'refunded']);

@@ -4,13 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0a1018" media="(prefers-color-scheme: light)">
     <meta name="robots" content="noindex, nofollow">
     <meta name="description" content="Sign in to your Hoodbits account.">
     <title>Sign in | Hoodbits</title>
     <link rel="stylesheet" href="/style.css">
-    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
-    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/auth-ui.css">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png">
     <link rel="icon" href="/icon-192.png" type="image/png">
@@ -19,7 +20,7 @@
     <script src="/session-gate.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
-    <script src="/clock.js" defer></script>
+    <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/passkey-shared.js" defer></script>
     <script src="/passkeys.js" defer></script>
 </head>
@@ -27,159 +28,226 @@
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
     <main class="login-shell">
-        <a class="brand login-brand" href="/casino/originals" aria-label="Hoodbits home">
-            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="56" height="56">
-                <defs>
-                    <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stop-color="#4ade80"/>
-                        <stop offset="0.5" stop-color="#10b981"/>
-                        <stop offset="1" stop-color="#059669"/>
-                    </linearGradient>
-                    <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
-                        <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
-                        <stop offset="1" stop-color="#059669" stop-opacity="0"/>
-                    </radialGradient>
-                </defs>
-                <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
-                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
-                <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
-                <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
-                <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
-                <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
-                <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
-                <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
-            </svg>
-            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
-        </a>
+        <aside class="login-aside" aria-label="About Hoodbits">
+            <a class="brand login-brand" href="/casino/originals" aria-label="Hoodbits home">
+                <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="60" height="60">
+                    <defs>
+                        <linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#4ade80"/>
+                            <stop offset="0.5" stop-color="#10b981"/>
+                            <stop offset="1" stop-color="#059669"/>
+                        </linearGradient>
+                        <radialGradient id="hb-glow" cx="50%" cy="50%" r="50%">
+                            <stop offset="0" stop-color="#34d399" stop-opacity="0.4"/>
+                            <stop offset="1" stop-color="#059669" stop-opacity="0"/>
+                        </radialGradient>
+                    </defs>
+                    <circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/>
+                    <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/>
+                    <rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/>
+                    <text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+                    <circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/>
+                    <circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/>
+                    <circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/>
+                    <circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/>
+                </svg>
+                <span class="login-brand-name">hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+            </a>
 
-        <form class="login-card" id="account-form" novalidate>
-            <div class="login-heading">
-                <p class="eyebrow">Account</p>
-                <h1 id="account-title">Welcome back</h1>
-                <p class="body-text is-muted" id="account-subtitle">Sign in to play, deposit, and cash out instantly.</p>
+            <div class="login-hero">
+                <p class="eyebrow">Provably fair casino</p>
+                <h2 class="login-hero-title">Play with confidence.<br><span>Cash out on your terms.</span></h2>
+                <p class="login-hero-copy">Instant crypto payouts, transparent odds, and every round verifiable on your own device.</p>
+
+                <ul class="login-perks">
+                    <li class="login-perk">
+                        <span class="login-perk-icon" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        </span>
+                        <span class="login-perk-text">
+                            <strong>Provably fair</strong>
+                            <span>Commit-reveal seeds you can check after every bet.</span>
+                        </span>
+                    </li>
+                    <li class="login-perk">
+                        <span class="login-perk-icon" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                        </span>
+                        <span class="login-perk-text">
+                            <strong>Instant payouts</strong>
+                            <span>Withdraw to your wallet as soon as you win.</span>
+                        </span>
+                    </li>
+                    <li class="login-perk">
+                        <span class="login-perk-icon" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+                        </span>
+                        <span class="login-perk-text">
+                            <strong>99% RTP</strong>
+                            <span>A flat 1% house edge across every original game.</span>
+                        </span>
+                    </li>
+                </ul>
             </div>
 
-            <div class="auth-mode" role="tablist" aria-label="Account access">
-                <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
-                <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
+            <div class="login-aside-foot">
+                <span class="login-status"><span class="login-status-dot" aria-hidden="true"></span>All systems operational</span>
+                <a class="login-fair-link" href="/fairness">
+                    How fairness works
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </a>
             </div>
+        </aside>
 
-            <!-- Registration-only fields -->
-            <div class="auth-row" id="account-username-row" hidden>
-                <label class="form-label" for="account-username">Username</label>
-                <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
-                       autocomplete="username" spellcheck="false" autocapitalize="off"
-                       pattern="[A-Za-z0-9_\-]{3,32}" aria-describedby="account-username-hint" placeholder="Choose a username">
-                <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
-            </div>
+        <div class="login-panel">
+            <form class="login-card" id="account-form" novalidate>
+                <div class="login-heading">
+                    <p class="eyebrow">Account</p>
+                    <h1 id="account-title">Welcome back</h1>
+                    <p class="body-text is-muted" id="account-subtitle">Sign in to see your balance, play the originals, and move money.</p>
+                </div>
 
-            <!-- Email/Username field -->
-            <div class="auth-row">
-                <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
-                <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
-                       maxlength="254" spellcheck="false" autocapitalize="off"
-                       placeholder="you@example.com" required>
-            </div>
+                <div class="auth-mode" role="tablist" aria-label="Account access">
+                    <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
+                    <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
+                </div>
 
-            <!-- Password field with toggle -->
-            <div class="auth-row">
-                <label class="form-label" for="account-password" id="account-password-label">Password</label>
-                <div class="auth-password">
-                    <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required placeholder="Enter your password">
-                    <button class="auth-password-toggle" id="account-password-toggle" type="button"
-                            aria-pressed="false" aria-controls="account-password" aria-label="Show password">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
-                        </svg>
+                <!-- Provider sign-in. The buttons are revealed only for providers this
+                     deployment has credentials for, and they read the same mode the form is
+                     in, so "Continue with Google" becomes "Sign up with Google" on the
+                     create-account tab. -->
+                <div class="oauth-buttons" id="oauth-buttons" hidden>
+                    <button type="button" class="oauth-button is-google" data-oauth-provider="google">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.4a12 12 0 0 0 0 11l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
+                        <span class="oauth-label">Continue with Google</span>
+                    </button>
+                    <button type="button" class="oauth-button is-x" data-oauth-provider="x">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.4L6.4 22H3.3l7.3-8.3L2.6 2h6.4l4.4 5.9L18.9 2zm-1.1 18.1h1.7L7.9 3.8H6.1l11.7 16.3z"/></svg>
+                        <span class="oauth-label">Continue with X</span>
                     </button>
                 </div>
-                <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
-            </div>
+                <p class="oauth-note" id="oauth-note" hidden>Provider sign-in uses the email on the account. Sign in first if you want to link a provider.</p>
+                <div class="oauth-divider" id="oauth-divider" hidden><span>or use email</span></div>
 
-            <!-- Referral section (shown in create account mode) -->
-            <div class="auth-row auth-referral" id="account-referral-row" hidden>
-                <label class="check-row referral-check" for="account-has-referral">
-                    <input type="checkbox" id="account-has-referral">
-                    <span class="check-label">
-                        <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                        </svg>
-                        <span>I have a referral code</span>
-                    </span>
-                </label>
-                <div class="auth-referral-field" id="account-referral-field" hidden>
-                    <label class="form-label" for="account-referral">Referral code</label>
-                    <input class="form-control" id="account-referral" type="text" maxlength="17"
-                           autocomplete="off" spellcheck="false" autocapitalize="off"
-                           placeholder="Enter referral code" aria-describedby="account-referral-hint">
-                    <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
+                <!-- Registration-only fields -->
+                <div class="auth-row" id="account-username-row" hidden>
+                    <label class="form-label" for="account-username">Username</label>
+                    <input class="form-control" id="account-username" type="text" minlength="3" maxlength="20"
+                           autocomplete="username" spellcheck="false" autocapitalize="off"
+                           pattern="[A-Za-z0-9_\-]{3,20}" aria-describedby="account-username-hint" placeholder="Choose a username">
+                    <p class="field-hint" id="account-username-hint">3-20 characters. You cannot change this later.</p>
                 </div>
-            </div>
 
-            <!-- Terms checkbox (shown in create account mode) -->
-            <div class="auth-row" id="account-terms-row" hidden>
-                <label class="check-row terms-check" for="account-terms">
-                    <input type="checkbox" id="account-terms" required>
-                    <span class="check-label">
-                        <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="M9 12l2 2 4-4"/>
-                        </svg>
-                        <span>I agree to the <a href="/terms" data-legal-doc="terms">Terms &amp; Conditions</a> and <a href="/privacy" data-legal-doc="privacy">Privacy Policy</a></span>
-                    </span>
-                </label>
-            </div>
-
-            <p id="account-message" class="form-message" role="status"></p>
-
-            <button class="button button-accent button-wide button-lg" id="connect-submit" type="submit">
-                <span class="btn-text">Sign in</span>
-                <span class="btn-loader" hidden>
-                    <svg class="spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" fill="none" stroke-dasharray="31.4 31.4" stroke-linecap="round">
-                            <animateTransform attributeName="transform" type="rotate" dur="1s" from="0 12 12" to="360 12 12" repeatCount="indefinite"/>
-                        </circle>
-                    </svg>
-                </span>
-            </button>
-
-            <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>
-
-            <!-- Passkey sign-in -->
-            <div class="passkey-entry" id="passkey-entry" hidden>
-                <div class="passkey-divider"><span>or</span></div>
-                <button class="button button-ghost button-wide passkey-button" id="passkey-signin" type="button">
-                    <span class="passkey-glyph" aria-hidden="true"></span>
-                    <span id="passkey-signin-label">Sign in with a passkey</span>
-                </button>
-                <p class="passkey-note" id="passkey-note">Face ID, Touch ID, or your device screen lock.</p>
-            </div>
-
-            <!-- Email verification step -->
-            <div id="verify-step" class="verify-step" hidden>
-                <p class="verify-title">Confirm your email</p>
-                <p class="verify-copy">
-                    We sent a 6-digit code to <strong id="verify-email">your address</strong>.
-                    <span id="verify-expiry"></span>
-                </p>
-                <label class="visually-hidden" for="verify-code">6-digit confirmation code</label>
-                <input class="form-control verify-code" id="verify-code" type="text"
-                       inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
-                       maxlength="6" placeholder="000000" spellcheck="false">
-                <p id="verify-message" class="form-message" role="status"></p>
-                <button class="button button-accent button-wide" id="verify-submit" type="button">Confirm email</button>
-                <div class="verify-actions">
-                    <button class="link-button" id="verify-resend" type="button">Send a new code</button>
-                    <button class="link-button" id="verify-magic-link" type="button">Send me a magic link instead</button>
-                    <button class="link-button" id="verify-back" type="button">Use a different email</button>
+                <!-- Email/Username field -->
+                <div class="auth-row">
+                    <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
+                    <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
+                           maxlength="254" spellcheck="false" autocapitalize="off"
+                           placeholder="you@example.com or yourusername" required>
                 </div>
-            </div>
-        </form>
 
-        <p class="login-foot">
-            <a href="/casino/originals">Back to Hoodbits</a>
-        </p>
+                <!-- Password field with toggle -->
+                <div class="auth-row">
+                    <label class="form-label" for="account-password" id="account-password-label">Password</label>
+                    <div class="auth-password">
+                        <input class="form-control" id="account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required placeholder="Enter your password">
+                        <button class="auth-password-toggle" id="account-password-toggle" type="button"
+                                aria-pressed="false" aria-controls="account-password" aria-label="Show password">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+                </div>
+
+                <div class="auth-row" id="account-2fa-row" hidden>
+                    <label class="form-label" for="account-2fa-code">Authenticator code</label>
+                    <input class="form-control" id="account-2fa-code" type="text" inputmode="numeric"
+                           autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+                    <p class="field-hint">Open your authenticator app and enter the current six-digit code.</p>
+                </div>
+
+                <!-- Referral section (shown in create account mode) -->
+                <div class="auth-row auth-referral" id="account-referral-row" hidden>
+                    <label class="check-row referral-check" for="account-has-referral">
+                        <input type="checkbox" id="account-has-referral">
+                        <span class="check-label">
+                            <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                            </svg>
+                            <span>I have a referral code</span>
+                        </span>
+                    </label>
+                    <div class="auth-referral-field" id="account-referral-field" hidden>
+                        <label class="form-label" for="account-referral">Referral code</label>
+                        <input class="form-control" id="account-referral" type="text" maxlength="17"
+                               autocomplete="off" spellcheck="false" autocapitalize="off"
+                               placeholder="Enter referral code" aria-describedby="account-referral-hint">
+                        <p class="field-hint" id="account-referral-hint">The code from the account that referred you.</p>
+                    </div>
+                </div>
+
+                <!-- Terms checkbox (shown in create account mode) -->
+                <div class="auth-row" id="account-terms-row" hidden>
+                    <label class="check-row terms-check" for="account-terms">
+                        <input type="checkbox" id="account-terms" required>
+                        <span class="check-label">
+                            <svg class="check-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                <path d="M9 12l2 2 4-4"/>
+                            </svg>
+                            <span>I agree to the <a href="/terms" data-legal-doc="terms">Terms &amp; Conditions</a> and <a href="/privacy" data-legal-doc="privacy">Privacy Policy</a></span>
+                        </span>
+                    </label>
+                </div>
+
+                <p id="account-message" class="form-message" role="status"></p>
+
+                <button class="button button-accent button-wide button-lg connect-submit" id="connect-submit" type="submit">Sign in</button>
+
+                <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>
+
+                <!-- Passkey sign-in -->
+                <div class="passkey-entry" id="passkey-entry" hidden>
+                    <div class="passkey-divider"><span>or continue with</span></div>
+                    <button class="button button-ghost button-wide passkey-button" id="passkey-signin" type="button">
+                        <span class="passkey-glyph" aria-hidden="true"></span>
+                        <span id="passkey-signin-label">Sign in with a passkey</span>
+                    </button>
+                    <p class="passkey-note" id="passkey-note">Face ID, Touch ID, or your device screen lock.</p>
+                </div>
+
+                <!-- Email verification step -->
+                <div id="verify-step" class="verify-step" hidden>
+                    <p class="verify-title">Confirm your email</p>
+                    <p class="verify-copy">
+                        We sent a 6-digit code to <strong id="verify-email">your address</strong>.
+                        <span id="verify-expiry"></span>
+                    </p>
+                    <label class="visually-hidden" for="verify-code">6-digit confirmation code</label>
+                    <input class="form-control verify-code" id="verify-code" type="text"
+                           inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+                           maxlength="6" placeholder="000000" spellcheck="false">
+                    <p id="verify-message" class="form-message" role="status"></p>
+                    <button class="button button-accent button-wide" id="verify-submit" type="button">Confirm email</button>
+                    <div class="verify-actions">
+                        <button class="link-button" id="verify-resend" type="button">Send a new code</button>
+                        <button class="link-button" id="verify-magic-link" type="button">Send me a magic link instead</button>
+                        <button class="link-button" id="verify-back" type="button">Use a different email</button>
+                    </div>
+                </div>
+            </form>
+        </div>
     </main>
+
+    <p class="login-foot">
+        <a href="/casino/originals">Back to Hoodbits</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/terms">Terms</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/privacy">Privacy</a>
+    </p>
 
     <dialog class="legal-modal" id="legal-modal" aria-labelledby="legal-modal-title">
         <div class="dialog-panel legal-modal-panel">
@@ -208,4 +276,3 @@
     </dialog>
 </body>
 </html>
-

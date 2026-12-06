@@ -1,0 +1,266 @@
+/* Crypto bonus hub ------------------------------------------------------- */
+.casino-bonus-hub {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 8px 0 4px;
+}
+.cbh-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.cbh-head h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+}
+.cbh-head p {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+.cbh-head-actions { display: flex; align-items: center; gap: 8px; }
+.cbh-balance {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.cbh-balance strong { color: var(--heading); font-size: 0.98rem; font-variant-numeric: tabular-nums; }
+.cbh-refresh {
+    width: 36px; height: 36px;
+    display: grid; place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    cursor: pointer;
+}
+.cbh-refresh:hover { border-color: var(--accent); color: var(--accent); }
+.cbh-refresh svg { width: 16px; height: 16px; }
+.cbh-refresh.is-busy svg { animation: cbh-spin 0.9s linear infinite; }
+
+.cbh-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+}
+.cbh-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background:
+        radial-gradient(120% 100% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+        var(--surface);
+    overflow: hidden;
+}
+.cbh-card::after {
+    content: '';
+    position: absolute;
+    inset: auto -30% -60% auto;
+    width: 140px; height: 140px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
+    pointer-events: none;
+}
+.cbh-card-top { display: flex; align-items: center; gap: 8px; }
+.cbh-icon {
+    width: 34px; height: 34px;
+    display: grid; place-items: center;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+    font-size: 1rem;
+    flex: none;
+}
+.cbh-title { margin: 0; font-size: 0.92rem; font-weight: 800; letter-spacing: -0.01em; }
+.cbh-copy { margin: 0; color: var(--muted); font-size: 0.76rem; line-height: 1.35; min-height: 2.1em; }
+.cbh-figure { font-size: 1.3rem; font-weight: 900; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.cbh-figure small { font-size: 0.62rem; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.cbh-meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.68rem; color: var(--muted); }
+.cbh-chip {
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+}
+.cbh-chip.is-live { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+.cbh-btn {
+    margin-top: auto;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    background: var(--accent);
+    color: #04130d;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: filter 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+.cbh-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.cbh-btn:active:not(:disabled) { transform: translateY(1px); }
+.cbh-btn:disabled { cursor: default; opacity: 0.55; }
+.cbh-btn.is-quiet {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--ink-soft);
+}
+.cbh-btn.is-done {
+    background: transparent;
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+}
+.cbh-input {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--heading);
+    font: inherit;
+    font-size: 0.82rem;
+}
+.cbh-input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 1px; }
+
+.cbh-progress {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+}
+.cbh-progress > span {
+    display: block;
+    height: 100%;
+    width: var(--cbh-progress, 0%);
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #22d3ee));
+    transition: width 0.4s ease;
+}
+.cbh-mission { display: flex; flex-direction: column; gap: 5px; }
+.cbh-mission + .cbh-mission { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.cbh-mission-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.74rem; }
+.cbh-mission-head strong { font-weight: 700; }
+.cbh-mission-head span { color: var(--muted); }
+.cbh-mission button {
+    align-self: flex-start;
+    min-height: 26px;
+    padding: 2px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink-soft);
+    font-size: 0.68rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+.cbh-mission button:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.cbh-mission button:disabled { opacity: 0.5; cursor: default; }
+
+.cbh-spin-result {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 0.86rem;
+    font-weight: 900;
+}
+.cbh-spin-result.is-visible { display: flex; }
+.cbh-spin-result.is-spinning { animation: cbh-pulse 0.5s ease infinite alternate; }
+
+/* Crypto strip */
+.cbh-ticker {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+.cbh-ticker::-webkit-scrollbar { display: none; }
+.cbh-coin {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    white-space: nowrap;
+    font-size: 0.73rem;
+    font-variant-numeric: tabular-nums;
+}
+.cbh-coin b { font-weight: 800; }
+.cbh-coin span { color: var(--muted); }
+.cbh-coin.is-up span { color: var(--accent); }
+
+/* Converter */
+.cbh-convert { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cbh-convert-row { display: flex; gap: 6px; }
+.cbh-convert-row .cbh-input { min-width: 0; }
+.cbh-convert select {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--heading);
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 0 6px;
+}
+.cbh-convert-out { grid-column: 1 / -1; font-size: 0.8rem; color: var(--muted); }
+.cbh-convert-out strong { color: var(--accent); font-size: 1rem; }
+
+.cbh-wide { grid-column: span 2; }
+.cbh-table { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; }
+.cbh-table-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.cbh-table-row:last-child { border-bottom: 0; }
+.cbh-table-row strong { font-variant-numeric: tabular-nums; }
+.cbh-empty { margin: 0; color: var(--muted); font-size: 0.74rem; }
+.cbh-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.cbh-links a {
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+.cbh-links a:hover { border-color: var(--accent); color: var(--accent); }
+
+@keyframes cbh-spin { to { transform: rotate(360deg); } }
+@keyframes cbh-pulse { from { opacity: 0.6; } to { opacity: 1; } }
+
+@media (max-width: 620px) {
+    .casino-bonus-hub { gap: 10px; }
+    .cbh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .cbh-card { padding: 11px; border-radius: 12px; gap: 6px; }
+    .cbh-card.cbh-wide, .cbh-card.cbh-full { grid-column: 1 / -1; }
+    .cbh-title { font-size: 0.84rem; }
+    .cbh-copy { font-size: 0.7rem; min-height: 0; }
+    .cbh-figure { font-size: 1.08rem; }
+    .cbh-icon { width: 28px; height: 28px; font-size: 0.88rem; }
+    .cbh-btn { min-height: 34px; font-size: 0.72rem; }
+    .cbh-convert { grid-template-columns: 1fr; }
+}

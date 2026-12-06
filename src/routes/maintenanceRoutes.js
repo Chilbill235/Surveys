@@ -26,7 +26,20 @@ const RECONCILE_PAYOUTS_PATH = '/api/maintenance/reconcile-payouts';
  * versa, because each is a recovery path for a callback that was simply never delivered.
  */
 const CRON_RECONCILE_PATH = '/api/cron/reconcile';
+/**
+ * Its own scheduler entry point, and also folded into `/api/cron/reconcile` below.
+ *
+ * Payout of the weekly race is the one scheduled job that moves money to players rather than
+ * recovering a transfer, and it had only a read-triggered path: the first person to open the
+ * leaderboard after a week closed paid everyone. That works, but it makes the payout depend on
+ * traffic, and a quiet Monday morning leaves last week's winners unpaid until somebody looks.
+ * This gives an operator one URL to point a cron at.
+ */
+const CRON_WEEKLY_RACE_PATH = '/api/cron/weekly-race';
+/** Read-only audit of what the race has paid, for an operator. */
+const WEEKLY_RACE_HISTORY_PATH = '/api/maintenance/weekly-race/history';
 const IPN_DIAGNOSTICS_PATH = '/api/maintenance/ipn-diagnostics';
+const WEEKLY_RACE_HISTORY_METHOD = /^\/api\/maintenance\/weekly-race\/history\/?$/;
 const WITHDRAWALS_PATH = '/api/maintenance/withdrawals';
 const CREDIT_GRANT_PATH = '/api/maintenance/credit-grants';
 const AUTO_PAYOUTS_PREFLIGHT_PATH = '/api/maintenance/payouts/preflight';
@@ -52,6 +65,7 @@ const MAX_PROVIDER_REFERENCE_LENGTH = 200;
 const MAINTENANCE_METHODS = {
     reconcile: /^\/api\/maintenance\/reconcile-deposits\/?$/,
     cronReconcile: /^\/api\/cron\/reconcile\/?$/,
+    cronWeeklyRace: /^\/api\/cron\/weekly-race\/?$/,
     reconcilePayouts: /^\/api\/maintenance\/reconcile-payouts\/?$/,
     ipnDiagnostics: /^\/api\/maintenance\/ipn-diagnostics\/?$/,
     listWithdrawals: /^\/api\/maintenance\/withdrawals\/?$/,
@@ -167,7 +181,7 @@ function secretsMatch(provided, expected) {
     if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) {
         // Hash a fixed dummy so even the "no expected secret" path spends the
         // same time. This matters because the caller runs on every request.
-        createHash('sha256').update('offer-network-empty-secret').digest();
+        createHash('sha256').update('hoodbits-empty-secret').digest();
         return false;
     }
     const suppliedDigest = createHash('sha256').update(provided, 'utf8').digest();
@@ -258,7 +272,7 @@ registerGetAndPost(RECONCILE_PATH, handleReconcile);
 async function handleCronReconcile(req, res) {
     if (!enforceAccess(req, res)) return;
 
-    const result = { deposits: null, payouts: null };
+    const result = { deposits: null, payouts: null, weeklyRace: null };
 
     try {
         result.deposits = { ok: true, summary: await reconcilePendingDeposits({ limit: 50 }) };
@@ -287,14 +301,76 @@ async function handleCronReconcile(req, res) {
         result.payouts = { ok: false, error: 'Payout reconciliation failed.' };
     }
 
-    // A 200 when either half worked: the scheduler's job is to keep coming back, and a 500 would
+    // The race is the third half, and it is the only one that credits players for something they
+    // already did rather than recovering a transfer. It runs here as well as on its own path so a
+    // deployment with one scheduler URL already configured starts paying the race without new
+    // configuration.
+    try {
+        const weeklyRace = require('../services/weeklyRace');
+        const settled = await weeklyRace.settleDue();
+        result.weeklyRace = { ok: true, settled };
+    } catch (error) {
+        console.error('Scheduled weekly race settlement failed:', error.message);
+        result.weeklyRace = { ok: false, error: 'Weekly race settlement failed.' };
+    }
+
+    // A 200 when any part worked: the scheduler's job is to keep coming back, and a 500 would
     // mark the whole pass failed even though the deposit half may have credited every deposit it
-    // found. The body says which half failed, and both are already logged with their cause.
-    const anySucceeded = result.deposits?.ok || result.payouts?.ok;
+    // found. The body says which part failed, and each is already logged with its cause.
+    const anySucceeded = result.deposits?.ok || result.payouts?.ok || result.weeklyRace?.ok;
     return res.status(anySucceeded ? 200 : 500).json({ ok: Boolean(anySucceeded), ...result });
 }
 
 registerGetAndPost(CRON_RECONCILE_PATH, handleCronReconcile);
+
+/**
+ * Pays the weekly race on a schedule, independent of deposits and payouts.
+ *
+ * Kept separate from the recovery pass so an operator can point a scheduler at just this, and so
+ * a failure in deposit reconciliation cannot stop the prize run. `settleDue` is idempotent: the
+ * settlement row it inserts is the lock, so running this every hour pays each week exactly once.
+ */
+async function handleCronWeeklyRace(req, res) {
+    if (!enforceAccess(req, res)) return;
+
+    try {
+        const weeklyRace = require('../services/weeklyRace');
+        const settled = await weeklyRace.settleDue();
+        return res.json({
+            ok: true,
+            settled,
+            paid: settled.reduce((sum, entry) => sum + entry.winners, 0)
+        });
+    } catch (error) {
+        console.error('Scheduled weekly race settlement failed:', error.message);
+        return res.status(500).json({ ok: false, error: 'Weekly race settlement failed.' });
+    }
+}
+
+registerGetAndPost(CRON_WEEKLY_RACE_PATH, handleCronWeeklyRace);
+
+/**
+ * Past weekly race settlements, and the players each one paid.
+ *
+ * The operator view of the race. It is a maintenance endpoint rather than an account page
+ * because it is bookkeeping, not a player feature, and it is behind the same secret as the
+ * payout endpoints so it cannot be enumerated by a visitor.
+ */
+async function handleWeeklyRaceHistory(req, res) {
+    if (!enforceAccess(req, res)) return;
+
+    try {
+        const weeklyRace = require('../services/weeklyRace');
+        const limit = Math.min(52, Math.max(1, parseInt(req.query.limit, 10) || 12));
+        const history = await weeklyRace.getHistory({ limit });
+        return res.json({ ok: true, ...history });
+    } catch (error) {
+        console.error('Weekly race history failed:', error.message);
+        return res.status(500).json({ ok: false, error: 'Could not read the race history.' });
+    }
+}
+
+registerGetAndPost(WEEKLY_RACE_HISTORY_PATH, handleWeeklyRaceHistory);
 
 // ---------------------------------------------------------------------------
 // Payout reconciliation
@@ -703,6 +779,8 @@ router.post(CREDIT_GRANT_PATH, handleCreditGrant);
 // registration. `register` only records what the routes above already accept.
 registerMethod(MAINTENANCE_METHODS.reconcile, ['GET', 'POST']);
 registerMethod(MAINTENANCE_METHODS.cronReconcile, ['GET', 'POST']);
+registerMethod(MAINTENANCE_METHODS.cronWeeklyRace, ['GET', 'POST']);
+registerMethod(WEEKLY_RACE_HISTORY_METHOD, ['GET', 'POST']);
 registerMethod(MAINTENANCE_METHODS.ipnDiagnostics, ['GET', 'POST']);
 registerMethod(MAINTENANCE_METHODS.listWithdrawals, ['GET']);
 registerMethod(MAINTENANCE_METHODS.markPaid, ['POST']);

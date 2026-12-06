@@ -11,7 +11,6 @@ const userRoutes = require('./routes/userRoutes');
 const maintenanceRoutes = require('./routes/maintenanceRoutes');
 const { methodsFor } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
-const { isDemoModeEnabled } = require('./services/demoMode');
 const { reportServiceConfiguration } = require('./services/startupDiagnostics');
 const pool = require('./config/db');
 
@@ -215,13 +214,19 @@ app.get(['/casino/originals/:game', '/casino/originals/:game/'], (req, res) => {
     sendHtml(res, 'index.html');
 });
 
+// The weekly race board.
+//
+// It is served by the casino shell rather than as a page of its own, so the board arrives
+// with the same header, account menu, cashier and navigation rail as the games it ranks. A
+// separate document would be a second copy of all of that to keep in step, and the one
+// thing this page must never do is look like it belongs to a different site.
+app.get(['/leaderboard', '/leaderboard/'], (req, res) => {
+    sendHtml(res, 'index.html');
+});
+
 // The bare `/` serves the casino landing page (home.html).
-// The legacy `/offers` redirects to the casino lobby for backward compatibility.
 app.get('/', (req, res) => {
     sendHtml(res, 'home.html');
-});
-app.get(['/offers', '/offers/'], (req, res) => {
-    res.redirect(301, '/casino/originals');
 });
 
 app.get(['/reset-password', '/reset-password/'], (req, res) => {
@@ -234,13 +239,6 @@ app.get('/receipt/deposit/:id', (req, res) => {
 
 app.get('/receipt/withdrawal/:id', (req, res) => {
     sendHtml(res, 'withdrawal-receipt.html');
-});
-
-app.get(['/demo', '/demo/'], (req, res) => {
-    if (!isDemoModeEnabled()) {
-        return res.status(404).send('Page not found.');
-    }
-    return sendHtml(res, 'demo.html');
 });
 
 app.get(['/history', '/history/'], (req, res) => {
@@ -287,7 +285,7 @@ app.get(['/history', '/history/'], (req, res) => {
  * Derived rather than written, because the client has the same list in `TRANSACTION_PATHS` and
  * neither list can be trusted to stay in step with the other by hand.
  */
-const TRANSACTION_SLUGS = ['credit-grants', 'deposits', 'withdrawals', 'rewards', 'offers', 'refunds'];
+const TRANSACTION_SLUGS = ['credit-grants', 'deposits', 'withdrawals', 'bets', 'rewards', 'refunds'];
 
 const TRANSACTION_PATHS = [
     '/transactions',
@@ -314,27 +312,32 @@ app.get(['/account', '/account/'], (req, res) => {
  *
  * `/account/profile` - Profile tab
  * `/account/settings` - Settings tab
- * `/account/history` - History tab (bets sub-tab by default)
- * `/account/history/bets` - Bets sub-tab
- * `/account/history/deposits` - Deposits sub-tab
- * `/account/history/withdrawals` - Withdrawals sub-tab
- * `/account/history/tips` - Tips sub-tab
+ * `/account/history` - History tab (All activity)
+ * `/account/history/all` - All activity
+ * `/account/history/bets` - Bets filter
+ * `/account/history/deposits` - Deposits filter
+ * `/account/history/withdrawals` - Withdrawals filter
+ * `/account/history/rewards` - Rewards filter
  */
 app.get([
     '/account/profile',
     '/account/profile/',
     '/account/settings',
     '/account/settings/',
+    '/account/rewards',
+    '/account/rewards/',
     '/account/history',
     '/account/history/',
+    '/account/history/all',
+    '/account/history/all/',
     '/account/history/bets',
     '/account/history/bets/',
     '/account/history/deposits',
     '/account/history/deposits/',
     '/account/history/withdrawals',
     '/account/history/withdrawals/',
-    '/account/history/tips',
-    '/account/history/tips/'
+    '/account/history/rewards',
+    '/account/history/rewards/'
 ], (req, res) => {
     sendHtml(res, 'account.html');
 });
@@ -571,6 +574,33 @@ app.get('/api/casino/live-bets', async (req, res) => {
     }
 });
 
+/**
+ * The weekly race board, public.
+ *
+ * Signed-out readers get the same board minus `me`, because the race is the thing that
+ * makes a visitor sign up. Ranking is read from wagering that already happened, so there is
+ * nothing private on it: names and points are what a leaderboard is for.
+ *
+ * A read also settles any finished week that has not been paid yet. That is the only timer
+ * this deployment has (Vercel bills for invocations, so there is no worker), and the write
+ * is guarded by a unique period key, so concurrent readers cannot double-pay.
+ */
+app.get(['/api/leaderboard', '/api/leaderboard/'], async (req, res) => {
+    try {
+        const weeklyRace = require('./services/weeklyRace');
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 100));
+        const data = await weeklyRace.getLeaderboard({ limit });
+        res.set('Cache-Control', 'no-store');
+        res.json(data);
+        // After the response: a slow settlement must not hold the page. `settleDue` catches
+        // its own failures, so an unhandled rejection cannot reach the process here.
+        weeklyRace.settleDue().catch(() => {});
+    } catch (err) {
+        console.error('Leaderboard error:', pool.describeError(err));
+        res.status(500).json({ error: 'Failed to load the leaderboard.' });
+    }
+});
+
 // Public casino games list API (no auth required)
 app.get('/api/casino/games', async (req, res) => {
     try {
@@ -580,14 +610,19 @@ app.get('/api/casino/games', async (req, res) => {
             limbo: { name: 'Limbo', icon: '🚀', desc: 'Pick a target multiplier.', grad: 'linear-gradient(135deg,#1a0b3a,#3b1c7a,#5b2bb5)' },
             crash: { name: 'Crash', icon: '📈', desc: 'Cash out before the crash.', grad: 'linear-gradient(135deg,#0b1d2a,#123a52,#1c5a7a)' },
             plinko: { name: 'Plinko', icon: '🔻', desc: 'Drop a ball, hit a multiplier.', grad: 'linear-gradient(135deg,#2a0b1a,#5b1c3a,#8a2b5b)' },
-            slots: { name: 'Slots', icon: '🎰', desc: 'Match 3 symbols to win.', grad: 'linear-gradient(135deg,#0b2a1a,#1c5b34,#2b8a4a)' },
+            slots: { name: 'Slots', icon: '🎰', desc: 'Five reels, ten paylines and the Bandit bonus.', grad: 'linear-gradient(135deg,#3d0d20,#7a1f34,#c08a2e)' },
             roulette: { name: 'Roulette', icon: '🎡', desc: 'Number, colour or parity.', grad: 'linear-gradient(135deg,#2a1c0b,#5b3a1c,#8a5b2b)' },
             wheel: { name: 'Wheel', icon: '🎯', desc: 'Spin for a multiplier.', grad: 'linear-gradient(135deg,#0b1a2a,#1c3a5b,#2b5b8a)' },
             keno: { name: 'Keno', icon: '🔢', desc: 'Pick numbers, match the draw.', grad: 'linear-gradient(135deg,#0b1a2a,#123a5b,#1c5b8a)' },
             dragon_tiger: { name: 'Dragon Tiger', icon: '🐉', desc: 'Dragon, Tiger or Tie.', grad: 'linear-gradient(135deg,#2a0b0b,#5b1c1c,#8a2b2b)' },
             sic_bo: { name: 'Sic Bo', icon: '🎲', desc: 'Three dice, big or small.', grad: 'linear-gradient(135deg,#0b2a1a,#1c5b3a,#2b8a5b)' },
             baccarat: { name: 'Baccarat', icon: '🃝', desc: 'Player, Banker or Tie.', grad: 'linear-gradient(135deg,#1a0b2a,#3b1c5b,#5b2b8a)' },
-            rps: { name: 'Rock Paper Scissors', icon: '✂️', desc: 'Best of one, winner takes 1.97×.', grad: 'linear-gradient(135deg,#0b1a1a,#1c5b5b,#2b8a8a)' }
+            rps: { name: 'Rock Paper Scissors', icon: '✂️', desc: 'Best of one, winner takes 1.97×.', grad: 'linear-gradient(135deg,#0b1a1a,#1c5b5b,#2b8a8a)' },
+            blackjack: { name: 'Blackjack', icon: '🃏', desc: 'Beat the dealer to 21. Hit, stand, double or split.', grad: 'linear-gradient(135deg,#081a11,#0d3d25,#17693f)' },
+            auto_roulette: { name: 'Auto Roulette', icon: '🎡', desc: 'Live table. 15s to bet, then the wheel spins.', grad: 'linear-gradient(135deg,#2a1c0b,#5b3a1c,#8a5b2b)' },
+            cross_road: { name: 'Cross the Road', icon: '🐓', desc: 'Cross lane by lane. Cash out before the traffic.', grad: 'linear-gradient(135deg,#2f2108,#5b3d0c,#9a6a10)' },
+            slots_outlaw: { name: 'Outlaw Hoodies', icon: '🏹', desc: 'Five reels, ten paylines, outlaw wilds.', grad: 'linear-gradient(135deg,#10291a,#1c5230,#2c7a45)' },
+            slots_candy: { name: 'Candyhood', icon: '🍬', desc: 'Five reels of candy. Sweet sticky wilds.', grad: 'linear-gradient(135deg,#3a0f2a,#7a1f55,#c04a8a)' }
         };
 
         const GAME_ART = {
@@ -606,15 +641,33 @@ app.get('/api/casino/games', async (req, res) => {
             rps: `<svg viewBox="0 0 120 120" role="img" aria-label="Rock Paper Scissors"><circle cx="60" cy="60" r="50" fill="none" stroke="#2b8a8a" stroke-width="2" stroke-dasharray="4 6"/><text x="30" y="54" font-size="32" text-anchor="middle" font-family="sans-serif">✊</text><text x="60" y="94" font-size="32" text-anchor="middle" font-family="sans-serif">✋</text><text x="90" y="54" font-size="32" text-anchor="middle" font-family="sans-serif">✌</text></svg>`
         };
 
-        const ORDER = Object.keys(GAME_META);
+        // The lobby's order, shared with the client catalogue. Keeping this explicit means a
+        // new game is never left out of the lobby because it was added to one list and not
+        // the other: the home page and the casino grid read this response.
+        const ORDER = [
+            'cross_road', 'dice', 'plinko', 'roulette', 'crash', 'wheel', 'blackjack', 'coinflip',
+            'slots', 'slots_outlaw', 'slots_candy', 'baccarat', 'limbo', 'keno',
+            'dragon_tiger', 'sic_bo', 'rps', 'auto_roulette'
+        ];
 
+        // The card artwork the lobby actually paints comes from `game-card-artwork.js`, which
+        // knows every slug including the themed slots. The inline art here is the API's own
+        // fallback, so the newer games reuse the closest family drawing rather than shipping
+        // a second copy of the same SVG in this route.
+        const ART_FALLBACK = {
+            blackjack: 'baccarat',
+            auto_roulette: 'roulette',
+            cross_road: 'dice',
+            slots_outlaw: 'slots',
+            slots_candy: 'slots'
+        };
         const games = ORDER.map(slug => ({
             slug,
             name: GAME_META[slug].name,
             desc: GAME_META[slug].desc,
             grad: GAME_META[slug].grad,
             icon: GAME_META[slug].icon,
-            art: GAME_ART[slug]
+            art: GAME_ART[slug] || GAME_ART[ART_FALLBACK[slug]] || GAME_ART.dice
         }));
 
         res.json({ games });

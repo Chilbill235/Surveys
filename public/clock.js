@@ -63,7 +63,7 @@
  * ## Why it ticks at all
  *
  * A date printed once and left alone is a screenshot of a moment, and on a site that talks
- * about "payouts from $1.00" and offers being added regularly, a static date ages visibly.
+ * about "payouts from $1.00" and new games being added regularly, a static date ages visibly.
  * Ticking it costs one `setInterval` and two text writes.
  *
  * ## Why it is not announced
@@ -121,8 +121,7 @@
         if (document.getElementById('topbar-clock')) return document.getElementById('topbar-clock');
 
         const brand = topbar.querySelector('.brand');
-
-        const lead = document.createElement('div');
+        const lead = topbar.querySelector('.topbar-lead') || document.createElement('div');
         lead.className = 'topbar-lead';
 
         const block = document.createElement('div');
@@ -159,6 +158,8 @@
         // Clock first, then the wordmark. Moving the brand into the group rather than copying
         // it keeps one element with one id, which is what the profile code and the frontend
         // checker both expect to find.
+        const sidebarTrigger = topbar.querySelector('.site-sidebar-trigger');
+        if (sidebarTrigger) lead.append(sidebarTrigger);
         lead.append(block);
         if (brand) lead.append(brand);
         topbar.insertBefore(lead, topbar.firstChild);
@@ -268,7 +269,7 @@
      * reader infers it is the same error in the other direction.
      *
      * The zone is still the site's, not the reader's, because the whole point of this element is
-     * to tell you when offers and survey windows close -- and those are on site time.
+     * to tell you when the tables are busiest -- and those times are on site time.
      *
      * `hour: 'numeric'` rather than `'2-digit'`: a twelve-hour clock pads 9am to "09:07:32", and
      * the leading zero on a clock face is a twenty-four-hour habit that looks like an error next
@@ -308,8 +309,8 @@
      * The date beside the clock: "Wed, Sep 30, 2026".
      *
      * The three parts are there because each answers a different question a reader might have.
-     * The weekday says whether the page's content is current -- offers and survey windows turn
-     * over on a weekday boundary, so "Saturday" is information and a bare date is not. The
+     * The weekday says whether the page's content is current -- weekly races settle on a
+     * weekday boundary, so "Saturday" is information and a bare date is not. The
      * month and day place the time in the calendar. The year closes the last ambiguity, which
      * is the one that bites on a page people leave open in a tab.
      *

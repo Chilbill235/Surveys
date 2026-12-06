@@ -87,9 +87,6 @@ function validateRuntimeConfiguration() {
         if (!process.env.DATABASE_URL) {
             fail('DATABASE_URL is required in production.');
         }
-        if (!process.env.POSTBACK_SECRET) {
-            console.warn('Warning: POSTBACK_SECRET is not set, so advertiser postbacks are rejected.');
-        }
         if (!process.env.PROXYCHECK_KEY) {
             console.warn('Warning: PROXYCHECK_KEY is not set, so VPN/proxy checks are skipped.');
         }
@@ -157,7 +154,7 @@ const app = require('./src/app');
 const port = defaultPort;
 
 app.listen(port, () => {
-    console.log(`Offer network API listening on port ${port}`);
+    console.log(`HoodBits casino listening on port ${port}`);
 
     // ---------------------------------------------------------------------------
     // Is the database at least as migrated as this build assumes?
@@ -209,15 +206,6 @@ app.listen(port, () => {
     const PAYOUT_RECONCILE_INTERVAL_MS = 5 * 60_000;
 
     async function runAutoPayoutsTick() {
-        try {
-            const affiliatePayouts = require('./src/services/affiliatePayouts');
-            const affOutcome = await affiliatePayouts.processDueAffiliatePayouts();
-            if (affOutcome.paidCount > 0) {
-                console.log(`Affiliate auto-payouts (${affOutcome.periodKey}): credited ${affOutcome.paidCount} user(s).`);
-            }
-        } catch (affErr) {
-            console.error('Affiliate auto-payouts tick failed:', affErr.message);
-        }
         try {
             const autoPayouts = require('./src/services/autoPayouts');
             const preflight = autoPayouts.preflight();

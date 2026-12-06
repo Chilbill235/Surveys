@@ -113,6 +113,27 @@ function targetStatusFor(providerStatus) {
 }
 
 /**
+ * The point a provider status has reached in the deposit lifecycle, or null.
+ *
+ * A callback carrying `actually_paid: 0` is the provider saying the address exists, not that a
+ * payment exists. Treating it as a detection was what announced deposits the moment the cashier
+ * opened. A positive amount is the minimum evidence of a payment, and it is required here as
+ * well as in the credit path.
+ *
+ * `confirmed` and `sending` are on-chain success states; `finished` is deliberately absent
+ * because it is the credit event, and announcing it as a stage as well is the duplicate the
+ * stage categories exist to prevent.
+ */
+function depositLifecycleStage(providerStatus, payload) {
+    const status = String(providerStatus || '').toLowerCase();
+    const paid = Number(payload?.actually_paid);
+    if (!Number.isFinite(paid) || paid <= 0) return null;
+    if (status === 'confirming' || status === 'partially_paid' || status === 'waiting') return 'detected';
+    if (status === 'confirmed' || status === 'sending') return 'chain_confirmed';
+    return null;
+}
+
+/**
  * Marks a deposit confirmed and credits the user balance exactly once.
  * Also backfills `provider_payment_id` if it was previously NULL on the deposit row.
  *
@@ -126,7 +147,7 @@ async function creditConfirmedDeposit(client, deposit, description) {
              updated_at = NOW(),
              provider_payment_id = COALESCE(provider_payment_id, $2)
          WHERE id = $1 AND credited_at IS NULL
-         RETURNING user_id, amount, asset_code, COALESCE(actually_paid, pay_amount, 0) AS coin_amount`,
+         RETURNING user_id, amount, asset_code, COALESCE(actually_paid, pay_amount, 0) AS coin_amount, credited_at`,
         [deposit.id, deposit.provider_payment_id || null]
     );
 
@@ -134,7 +155,7 @@ async function creditConfirmedDeposit(client, deposit, description) {
         return { credited: false, amount: null };
     }
 
-    const { user_id: userId, amount, asset_code: assetCode, coin_amount: coinAmount } = claimed.rows[0];
+    const { user_id: userId, amount, asset_code: assetCode, coin_amount: coinAmount, credited_at: creditedAt } = claimed.rows[0];
 
     const balanceUpdate = await client.query(
         'UPDATE users SET balance = balance + $1 WHERE id = $2',
@@ -188,7 +209,7 @@ async function creditConfirmedDeposit(client, deposit, description) {
         );
     }
 
-    return { credited: true, amount };
+    return { credited: true, amount, credited_at: creditedAt };
 }
 
 /**
@@ -327,6 +348,7 @@ module.exports = {
     recordPartialPayment,
     hasUncreditedArrival,
     targetStatusFor,
+    depositLifecycleStage,
     creditingProviderStatuses,
     failingProviderStatuses,
     expiringProviderStatuses,

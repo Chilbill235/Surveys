@@ -310,6 +310,12 @@ class DarkSelect extends HTMLElement {
 
                 .ds-popover {
                     position: fixed;
+                    /* The list is shown as a manual popover, so it lives in the top layer.
+                     * Inset and margin are reset because the user agent gives every popover
+                     * "inset: 0; margin: auto", which would fight the coordinates position()
+                     * writes and centre the list instead of anchoring it to its control. */
+                    inset: auto;
+                    margin: 0;
                     z-index: 2147483640;
                     display: flex;
                     flex-direction: column;
@@ -558,7 +564,7 @@ class DarkSelect extends HTMLElement {
                     </span>
                 </button>
 
-                <div class="ds-popover" hidden>
+                <div class="ds-popover" popover="manual" hidden>
                     <div class="ds-head">
                         <span class="ds-head-title"></span>
                         <span class="ds-count"></span>
@@ -630,12 +636,26 @@ class DarkSelect extends HTMLElement {
                 if (this._open) this.position();
             });
         };
+        // The browser takes the list out of the top layer on its own when the dialog holding
+        // it closes. Without this, the component would still believe it was open and refuse
+        // to reopen until the page was reloaded.
+        this._onPopoverToggle = (event) => {
+            if (event.newState !== 'closed' || !this._open) return;
+            this._open = false;
+            this._popover.classList.remove('is-open');
+            this._popover.hidden = true;
+            this._trigger.setAttribute('aria-expanded', 'false');
+            this._trigger.classList.remove('is-open');
+            this._filter = '';
+            this._focusedIndex = -1;
+        };
 
         this._trigger?.addEventListener('click', this._onTriggerClick);
         this._trigger?.addEventListener('keydown', this._onTriggerKeydown);
         this._search?.addEventListener('input', this._onSearchInput);
         this._search?.addEventListener('keydown', this._onSearchKeydown);
         this._list?.addEventListener('keydown', this._onListKeydown);
+        this._popover?.addEventListener('toggle', this._onPopoverToggle);
         document.addEventListener('pointerdown', this._onOutsidePointer, true);
         document.addEventListener('keydown', this._onDocumentKeydown);
         window.addEventListener('scroll', this._onViewportChange, true);
@@ -648,6 +668,7 @@ class DarkSelect extends HTMLElement {
         this._search?.removeEventListener('input', this._onSearchInput);
         this._search?.removeEventListener('keydown', this._onSearchKeydown);
         this._list?.removeEventListener('keydown', this._onListKeydown);
+        this._popover?.removeEventListener('toggle', this._onPopoverToggle);
         document.removeEventListener('pointerdown', this._onOutsidePointer, true);
         document.removeEventListener('keydown', this._onDocumentKeydown);
         window.removeEventListener('scroll', this._onViewportChange, true);
@@ -919,6 +940,7 @@ class DarkSelect extends HTMLElement {
         this.renderOptions();
 
         this._popover.hidden = false;
+        this.showInTopLayer();
         this._popover.classList.add('is-open');
         this._trigger.setAttribute('aria-expanded', 'true');
         this._trigger.classList.add('is-open');
@@ -936,6 +958,7 @@ class DarkSelect extends HTMLElement {
     close({ focus = false } = {}) {
         if (!this._open) return;
         this._open = false;
+        this.hideFromTopLayer();
         this._popover.classList.remove('is-open');
         this._popover.hidden = true;
         this._trigger.setAttribute('aria-expanded', 'false');
@@ -951,6 +974,41 @@ class DarkSelect extends HTMLElement {
     toggle() {
         if (this._open) this.close();
         else this.open();
+    }
+
+    /**
+     * Puts the list in the top layer, so no ancestor can move or clip it.
+     *
+     * `position: fixed` is only viewport-relative while no ancestor creates a containing
+     * block. A card that lifts on hover with `transform: translateY(-1px)` does create one
+     * -- and the wallet settings cards do exactly that, so the list opened offset from its
+     * control, was clipped at the dialog edge, and the click that should have chosen a coin
+     * landed on the dialog scrim and closed the whole dialog. The top layer escapes ancestor
+     * transforms and overflow entirely, which is why it is used rather than layer after
+     * layer of `position: absolute` workarounds.
+     *
+     * `popover="manual"` keeps our own open/close handling: an auto popover would close
+     * itself on the next click, including the click that selects an option. Browsers without
+     * the API keep the previous fixed-position behaviour, which still works when nothing
+     * around the control is transformed.
+     */
+    showInTopLayer() {
+        if (!this._popover || typeof this._popover.showPopover !== 'function') return;
+        try {
+            if (!this._popover.matches(':popover-open')) this._popover.showPopover();
+        } catch {
+            // Not connected, or already showing: either way the list is painted by the
+            // fallback path above, so there is nothing to repair.
+        }
+    }
+
+    hideFromTopLayer() {
+        if (!this._popover || typeof this._popover.hidePopover !== 'function') return;
+        try {
+            if (this._popover.matches(':popover-open')) this._popover.hidePopover();
+        } catch {
+            // Already closed by the browser (the dialog was dismissed, for instance).
+        }
     }
 
     /**

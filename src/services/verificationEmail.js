@@ -98,7 +98,7 @@ function codeMatches(submittedCode, storedHash, userId) {
  * apart -- which is how a message ends up saying "click here" in a form that has no button.
  */
 function buildMessage({ code, minutes = CODE_LIFETIME_MINUTES }) {
-    const subject = 'Confirm your RewardZone email';
+    const subject = 'Confirm your HoodBits email';
     const blocks = [
         { type: 'code', value: code },
         { type: 'callout', tone: 'neutral', text: `This code expires in ${minutes} minutes. Request a new one from the sign-in page if it has expired.` },
@@ -107,12 +107,12 @@ function buildMessage({ code, minutes = CODE_LIFETIME_MINUTES }) {
 
     const shared = {
         heading: 'Confirm your email',
-        intro: 'Enter this 6-digit code to finish creating your RewardZone account.',
+        intro: 'Enter this 6-digit code to finish creating your HoodBits account.',
         blocks,
         action: (() => {
             const base = resolvePublicSiteUrl();
             const url = base?.ok && base.baseUrl ? String(base.baseUrl).replace(/\/+$/, '') : '';
-            return url ? { label: 'Open RewardZone', url, note: 'Enter the code above on the site to confirm your email.' } : null;
+            return url ? { label: 'Open HoodBits', url, note: 'Enter the code above on the site to confirm your email.' } : null;
         })()
     };
 
@@ -120,7 +120,7 @@ function buildMessage({ code, minutes = CODE_LIFETIME_MINUTES }) {
         subject,
         text: renderEmailText(shared),
         html: renderEmail({
-            preheader: `${code} is your RewardZone confirmation code.`,
+            preheader: `${code} is your HoodBits confirmation code.`,
             ...shared
         })
     };

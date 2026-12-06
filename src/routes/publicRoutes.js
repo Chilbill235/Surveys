@@ -1,130 +1,57 @@
 const express = require('express');
 const router = express.Router();
-const clickController = require('../controllers/clickController');
-const demoController = require('../controllers/demoController');
-const postbackController = require('../controllers/postbackController');
-const fraudDetection = require('../middlewares/fraudDetection');
-const requireAuth = require('../middlewares/requireAuth');
-const accountStatusService = require('../services/accountStatus');
 const pool = require('../config/db');
 const identity = require('../services/identity');
-const { isDemoModeEnabled, describeDemoMode } = require('../services/demoMode');
+const oauthLinking = require('../services/oauthLinking');
+const oauthAuth = require('../services/oauthAuth');
+const cryptoTicker = require('../services/cryptoTicker');
+const bonusHub = require('../services/bonusHub');
 const { register: registerMethod } = require('./methodRegistry');
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/**
- * How long the public catalog may be cached.
- *
- * 30 seconds at the edge, 60 seconds of stale-while-revalidate so a
- * revalidation that lands during a cold start still serves the previous catalog
- * instead of a spinner. Set here rather than relying on `vercel.json` alone so
- * a self-hosted deploy without a CDN gets the same behaviour from the browser
- * cache, and so the caching policy lives next to the response it describes.
- *
- * If `vercel.json` still carries a `Cache-Control` for this path, remove it:
- * the runtime header supersedes the config on Vercel, and two sources for the
- * same value is how a future change to one leaves the other silently wrong.
- */
-const OFFERS_CACHE_CONTROL = 'public, max-age=30, s-maxage=30, stale-while-revalidate=60';
-
-/**
- * Postgres / network error codes that mean "the database is not reachable", as
- * opposed to "the query was wrong". Used so the catalog returns 503 during an
- * outage rather than 500, matching every other handler in the app.
- */
-const DB_UNREACHABLE_CODES = new Set([
-    'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'EHOSTUNREACH', 'EAI_AGAIN',
-]);
-
-/**
- * Whether demo offers appear in the public catalog.
- *
- * Thin alias kept so the catalog's dependency is named where it is used. The decision
- * itself lives in `src/services/demoMode.js` and is shared with the `/demo` page, the
- * completion endpoint, and the click handler, because a catalog that advertises a demo
- * offer the deployment cannot complete is worse than an empty catalog.
- */
-function resolveIncludeDemo() {
-    return isDemoModeEnabled();
-}
+// Public, unauthenticated routes. The casino lobby, account area and payment webhooks are
+// mounted elsewhere; the offer catalog and postback endpoints were removed with the
+// casino-only cleanup in migration 059.
 
 // ---------------------------------------------------------------------------
-// Public offer catalog
+// OAuth account-link callbacks
 // ---------------------------------------------------------------------------
 
 /**
- * The offer catalog, which is the only thing the landing page needs to render.
- *
- * `tracking_url` is deliberately absent. Sending it would let anyone append
- * their own aff_sub to the advertiser directly and collect credit for clicks
- * that were never recorded, which is the entire thing the tracking hop exists
- * to prevent.
- *
- * The catalog is filtered and sorted in the browser, so the columns it sorts
- * and filters on are read on every load. `payout` had no index, and every
- * query that lists the catalog also orders by it when the user asks for
- * highest-first.
- *
- * The cache header is set before the query so a slow query still produces a
- * cacheable response, and cleared on the error path so a proxy or a browser
- * never caches a transient failure for 30 seconds.
+ * The provider redirects the browser here, not an authenticated fetch. The account is
+ * identified by the one-time state row created by the authenticated start endpoint, never by
+ * a user id or token in the query string.
  */
-async function handleListOffers(req, res) {
-    res.set('Cache-Control', OFFERS_CACHE_CONTROL);
-
+router.get('/api/user/account-settings/oauth/:provider/callback', async (req, res) => {
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const target = new URL('/account/settings', origin);
+    let result;
     try {
-        const includeDemo = resolveIncludeDemo();
-        const result = await pool.query(
-            `SELECT id, title, description, payout, network_name, partner_label,
-                    is_demo, offer_type, pays_real_money, estimated_minutes,
-                    completion_url
-             FROM offers
-             WHERE is_active IS TRUE
-               AND ($1::boolean OR is_demo IS FALSE)
-             ORDER BY created_at DESC, id DESC`,
-            [includeDemo]
+        result = await oauthLinking.completeCallback(
+            String(req.params.provider || ''),
+            String(req.query.code || ''),
+            String(req.query.state || '')
         );
-
-        // The count is logged on the way out so an empty catalog is never
-        // silently mistaken for a working one. A 200 with `[]` and a 200 with
-        // 40 rows are the same shape to a client and a very different shape to
-        // an operator reading logs, and the distinction is exactly what was
-        // missing while this was producing empty pages. The mode is described
-        // rather than just reported because the useful question is always
-        // "was that deliberate here", and the answer differs by deployment.
-        if (result.rows.length === 0) {
-            const mode = describeDemoMode();
-            console.warn(
-                `Offer catalog is empty. Demo mode is ${mode.enabled ? 'on' : 'off'} ` +
-                `(from ${mode.source}, NODE_ENV=${mode.environment}). Check that the offers ` +
-                'table has active rows in this database, and that OFFERS_INCLUDE_DEMO is ' +
-                'set correctly for the environment.'
-            );
-        }
-
-        return res.json(result.rows);
     } catch (error) {
-        // The message is resolved through the pool's helper because a connection
-        // failure reports an empty `AggregateError.message`; logging
-        // `error.message` directly printed a bare "Offers Error:" and hid the
-        // reason the catalog was down.
-        console.error('Offers Error:', pool.describeError(error));
-
-        // A failure must not be cached: a 30 second window on the error path
-        // would keep serving a 503 after the database came back.
-        res.set('Cache-Control', 'no-store');
-
-        if (DB_UNREACHABLE_CODES.has(error?.code)) {
-            return res.status(503).json({ error: 'This service is temporarily unavailable.' });
-        }
-        return res.status(500).json({ error: 'Failed to load offers' });
+        console.error('OAuth callback error:', error.message);
+        result = { ok: false, error: 'The provider connection could not be completed.' };
     }
-}
-
-router.get('/api/offers', handleListOffers);
+    if (result.ok) {
+        // Redirect to the app the reader is already on, not to the origin of the callback
+        // override. Those can differ when the provider callback is served by an alternate
+        // host; using the override's origin would send the browser to a host that may not
+        // serve the account page at all.
+        const destination = new URL('/account/settings', origin);
+        destination.searchParams.set('linked', result.provider);
+        res.set('Cache-Control', 'no-store');
+        return res.redirect(302, destination.toString());
+    }
+    // Carry the provider's own explanation back to Settings. It is the signed-in player's
+    // own browser and their own failed connection; a generic "something went wrong" leaves
+    // them with no way to tell an expired link from a rejected consent screen.
+    target.searchParams.set('link_error', String(result?.error || '1').slice(0, 200));
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(302, target.toString());
+});
 
 // ---------------------------------------------------------------------------
 // Referral links
@@ -179,54 +106,6 @@ router.get('/r/:code/', async (req, res) => {
     res.redirect(302, `/r/${req.params.code}`);
 });
 registerMethod(/^\/r\/[^/]+\/?$/, ['GET']);
-
-// ---------------------------------------------------------------------------
-// Tracking
-// ---------------------------------------------------------------------------
-
-router.get('/offer/engage', clickController.engageClick);
-// `checkAccountStatus` blocks a banned/frozen account from starting offers or
-// surveys: a restricted account may only withdraw, so a mutating click is refused
-// before the offer is ever opened.
-router.get('/click/:offerId', requireAuth, accountStatusService.checkAccountStatus, fraudDetection, clickController.trackClick);
-router.post('/api/click/:offerId', requireAuth, accountStatusService.checkAccountStatus, fraudDetection, clickController.createClick);
-router.post('/api/demo/complete', requireAuth, accountStatusService.checkAccountStatus, demoController.complete);
-router.get('/api/demo/survey', requireAuth, accountStatusService.checkAccountStatus, demoController.survey);
-registerMethod(/^\/api\/demo\/complete\/?$/, ['POST']);
-registerMethod(/^\/api\/demo\/survey\/?$/, ['GET']);
-// The three public routes that were missing from this list. The registry exists so a known
-// path reached with the wrong verb answers 405 with the correct `Allow` header instead of a
-// flat 404 -- a distinction that is the whole point of the design, and one that quietly did
-// not apply to these. `GET /api/contact` reported "API route not found" for a contact form
-// that exists, which reads as the feature being absent rather than as a method mistake.
-registerMethod(/^\/api\/offers\/?$/, ['GET']);
-registerMethod(/^\/api\/contact\/?$/, ['POST']);
-// `\d{1,19}` rather than `[^/]+`: the id is numeric everywhere else, and bounding the length
-// keeps a hostile path segment from being reflected into a log line unexamined.
-registerMethod(/^\/api\/click\/\d{1,19}\/?$/, ['GET', 'POST']);
-
-// ---------------------------------------------------------------------------
-// Server-to-server postbacks from advertiser networks
-// ---------------------------------------------------------------------------
-
-router.route('/api/postback')
-    .get(postbackController.handleS2S)
-    .post(postbackController.handleS2S);
-
-// ---------------------------------------------------------------------------
-// Provider webhooks
-// ---------------------------------------------------------------------------
-
-/**
- * The NOWPayments IPN endpoint is registered once, in `src/app.js`, immediately before the
- * global body middleware so its raw body parser can run first.
- *
- * A second copy used to sit here as well. It was unreachable -- the route in `app.js`
- * matches first, for every method -- and its 405 body carried a different shape from the one
- * that actually answers, so the two had already begun to disagree about what a caller is
- * told. A duplicate that cannot be reached is worse than no duplicate: it looks like the live
- * definition and is not one.
- */
 
 // ---------------------------------------------------------------------------
 // Contact form
@@ -344,7 +223,7 @@ router.post('/api/contact', contactRateLimit, async (req, res) => {
                 senderFacts,
                 { type: 'paragraph', text: message },
             ],
-            footerNote: 'Sent from the RewardZone contact form. Replying goes straight to the address above.',
+            footerNote: 'Sent from the HoodBits contact form. Replying goes straight to the address above.',
         };
 
         const delivery = await sendEmail({
@@ -384,5 +263,117 @@ router.post('/api/contact', contactRateLimit, async (req, res) => {
         res.status(500).json({ error: 'Failed to send message. Please try again later.' });
     }
 });
+
+// ---------------------------------------------------------------------------
+// Sign in with Google / X
+// ---------------------------------------------------------------------------
+
+/**
+ * Which providers this deployment can actually start. The sign-in page asks before it paints
+ * the buttons: a "Continue with Google" button that always answers 503 is worse than no button,
+ * because the visitor concludes their account is broken rather than that the operator has not
+ * configured a client yet.
+ */
+router.get(['/api/auth/oauth/providers', '/api/auth/oauth/providers/'], (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ providers: oauthAuth.availability() });
+});
+
+router.get('/api/auth/oauth/:provider/start', async (req, res) => {
+    const provider = String(req.params.provider || '').toLowerCase();
+    const mode = req.query.mode === 'register' ? 'register' : 'login';
+    const result = await oauthAuth.beginSignIn(provider, req, {
+        mode,
+        next: req.query.next,
+        email: req.query.email,
+        username: req.query.username,
+        referralCode: req.query.ref
+    }).catch((error) => {
+        console.error('OAuth start error:', error.message);
+        return { ok: false, status: 500, error: 'Could not start that sign-in.' };
+    });
+    if (!result.ok) {
+        const target = new URL('/identity/u/login', `${req.protocol}://${req.get('host')}`);
+        target.searchParams.set('oauth_error', result.error || 'That sign-in is unavailable.');
+        res.set('Cache-Control', 'no-store');
+        return res.redirect(302, target.toString());
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(302, result.url);
+});
+
+/**
+ * The provider redirects the browser here. The session token is delivered in the URL fragment,
+ * not the query string: a fragment is never sent to the server and never appears in an access
+ * log or a `Referer`, which is the same reason magic links use it. The login page consumes it,
+ * stores it, and replaces the history entry before anything can copy it.
+ */
+router.get('/api/auth/oauth/:provider/callback', async (req, res) => {
+    const provider = String(req.params.provider || '').toLowerCase();
+    const result = await oauthAuth.completeSignIn(
+        provider,
+        String(req.query.code || ''),
+        String(req.query.state || '')
+    ).catch((error) => {
+        console.error('OAuth sign-in callback error:', error.message);
+        return { ok: false, error: 'The provider sign-in could not be completed.' };
+    });
+    res.set('Cache-Control', 'no-store');
+    const target = new URL('/identity/u/login', `${req.protocol}://${req.get('host')}`);
+    if (!result.ok) {
+        target.searchParams.set('oauth_error', result.error || 'Sign-in failed.');
+        return res.redirect(302, target.toString());
+    }
+    const fragment = new URLSearchParams({ oauth: result.token });
+    if (result.nextPath) fragment.set('next', result.nextPath);
+    return res.redirect(302, `${target.pathname}#${fragment.toString()}`);
+});
+
+// ---------------------------------------------------------------------------
+// Crypto market strip, hot games and the big-win feed
+// ---------------------------------------------------------------------------
+
+// Prices are display only and shared by every visitor, so the response is cacheable for the
+// same window the service itself caches for. The browser then makes at most one request per
+// minute and a half per tab instead of polling an exchange.
+router.get(['/api/casino/prices', '/api/casino/prices/'], async (req, res) => {
+    try {
+        const snapshot = await cryptoTicker.getPrices();
+        res.set('Cache-Control', 'public, max-age=60');
+        res.json(snapshot);
+    } catch (error) {
+        console.error('Price feed error:', error.message);
+        res.status(503).json({ error: 'Prices are unavailable right now.' });
+    }
+});
+
+router.get(['/api/casino/hot-games', '/api/casino/hot-games/'], async (req, res) => {
+    try {
+        const games = await bonusHub.getHotGames(req.query.limit);
+        res.set('Cache-Control', 'public, max-age=60');
+        res.json({ games });
+    } catch (error) {
+        console.error('Hot games error:', error.message);
+        res.status(500).json({ error: 'Could not load hot games.' });
+    }
+});
+
+router.get(['/api/casino/big-wins', '/api/casino/big-wins/'], async (req, res) => {
+    try {
+        const wins = await bonusHub.getBigWins(req.query.limit);
+        res.set('Cache-Control', 'public, max-age=30');
+        res.json({ wins });
+    } catch (error) {
+        console.error('Big wins error:', error.message);
+        res.status(500).json({ error: 'Could not load recent wins.' });
+    }
+});
+
+registerMethod(/^\/api\/auth\/oauth\/providers\/?$/, ['GET']);
+registerMethod(/^\/api\/auth\/oauth\/[a-z]+\/start\/?$/, ['GET']);
+registerMethod(/^\/api\/auth\/oauth\/[a-z]+\/callback\/?$/, ['GET']);
+registerMethod(/^\/api\/casino\/prices\/?$/, ['GET']);
+registerMethod(/^\/api\/casino\/hot-games\/?$/, ['GET']);
+registerMethod(/^\/api\/casino\/big-wins\/?$/, ['GET']);
 
 module.exports = router;

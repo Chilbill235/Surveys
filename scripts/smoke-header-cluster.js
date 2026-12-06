@@ -33,6 +33,10 @@ const measure = () => {
         const element = document.querySelector(selector);
         if (!element || element.hidden) return null;
         const rect = element.getBoundingClientRect();
+        // A control removed at this width (`display: none` on the Wallet button below 400px)
+        // has no box to compare. Reporting 0 against the balance pill's 38 is a missing control,
+        // not a height mismatch.
+        if (!rect.width && !rect.height) return null;
         return {
             x: Math.round(rect.x),
             right: Math.round(rect.right),
@@ -61,8 +65,13 @@ const measure = () => {
     const walletStyle = styleOf('#header-wallet-btn');
     const brand = box('.brand');
     const toolsBox = box('.account-tools');
+    const headerRect = header.getBoundingClientRect();
     return {
-        headerW: Math.round(header.getBoundingClientRect().width),
+        headerW: Math.round(headerRect.width),
+        // The right edge, not the width. With the navigation rail on a wide screen the header
+        // starts at x=64, so its width is 64px shorter than the viewport and comparing an
+        // absolute `right` against the width reports every control as past the edge.
+        headerRight: Math.round(headerRect.right),
         toolsW: Math.round(tools.getBoundingClientRect().width),
         toolsRight: Math.round(tools.getBoundingClientRect().right),
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -199,7 +208,7 @@ let problems = 0;
     // and the panel probe below reports "could not measure" for every width -- which reads like a
     // broken product rather than a signed-out harness.
     await page.evaluateOnNewDocument(() => {
-        sessionStorage.setItem('offerNetworkSessionToken',
+        sessionStorage.setItem('hoodbitsCasinoSession',
             'aaaaaaaa' + 'a'.repeat(32) + '.' + 'b'.repeat(43) + '.' + 'c'.repeat(43));
     });
 
@@ -262,7 +271,7 @@ let problems = 0;
         });
 
         const right = Math.max(...[m.cluster, m.wallet, m.bell, m.menu].filter(Boolean).map((b) => b.right));
-        if (right > m.headerW) problems += 1;
+        if (right > m.headerRight + 1) problems += 1;
 
         if (!opened.open) {
             failures.push(`${width}px: the balance panel did not open`);
@@ -368,7 +377,7 @@ let problems = 0;
             ` trigger=${m.trigger ? m.trigger.w + 'x' + m.trigger.h : '-'}  wallet=${m.wallet ? m.wallet.w : '-'}` +
             ` toolsRight=${m.toolsRight}  brandLeft=${m.brand ? m.brand.x : '-'}` +
             (overflow ? `  FAIL page scrolls ${m.overflowX}px` : '') +
-            (right > m.headerW ? '  FAIL a control past the right edge' : '') +
+            (right > m.headerRight + 1 ? '  FAIL a control past the right edge' : '') +
             (shape.length ? `  FAIL ${shape.join(', ')}` : '')
         );
 

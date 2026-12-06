@@ -28,10 +28,8 @@ async function ensureRequirementsSchema() {
                 ALTER TABLE promo_codes
                     ADD COLUMN IF NOT EXISTS min_deposit NUMERIC(12, 2) NOT NULL DEFAULT 0
                         CHECK (min_deposit >= 0),
-                    ADD COLUMN IF NOT EXISTS min_offers INTEGER NOT NULL DEFAULT 0
-                        CHECK (min_offers >= 0),
                     ADD COLUMN IF NOT EXISTS min_level INTEGER NOT NULL DEFAULT 1
-                        CHECK (min_level >= 1 AND min_level <= 50),
+                        CHECK (min_level >= 1 AND min_level <= 100),
                     ADD COLUMN IF NOT EXISTS min_account_age_days INTEGER NOT NULL DEFAULT 0
                         CHECK (min_account_age_days >= 0),
                     ADD COLUMN IF NOT EXISTS max_account_age_days INTEGER
@@ -48,7 +46,6 @@ async function ensureRequirementsSchema() {
 
 const DEFAULTS = Object.freeze({
     minDeposit: 0,
-    minOffers: 0,
     minLevel: 1,
     minAccountAgeDays: 0,
     maxAccountAgeDays: null,
@@ -82,14 +79,9 @@ function normalizeRequirements(input = {}) {
         minDeposit = roundMoney(parsed);
     }
 
-    const minOffers = readInt(source.minOffers ?? source.min_offers, 0);
-    if (!Number.isFinite(minOffers) || minOffers < 0 || minOffers > 1000000) {
-        return { ok: false, error: 'Completed offers must be a whole number between 0 and 1,000,000.' };
-    }
-
     const minLevel = readInt(source.minLevel ?? source.min_level, 1);
-    if (!Number.isFinite(minLevel) || minLevel < 1 || minLevel > 50) {
-        return { ok: false, error: 'Minimum level must be a whole number between 1 and 50.' };
+    if (!Number.isFinite(minLevel) || minLevel < 1 || minLevel > 100) {
+        return { ok: false, error: 'Minimum level must be a whole number between 1 and 100.' };
     }
 
     const minAccountAgeDays = readInt(source.minAccountAgeDays ?? source.min_account_age_days, 0);
@@ -117,7 +109,6 @@ function normalizeRequirements(input = {}) {
         ok: true,
         requirements: {
             minDeposit,
-            minOffers,
             minLevel,
             minAccountAgeDays,
             maxAccountAgeDays,
@@ -131,8 +122,7 @@ function requirementsFromRow(row) {
     if (!row) return { ...DEFAULTS };
     return {
         minDeposit: roundMoney(Number(row.min_deposit ?? 0)),
-        minOffers: Math.max(0, Number(row.min_offers ?? 0)),
-        minLevel: Math.min(50, Math.max(1, Number(row.min_level ?? 1))),
+        minLevel: Math.min(100, Math.max(1, Number(row.min_level ?? 1))),
         minAccountAgeDays: Math.max(0, Number(row.min_account_age_days ?? 0)),
         maxAccountAgeDays: row.max_account_age_days === null || row.max_account_age_days === undefined
             ? null
@@ -145,7 +135,6 @@ function requirementsFromRow(row) {
 function hasRequirements(requirements) {
     if (!requirements) return false;
     return Number(requirements.minDeposit) > 0
-        || Number(requirements.minOffers) > 0
         || Number(requirements.minLevel) > 1
         || Number(requirements.minAccountAgeDays) > 0
         || (requirements.maxAccountAgeDays !== null && requirements.maxAccountAgeDays !== undefined)
@@ -158,9 +147,6 @@ function describeRequirements(requirements) {
     if (!requirements) return labels;
     if (Number(requirements.minDeposit) > 0) {
         labels.push(`Deposit at least $${formatUsd(requirements.minDeposit)}`);
-    }
-    if (Number(requirements.minOffers) > 0) {
-        labels.push(`Complete at least ${requirements.minOffers} offer${requirements.minOffers === 1 ? '' : 's'}`);
     }
     if (Number(requirements.minLevel) > 1) {
         labels.push(`Reach level ${requirements.minLevel}`);
@@ -188,20 +174,12 @@ async function getEligibilitySnapshot(client, userId) {
         `SELECT u.created_at,
                 u.email_verified_at,
                 COALESCE(u.level, 1) AS stored_level,
-                COALESCE(u.xp, 0) AS xp,
                 COALESCE((
                     SELECT SUM(d.amount)
                       FROM deposits d
                      WHERE d.user_id = u.id
                        AND d.credited_at IS NOT NULL
-                ), 0) AS deposited,
-                COALESCE((
-                    SELECT COUNT(*)
-                      FROM conversions c
-                      JOIN clicks cl ON cl.click_id = c.click_id
-                     WHERE cl.user_id = u.id
-                       AND c.status = 'approved'
-                ), 0) AS offers
+                ), 0) AS deposited
            FROM users u
           WHERE u.id = $1`,
         [userId]
@@ -212,11 +190,9 @@ async function getEligibilitySnapshot(client, userId) {
     const ageMs = createdAt && !Number.isNaN(createdAt.getTime())
         ? Math.max(0, Date.now() - createdAt.getTime())
         : 0;
-    const xpLevel = Math.min(50, Math.max(1, Math.floor(Number(row.xp || 0) / 1000) + 1));
     return {
         deposited: roundMoney(Number(row.deposited || 0)),
-        offers: Number(row.offers || 0),
-        level: Math.max(Number(row.stored_level || 1), xpLevel),
+        level: Math.max(1, Number(row.stored_level || 1)),
         accountAgeDays: Math.floor(ageMs / 86400000),
         verifiedEmail: Boolean(row.email_verified_at)
     };
@@ -234,9 +210,6 @@ function evaluateEligibility(snapshot, requirements) {
     if (Number(requirements.minDeposit) > 0 && snapshot.deposited < Number(requirements.minDeposit)) {
         const remaining = roundMoney(Number(requirements.minDeposit) - snapshot.deposited);
         unmet.push(`Deposit $${formatUsd(remaining)} more (total deposits $${formatUsd(snapshot.deposited)} of $${formatUsd(requirements.minDeposit)})`);
-    }
-    if (Number(requirements.minOffers) > 0 && snapshot.offers < Number(requirements.minOffers)) {
-        unmet.push(`Complete ${Number(requirements.minOffers) - snapshot.offers} more offer${Number(requirements.minOffers) - snapshot.offers === 1 ? '' : 's'}`);
     }
     if (Number(requirements.minLevel) > 1 && snapshot.level < Number(requirements.minLevel)) {
         unmet.push(`Reach level ${requirements.minLevel} (you are level ${snapshot.level})`);

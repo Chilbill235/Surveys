@@ -15,7 +15,7 @@ const path = require('node:path');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const ICON_LINKS = [
-    '<link rel="icon" href="/favicon.ico" sizes="any">',
+    '<link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">',
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     '<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">',
     '<link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">',

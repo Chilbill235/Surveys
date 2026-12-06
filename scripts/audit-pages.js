@@ -43,7 +43,7 @@ const CHROME_CANDIDATES = [
  * that nobody notices a problem on a page they do not visit. A sign-in form that overflows at
  * 320px is seen by the user who can least afford to be sent somewhere else.
  */
-const ROUTES = ['/', '/u/login', '/offers', '/account', '/demo', '/reset-password', '/terms', '/privacy', '/history', '/index.html'];
+const ROUTES = ['/', '/identity/u/login', '/casino/originals', '/account', '/reset-password', '/terms', '/privacy', '/index.html'];
 
 const VIEWPORTS = [
     { label: 'phone', width: 390, height: 844 },
@@ -152,7 +152,11 @@ function isOurOrigin(url) {
                     }
                     out.offenders = offenders;
 
-                    const header = document.querySelector('header');
+                    // The page's own header, not the first one in the document. Several pages contain a
+                    // hidden `<header>` inside a dialog (the player modal), and `querySelector('header')`
+                    // measured that one at 0x0 and called it a broken page header. A page that
+                    // legitimately has no top-level header -- the sign-in document -- is skipped below.
+                    const header = document.querySelector('body > header');
                     const footer = document.querySelector('footer');
                     const rect = (el) => {
                         if (!el) return null;

@@ -31,9 +31,9 @@ function siteUrl() {
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 
-function offersUrl() {
+function casinoUrl() {
     const root = siteUrl();
-    return root ? `${root}/offers` : null;
+    return root ? `${root}/casino/originals` : null;
 }
 
 /** Sends the welcome that follows a successful registration. */
@@ -43,10 +43,10 @@ async function sendWelcomeEmail({ to }) {
         return { sent: false, reason: 'email-not-configured' };
     }
 
-    const offers = offersUrl();
+    const casino = casinoUrl();
     const blocks = [
         { type: 'list', items: [
-            'Pick an offer from the catalog and we track it against your account.',
+            'Play roulette, blackjack, crash and the rest of the originals.',
             'Deposit by card or crypto whenever you want to add funds.',
             'Withdraw to a card, a wallet, or PayPal once you have a balance.'
         ] },
@@ -57,19 +57,19 @@ async function sendWelcomeEmail({ to }) {
 
     return sendEmail({
         to,
-        subject: 'Welcome to RewardZone',
+        subject: 'Welcome to HoodBits',
         text: renderEmailText({
-            intro: 'Thanks for creating a RewardZone account. Your account is ready as soon as you confirm your email address.',
+            intro: 'Thanks for creating a HoodBits account. Your account is ready as soon as you confirm your email address.',
             blocks,
-            action: offers ? { label: 'Browse offers', url: offers } : null,
+            action: casino ? { label: 'Explore the casino', url: casino } : null,
             footnote: 'If you did not create this account, ignore this email. Nothing happens until the address is confirmed.'
         }),
         html: renderEmail({
-            preheader: 'Your account is almost ready - confirm your email to start earning.',
-            heading: 'Welcome to RewardZone',
-            intro: 'Thanks for creating an account. You are one short code away from being able to complete offers and track your rewards.',
+            preheader: 'Your account is almost ready - confirm your email to start playing.',
+            heading: 'Welcome to HoodBits',
+            intro: 'Thanks for creating an account. You are one short code away from the tables.',
             blocks,
-            action: offers ? { label: 'Browse offers', url: offers, note: 'You can do this now or after confirming your email.' } : null,
+            action: casino ? { label: 'Explore the casino', url: casino, note: 'You can do this now or after confirming your email.' } : null,
             footnote: 'If you did not create this account, you can ignore this message. Nothing happens until the address is confirmed.'
         })
     });
@@ -82,11 +82,11 @@ async function sendAccountVerifiedEmail({ to }) {
         return { sent: false, reason: 'email-not-configured' };
     }
 
-    const offers = offersUrl();
+    const casino = casinoUrl();
     const blocks = [
         { type: 'callout', tone: 'success', text: 'Your email address is confirmed and your account is fully active.' },
         { type: 'list', items: [
-            'Complete an offer and the reward is credited once the partner confirms it.',
+            'Open the originals and play with your balance right away.',
             'Add funds by card or crypto from the Deposit button.',
             'Withdraw your balance whenever you want, starting from $1.00.'
         ] }
@@ -95,13 +95,13 @@ async function sendAccountVerifiedEmail({ to }) {
     return sendEmail({
         to,
         // The subject carries the thanks, not just the heading. The subject is the only part
-        // of a message most people read, and a list showing "Your RewardZone account is
+        // of a message most people read, and a list showing "Your HoodBits account is
         // confirmed" reads like a notification from a system rather than from the product.
-        subject: 'Thank you for confirming your RewardZone account',
+        subject: 'Thank you for confirming your HoodBits account',
         text: renderEmailText({
-            intro: 'Thank you for confirming your email. Your RewardZone account is now active and ready to use.',
+            intro: 'Thank you for confirming your email. Your HoodBits account is now active and ready to use.',
             blocks,
-            action: offers ? { label: 'Start earning', url: offers } : null,
+            action: casino ? { label: 'Play now', url: casino } : null,
             footnote: 'If the confirmation code is still in your inbox you can delete this thread - it has already been used.'
         }),
         html: renderEmail({
@@ -109,8 +109,55 @@ async function sendAccountVerifiedEmail({ to }) {
             heading: 'Thank you for confirming',
             intro: 'Your email address is verified and your account is active. Everything is unlocked.',
             blocks,
-            action: offers ? { label: 'Start earning', url: offers } : null,
+            action: casino ? { label: 'Play now', url: casino } : null,
             footnote: 'You can delete the confirmation email now - the code has been used and cannot be used again.'
+        })
+    });
+}
+
+/**
+ * Tells a weekly race winner that their prize landed.
+ *
+ * A money notification, so it goes through the same `money_emails_enabled` switch as a
+ * deposit receipt -- see `emailPreferences`. The winner has already been credited and
+ * notified in the app by the time this runs, so a provider failure is a missing copy, not a
+ * missing prize.
+ */
+async function sendWeeklyRacePrizeEmail({ to, name, rank, amount, periodKey }) {
+    if (!isEmailConfigured()) {
+        console.error('Weekly race prize email was not sent (email is not configured).');
+        return { sent: false, reason: 'email-not-configured' };
+    }
+
+    const root = siteUrl();
+    const leaderboard = root ? `${root}/leaderboard` : null;
+    const shown = format(amount);
+    const winner = name ? `${name}, you` : 'You';
+    const blocks = [
+        { type: 'callout', tone: 'success', text: `+$${shown} has been paid into your balance.` },
+        { type: 'list', items: [
+            `Finish: #${rank} for the week of ${periodKey}`,
+            `Prize: $${shown}`,
+            'Every $1 wagered earns one race point for the next week.'
+        ] }
+    ];
+
+    return sendEmail({
+        to,
+        subject: `You won $${shown} in the Weekly Race`,
+        text: renderEmailText({
+            intro: `${winner} finished #${rank} in the Weekly Race and won $${shown}. It is already in your balance.`,
+            blocks,
+            action: leaderboard ? { label: 'View the leaderboard', url: leaderboard } : null,
+            footnote: 'The race restarts every Monday at 00:00 UTC. Points are earned per dollar wagered.'
+        }),
+        html: renderEmail({
+            preheader: `You won $${shown} in the Weekly Race.`,
+            heading: 'Weekly Race prize',
+            intro: `${winner} finished #${rank} in the Weekly Race and won $${shown}. The money is already in your balance.`,
+            blocks,
+            action: leaderboard ? { label: 'View the leaderboard', url: leaderboard, note: 'See where everyone finished and who is leading this week.' } : null,
+            footnote: 'The race restarts every Monday at 00:00 UTC. Points are earned per dollar wagered.'
         })
     });
 }
@@ -119,7 +166,8 @@ module.exports = {
     sendWelcomeEmail,
     sendAccountVerifiedEmail,
     sendReferralEarnedEmail,
-    sendTipCodeEmail
+    sendTipCodeEmail,
+    sendWeeklyRacePrizeEmail
 };
 
 /**

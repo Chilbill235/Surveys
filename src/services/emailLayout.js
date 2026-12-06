@@ -117,7 +117,7 @@ function brandGifUrl() {
  * the same URL written out in full for the readers it did not survive.
  */
 function renderEmail({
-    brand = 'RewardZone',
+    brand = 'HoodBits',
     preheader = '',
     heading,
     intro = '',

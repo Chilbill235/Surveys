@@ -16,7 +16,7 @@ const pool = require('../config/db');
  * on the same host would let a token from one authenticate against the other,
  * and the issuer claim is what tells them apart.
  */
-const JWT_ISSUER = 'offer-network-api';
+const JWT_ISSUER = 'hoodbits-api';
 
 /**
  * The one algorithm this service signs with, and therefore the only one it will
@@ -104,7 +104,7 @@ function readBearerToken(req) {
  */
 function refuse(res, status, code, message, headers = {}) {
     res.set('Cache-Control', 'no-store');
-    if (status === 401) res.set('WWW-Authenticate', 'Bearer realm="rewardzone"');
+    if (status === 401) res.set('WWW-Authenticate', 'Bearer realm="hoodbits"');
     for (const [name, value] of Object.entries(headers)) res.set(name, value);
     return res.status(status).json({ error: message, code });
 }
@@ -194,7 +194,9 @@ async function authenticate(req, res, next, required) {
     try {
         decoded = jwt.verify(token, process.env.JWT_SECRET, {
             algorithms: JWT_ALGORITHMS,
-            issuer: JWT_ISSUER,
+            // The old issuer is accepted during the rename so a session minted before the
+            // deploy keeps working until it expires. New tokens are always `hoodbits-api`.
+            issuer: [JWT_ISSUER, 'offer-network-api'],
         });
     } catch (error) {
         // The reason the token was rejected is logged without the token itself,

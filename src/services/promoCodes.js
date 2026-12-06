@@ -25,7 +25,7 @@ async function redeemPromoCode(userId, rawCode) {
 
         const promoRes = await client.query(
             `SELECT id, code, amount, max_uses, uses_count, expires_at, active,
-                    min_deposit, min_offers, min_level, min_account_age_days,
+                    min_deposit, min_level, min_account_age_days,
                     max_account_age_days, require_verified_email
                FROM promo_codes
               WHERE UPPER(code) = $1

@@ -15,6 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const sharp = require('sharp');
 
 // The brand ramp, matching `--lime-400` / `--lime-500` and `--indigo-900` in style.css.
 const LIME_LIGHT = [212, 251, 82];
@@ -239,39 +240,47 @@ function write(name, data) {
     console.log(`wrote public/${name} (${data.length} bytes)`);
 }
 
-const sizes = [16, 32, 48, 64, 128, 256];
-const rendered = sizes.map((size) => ({ size, data: renderIcon(size) }));
+const SOURCE_ICON = path.join(PUBLIC_DIR, 'hoodbits-page-ico.jpg');
 
-write('favicon.ico', encodeIco(rendered));
-for (const size of [192, 512]) {
-    write(`icon-${size}.png`, renderIcon(size));
+async function renderSourceIcon(size) {
+    const artworkSize = Math.round(size * 0.94);
+    const artwork = await sharp(SOURCE_ICON)
+        .resize(artworkSize, artworkSize, { fit: 'cover' })
+        .png()
+        .toBuffer();
+    return sharp({
+        create: {
+            width: size,
+            height: size,
+            channels: 4,
+            background: { r: 4, g: 15, b: 73, alpha: 1 }
+        }
+    })
+        .composite([{ input: artwork, left: Math.floor((size - artworkSize) / 2), top: Math.floor((size - artworkSize) / 2) }])
+        .png()
+        .toBuffer();
 }
-write('favicon-32.png', rendered.find((image) => image.size === 32).data);
-write('apple-touch-icon.png', renderIcon(180));
 
-/**
- * A vector twin of the raster mark.
- *
- * Browsers that support it render the tab icon at the display's real density, so a 32px tab
- * is drawn from curves rather than upscaled from 32 raster pixels. The letterform is written
- * as a path -- the same stem, bowl, and leg the rasterizer draws -- so both stay in step when
- * the shape is changed.
- */
-write('favicon.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="RewardZone">
-  <defs>
-    <linearGradient id="rz" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="rgb(${LIME_LIGHT.join(',')})"/>
-      <stop offset="1" stop-color="rgb(${LIME_DARK.join(',')})"/>
-    </linearGradient>
-  </defs>
-  <rect x="4.5" y="4.5" width="91" height="91" rx="22" fill="url(#rz)"/>
-  <g fill="rgb(${INK.join(',')})">
-    <path d="M24 22h22a15 15 0 0 1 0 30H24z"/>
-    <path d="M46 22h-4v8h4a4 4 0 0 0 0-8z" fill="url(#rz)"/>
-    <path d="M44 48h10.5L68 78H56.5z"/>
-  </g>
+async function generateIcons() {
+    const sizes = [16, 32, 48, 64, 128, 256];
+    const rendered = [];
+    for (const size of sizes) {
+        rendered.push({ size, data: await renderSourceIcon(size) });
+    }
+
+    write('favicon.ico', encodeIco(rendered));
+    for (const size of [192, 512]) {
+        write(`icon-${size}.png`, await renderSourceIcon(size));
+    }
+    write('favicon-32.png', rendered.find((image) => image.size === 32).data);
+    write('apple-touch-icon.png', await renderSourceIcon(180));
+
+    const sourceSvg = fs.readFileSync(SOURCE_ICON).toString('base64');
+    write('favicon.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Hoodbits">
+  <image width="1024" height="1024" href="data:image/jpeg;base64,${sourceSvg}"/>
 </svg>
 `, 'utf8'));
+}
 /**
  * The manifest is written from here and nowhere else.
  *
@@ -290,8 +299,8 @@ write('favicon.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBo
  */
 write('site.webmanifest', Buffer.from(`${JSON.stringify({
     id: '/',
-    name: 'RewardZone',
-    short_name: 'RewardZone',
+    name: 'HoodBits',
+    short_name: 'HoodBits',
     description: 'Browse available offers and track your rewards.',
     start_url: '/?source=pwa',
     scope: '/',
@@ -326,3 +335,8 @@ write('site.webmanifest', Buffer.from(`${JSON.stringify({
         }
     ]
 }, null, 2)}\n`, 'utf8'));
+
+generateIcons().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

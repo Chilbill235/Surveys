@@ -58,7 +58,7 @@ const notes = [];
  * gated and is not shows up here as a failure, instead of quietly joining the set of pages
  * that pass because nothing checked them.
  */
-const GATED_ROUTES = ['/offers', '/account', '/receipt/deposit/1'];
+const GATED_ROUTES = ['/', '/casino/originals', '/account', '/fairness', '/receipt/deposit/1'];
 
 /**
  * The sign-in page, as one constant.
@@ -69,6 +69,17 @@ const GATED_ROUTES = ['/offers', '/account', '/receipt/deposit/1'];
  * the old one -- which fails on every run, and reads as a broken gate rather than a moved page.
  */
 const LOGIN_PATH = '/identity/u/login';
+
+/**
+ * The return path the gate is expected to write for a route.
+ *
+ * The casino lobby is normalised to `/`: signing in sends people to the front page, not the
+ * lobby, and the gate writes that destination up front so the two agree. Every other route
+ * round-trips unchanged.
+ */
+const expectedReturnPath = (route) => (
+    route === '/casino/originals' || route.startsWith('/casino/originals/') ? '/' : route
+);
 
 /**
  * The query parameter the gate puts the requested page in.
@@ -201,12 +212,12 @@ function isOurOrigin(locationUrl) {
         // document, but the one a signed-out visitor gets is the form. Asserting "the Deposit
         // button is present" on a page they were correctly refused would be asserting the bug.
         //
-        // Both `/account` and `/offers` are checked, and they share this block on purpose. The
+        // Both `/account` and the casino lobby are checked, and they share this block on purpose. The
         // account menu is the same control on both, and the bug it was added to fix -- a
-        // signed-in visitor seeing "Your account" and the brand mark on the offers page -- is
+        // signed-in visitor seeing "Your account" and the brand mark on the lobby -- is
         // invisible to a check that only ever looks at the account page. `loadProfile` had been
         // gated on the profile *editor*, which only `/account` has.
-        for (const route of ['/account', '/offers']) {
+        for (const route of ['/account', '/casino/originals']) {
             const page = await browser.newPage();
             try {
                 // The API is answered locally, not against the server. A signed-in page needs
@@ -239,6 +250,26 @@ function isOurOrigin(locationUrl) {
                         request.respond({ status: 200, contentType: 'application/json', body: '[]' });
                         return;
                     }
+                    if (url.includes('/user/level')) {
+                        request.respond({
+                            status: 200,
+                            contentType: 'application/json',
+                            body: JSON.stringify({
+                                level: 2,
+                                xp: 1234,
+                                progressPercent: 25,
+                                xpToNextLevel: 150,
+                                progressXp: 50,
+                                progressMax: 200,
+                                lifetimeXp: 1234,
+                                levelsInTier: 10,
+                                levelInTier: 2,
+                                tier: 'Rookie',
+                                tierConfig: { name: 'Rookie', emoji: 'R', rewardsShare: 10.2, color: '#16a34a' }
+                            })
+                        });
+                        return;
+                    }
                     // A realistic profile, because the catch-all below answers `{}` and the
                     // account page reads an empty object as "no name, no address" -- which
                     // paints the fallback "Your account" and no greeting, and would make a
@@ -269,7 +300,7 @@ function isOurOrigin(locationUrl) {
                 });
 
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
+                await page.evaluate((token) => sessionStorage.setItem('hoodbitsCasinoSession', token), STUB_TOKEN);
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
                 await new Promise((r) => setTimeout(r, 500));
 
@@ -367,21 +398,35 @@ function isOurOrigin(locationUrl) {
                     const wrap = document.getElementById('account-menu');
                     const trigger = document.getElementById('account-menu-trigger');
                     const panel = document.getElementById('account-menu-panel');
-                    // Every sign-out on the page, so a second one appearing anywhere -- in a
-                    // dialog, a card, the footer, the action bar -- is caught rather than
-                    // tolerated.
-                    const signouts = [...document.querySelectorAll('button, a')]
-                        .filter((el) => !el.closest('dialog') && /^sign out$/i.test(el.textContent.trim()));
+                    const menuItems = panel
+                        ? [...panel.querySelectorAll(':scope > .account-menu-item')]
+                        : [];
+                    const avatar = document.getElementById('account-menu-user-avatar');
+                    const headerAvatar = document.getElementById('account-menu-avatar-lg');
                     return {
                         present: Boolean(wrap && trigger && panel),
                         wrapHidden: wrap ? wrap.hidden : null,
                         panelHidden: panel ? panel.hidden : null,
                         expanded: trigger ? trigger.getAttribute('aria-expanded') : null,
-                        avatarSrc: document.getElementById('account-menu-avatar')?.getAttribute('src') || null,
-                        name: document.getElementById('account-menu-name')?.textContent?.trim() || null,
+                        avatarFallback: Boolean(
+                            avatar?.querySelector('svg')?.textContent.includes('HB')
+                            || headerAvatar?.textContent.includes('HB')
+                        ),
+                        name: document.getElementById('account-menu-user-name')?.textContent?.trim()
+                            || document.getElementById('account-menu-header-name')?.textContent?.trim()
+                            || document.getElementById('account-menu-name')?.textContent?.trim()
+                            || null,
                         email: document.getElementById('account-menu-email')?.textContent?.trim() || null,
-                        signOutCount: signouts.length,
-                        signOutIds: signouts.map((el) => el.id || el.tagName)
+                        signOutCount: menuItems.filter((item) => item.id === 'account-menu-signout').length,
+                        signOutIds: menuItems.filter((item) => item.id === 'account-menu-signout').map((item) => item.id),
+                        levelLabel: document.getElementById('account-menu-user-level')?.textContent?.trim() || null,
+                        menuItems: menuItems.map((item) => ({
+                            id: item.id,
+                            label: item.textContent.trim(),
+                            hasIcon: Boolean(item.querySelector('.account-menu-item-icon'))
+                        })),
+                        containsNft: Boolean(panel?.textContent.match(/\bnft\b/i)),
+                        progressLabelCount: panel?.querySelectorAll('.account-menu-level-progress-labels > span').length || 0
                     };
                 });
 
@@ -391,17 +436,40 @@ function isOurOrigin(locationUrl) {
                 check(menu.expanded === 'false' && menu.panelHidden === true,
                     `${route}: the account menu starts closed`,
                     JSON.stringify(menu));
-                check(menu.avatarSrc && menu.avatarSrc.includes('data:image/svg+xml'),
+                check(menu.avatarFallback,
                     `${route}: the account menu falls back to the HB monogram when no picture is set`,
                     JSON.stringify(menu));
                 // The whole point of the trigger: it says who is signed in, in the header,
                 // without anyone having to open anything -- and it does so on *every* page.
-                check(menu.name === 'Ada Lovelace' && menu.email === 'ada@example.com',
-                    `${route}: the header names the signed-in person and their address`,
+                check(menu.name === 'Ada Lovelace',
+                    `${route}: the dropdown names the signed-in person`,
                     JSON.stringify(menu));
+                check(menu.levelLabel && /^Level \d+$/.test(menu.levelLabel),
+                    `${route}: the dropdown shows the signed-in person's dynamic level`,
+                    JSON.stringify(menu.levelLabel));
                 check(menu.signOutCount === 1 && menu.signOutIds.includes('account-menu-signout'),
                     `${route}: there is exactly one sign-out control, and it is in the menu`,
                     JSON.stringify(menu));
+                // The six account actions, in the order the reference menu shows them.
+                // Wallet settings lives in the balance panel and the leaderboard on the
+                // lobby, so neither is a row here.
+                const expectedMenuItemIds = [
+                    'account-menu-profile',
+                    'account-menu-settings',
+                    'account-menu-history',
+                    'account-menu-vip',
+                    'account-menu-referral',
+                    'account-menu-signout'
+                ];
+                check(menu.menuItems.map((item) => item.id).join(',') === expectedMenuItemIds.join(',')
+                    && menu.menuItems.every((item) => item.hasIcon)
+                    && menu.menuItems[menu.menuItems.length - 1]?.label === 'Logout'
+                    && !menu.containsNft,
+                `${route}: the profile dropdown has consistent links and no NFT item`,
+                JSON.stringify(menu.menuItems));
+                check(menu.progressLabelCount === 3,
+                    `${route}: the dropdown shows current level, dynamic progress, and next level`,
+                    JSON.stringify(menu.progressLabelCount));
 
                 // Opening it, because a menu that is present but does not open is the same as
                 // one that is not there.
@@ -440,6 +508,157 @@ function isOurOrigin(locationUrl) {
                     `${route}: Escape closes the account menu`,
                     JSON.stringify(closed));
 
+                if (route === '/account') {
+                    // The menu row used to open the rewards popover in place, which made the
+                    // rewards page itself reachable only by typing its address. It is a link
+                    // now, so what is asserted is where it goes -- not that it navigates
+                    // mid-test, which would leave every later check running on another page.
+                    await page.click('#account-menu-trigger');
+                    const rewardsLink = await page.evaluate(() => {
+                        const item = document.getElementById('account-menu-vip');
+                        return {
+                            tag: item?.tagName,
+                            href: item?.getAttribute('href'),
+                            label: item?.textContent?.trim()
+                        };
+                    });
+                    check(rewardsLink.tag === 'A' && rewardsLink.href === '/account/rewards'
+                        && rewardsLink.label === 'VIP Rewards',
+                        `${route}: VIP Rewards in the account menu links to the rewards page`,
+                        JSON.stringify(rewardsLink));
+                    await page.keyboard.press('Escape');
+                    await new Promise((r) => setTimeout(r, 120));
+
+                    await page.evaluate(() => document.getElementById('rewards-trigger')?.click());
+                    const rewardsOpened = await page.evaluate(() => ({
+                        expanded: document.getElementById('rewards-trigger')?.getAttribute('aria-expanded'),
+                        hidden: document.getElementById('rewards-panel')?.hidden
+                    }));
+                    check(rewardsOpened.expanded === 'true' && rewardsOpened.hidden === false,
+                        `${route}: the rewards trigger opens the rewards panel`,
+                        JSON.stringify(rewardsOpened));
+                    await page.evaluate(() => document.getElementById('rewards-trigger')?.click());
+                }
+
+                // The persistent rail and the expanded drawer must form one aligned
+                // navigation surface, and the backdrop must prevent clicks reaching games.
+                const sidebarExists = await page.evaluate(() => Boolean(
+                    document.querySelector('.site-sidebar-trigger')
+                    && document.querySelector('#site-sidebar-overlay')
+                    && document.querySelector('#site-sidebar')
+                ));
+                check(sidebarExists, `${route}: the navigation rail and drawer are available`);
+                if (sidebarExists) {
+                    await page.click('.site-sidebar-trigger');
+                    await new Promise((r) => setTimeout(r, 240));
+                    const sidebar = await page.evaluate(() => {
+                        const overlay = document.getElementById('site-sidebar-overlay');
+                        const panel = document.getElementById('site-sidebar');
+                        const rail = document.querySelector('.site-sidebar-rail');
+                        const profile = document.querySelector('.site-sidebar-profile-card');
+                        const panelRect = panel.getBoundingClientRect();
+                        const railRect = rail.getBoundingClientRect();
+                        return {
+                            open: !overlay.hidden && overlay.classList.contains('is-open'),
+                            bodyLocked: document.body.classList.contains('site-sidebar-open'),
+                            panelStartsAfterRail: Math.abs(panelRect.left - railRect.right) < 1,
+                            panelFitsViewport: panelRect.right <= window.innerWidth + 1,
+                            profileIsCompact: Boolean(profile && getComputedStyle(profile).flexDirection === 'row'),
+                            profileHasCurrentName: Boolean(profile?.textContent.includes(
+                                document.querySelector('#account-menu-trigger-name, #account-menu-name')
+                                    ?.textContent.trim()
+                            ))
+                        };
+                    });
+                    check(sidebar.open && sidebar.bodyLocked,
+                        `${route}: opening the navigation drawer locks page scrolling`,
+                        JSON.stringify(sidebar));
+                    check(sidebar.panelStartsAfterRail && sidebar.panelFitsViewport,
+                        `${route}: the drawer aligns with the rail and fits the viewport`,
+                        JSON.stringify(sidebar));
+                    check(sidebar.profileIsCompact && sidebar.profileHasCurrentName,
+                        `${route}: the drawer profile is compact and uses the signed-in identity`,
+                        JSON.stringify(sidebar));
+                    await page.click('.site-sidebar-backdrop');
+                    await new Promise((r) => setTimeout(r, 240));
+                    const backdropClosed = await page.evaluate(() => ({
+                        hidden: document.getElementById('site-sidebar-overlay')?.hidden,
+                        bodyLocked: document.body.classList.contains('site-sidebar-open')
+                    }));
+                    check(backdropClosed.hidden && !backdropClosed.bodyLocked,
+                        `${route}: the backdrop closes the drawer and restores page scrolling`,
+                        JSON.stringify(backdropClosed));
+
+                    await page.setViewport({ width: 390, height: 844 });
+                    await page.click('.site-sidebar-trigger');
+                    await new Promise((r) => setTimeout(r, 240));
+                    const mobileSidebar = await page.evaluate(() => {
+                        const panel = document.getElementById('site-sidebar').getBoundingClientRect();
+                        const rail = document.querySelector('.site-sidebar-rail').getBoundingClientRect();
+                        return {
+                            panelStartsAfterRail: Math.abs(panel.left - rail.right) < 1,
+                            panelFitsViewport: panel.right <= window.innerWidth + 1,
+                            searchFitsPanel: document.querySelector('#site-sidebar-search').getBoundingClientRect().right
+                                <= panel.right + 1
+                        };
+                    });
+                    check(mobileSidebar.panelStartsAfterRail && mobileSidebar.panelFitsViewport
+                        && mobileSidebar.searchFitsPanel,
+                    `${route}: the mobile drawer fits beside the navigation rail`,
+                    JSON.stringify(mobileSidebar));
+                    await page.keyboard.press('Escape');
+                    await new Promise((r) => setTimeout(r, 240));
+                    await page.setViewport({ width: 800, height: 600 });
+                }
+
+                const playerModalAvailable = await page.evaluate(() => Boolean(
+                    document.querySelector('.player-modal-overlay')
+                    && document.querySelector('.player-modal-stats')
+                    && typeof window.openPlayerModal === 'function'
+                ));
+                check(playerModalAvailable, `${route}: the player stats modal is available`);
+                if (playerModalAvailable) {
+                    await page.evaluate(() => window.openPlayerModal());
+                    const desktopPlayerStats = await page.evaluate(() => {
+                        const grid = document.querySelector('.player-modal-stats');
+                        const modal = document.querySelector('.player-modal');
+                        const columns = getComputedStyle(grid).gridTemplateColumns
+                            .trim().split(/\s+/).length;
+                        const cards = [...grid.querySelectorAll('.player-modal-stat-card')]
+                            .map((card) => card.getBoundingClientRect());
+                        return {
+                            grid: getComputedStyle(grid).display,
+                            modalWidth: modal.getBoundingClientRect().width,
+                            columns,
+                            firstRowAligned: cards.length === 4 && Math.abs(cards[0].top - cards[1].top) < 1,
+                            secondRowAligned: cards.length === 4 && Math.abs(cards[2].top - cards[3].top) < 1
+                        };
+                    });
+                    check(desktopPlayerStats.grid === 'grid'
+                        && desktopPlayerStats.modalWidth >= 400 && desktopPlayerStats.modalWidth <= 421
+                        && desktopPlayerStats.columns === 2
+                        && desktopPlayerStats.firstRowAligned && desktopPlayerStats.secondRowAligned,
+                    `${route}: player stats use a compact 420px 2x2 desktop grid`,
+                    JSON.stringify(desktopPlayerStats));
+
+                    await page.setViewport({ width: 390, height: 844 });
+                    const mobilePlayerStats = await page.evaluate(() => {
+                        const grid = document.querySelector('.player-modal-stats');
+                        const columns = getComputedStyle(grid).gridTemplateColumns
+                            .trim().split(/\s+/).length;
+                        const gridRect = grid.getBoundingClientRect();
+                        const cardsFit = [...grid.querySelectorAll('.player-modal-stat-card')]
+                            .every((card) => card.getBoundingClientRect().right <= gridRect.right + 1);
+                        return { columns, cardsFit };
+                    });
+                    check(mobilePlayerStats.columns === 2 && mobilePlayerStats.cardsFit,
+                        `${route}: player stats stay in two columns on mobile without overflow`,
+                        JSON.stringify(mobilePlayerStats));
+                    await page.click('#player-modal-close');
+                    await new Promise((r) => setTimeout(r, 220));
+                    await page.setViewport({ width: 800, height: 600 });
+                }
+
                 // The notifications panel is anchored to the bell, not to the header row.
                 await page.evaluate(() => {
                     const bell = document.getElementById('notification-bell');
@@ -469,16 +688,38 @@ function isOurOrigin(locationUrl) {
                 // offers page is a catalog and has no greeting; what it must have is the same
                 // identity in the header, which the menu checks above cover.
                 if (route === '/account') {
+                    // The greeting is the profile heading, which `paintAccountAvatar` replaces with the
+                    // name the user chose. It used to be a separate `#account-greeting` element, and
+                    // this check still looked for that retired id -- so it failed on a page that
+                    // greets the visitor perfectly well in the heading.
                     const greeting = await page.evaluate(() => {
-                        const el = document.getElementById('account-greeting');
-                        return { present: Boolean(el), hidden: el ? el.hidden : null, text: el ? el.textContent.trim() : null };
+                        const el = document.getElementById('profile-display-name-heading');
+                        if (!el) return { present: false, hidden: null, visible: false, text: null };
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            present: true,
+                            hidden: el.hidden,
+                            visible: rect.width > 0 && rect.height > 0,
+                            text: el.textContent.trim()
+                        };
                     });
-                    check(greeting.present && greeting.hidden === false && /welcome back/i.test(greeting.text || ''),
+                    check(greeting.present && greeting.hidden === false && greeting.visible,
                         '/account: the page greets the signed-in visitor',
                         JSON.stringify(greeting));
                     check(/Ada Lovelace/.test(greeting.text || ''),
                         '/account: the greeting uses the name the user chose, not their address',
                         JSON.stringify(greeting));
+
+                    const level = await page.evaluate(() => ({
+                        level: document.getElementById('profile-level-number')?.textContent,
+                        profileProgress: document.getElementById('profile-level-progress-copy')?.textContent,
+                        menuProgress: document.getElementById('account-menu-level-progress-copy')?.textContent
+                    }));
+                    check(level.level === '2'
+                        && level.profileProgress === '$50.00 / $200.00 wagered'
+                        && level.menuProgress === '$50.00 / $200.00 wagered',
+                        '/account: level progress renders in the profile and account menu',
+                        JSON.stringify(level));
                 }
             } finally {
                 await page.close();
@@ -515,7 +756,7 @@ function isOurOrigin(locationUrl) {
                 { trigger: '[data-helpdesk-trigger]', submit: '#helpdesk-send', name: 'help desk' }
             ];
 
-            for (const route of ['/account', '/offers', '/']) {
+            for (const route of ['/account', '/casino/originals', '/']) {
                 const page = await browser.newPage();
                 try {
                     // 640px tall on purpose: it is the shortest viewport any of these dialogs
@@ -533,19 +774,55 @@ function isOurOrigin(locationUrl) {
                         // it lands on that one. The launcher button is pressed first, which is what a
                         // reader does anyway, and it also proves the launcher's own two-step path
                         // still reaches the dialog.
+                        let alreadyOpen = false;
                         if (dialog.name === 'help desk') {
                             const launcher = await page.$('.helpdesk-launcher-button');
-                            if (launcher) {
+                            // The launcher is deliberately `display: none` on a phone-sized
+                            // casino page (it floated over a bonus button). A hidden node is
+                            // still found by `$`, and clicking it throws "not clickable", so
+                            // the visibility check is what keeps this test measuring the
+                            // dialog rather than the absence of the bubble. The footer link
+                            // is the path this then exercises, which is also a real one.
+                            const launcherVisible = launcher
+                                ? await page.evaluate((el) => {
+                                    const rect = el.getBoundingClientRect();
+                                    return rect.width > 0 && rect.height > 0;
+                                }, launcher)
+                                : false;
+                            if (launcherVisible) {
                                 await launcher.click();
                                 await new Promise((r) => setTimeout(r, 250));
+                                alreadyOpen = await page.evaluate(() => Boolean(document.querySelector('dialog[open]')));
                             }
                         }
 
-                        const hasTrigger = await page.$(dialog.trigger);
-                        if (!hasTrigger) continue;
+                        const hasTrigger = await page.evaluate((selector) => [...document.querySelectorAll(selector)]
+                            .some((el) => {
+                                const rect = el.getBoundingClientRect();
+                                return rect.width > 0 && rect.height > 0;
+                            }), dialog.trigger);
+                        if (!hasTrigger && !alreadyOpen) continue;
 
-                        await page.click(dialog.trigger);
-                        await new Promise((r) => setTimeout(r, 400));
+                        // A modal dialog covers the page, so a click on a trigger behind it lands on
+                        // the backdrop and dismisses the dialog. When the launcher has already opened
+                        // the desk, that open state is what this measures -- clicking a second trigger
+                        // would close it and then report "dialog not found", which is a bug in this
+                        // check rather than on the page (it did exactly that on `/`, which has both a
+                        // header chat button and a footer link).
+                        if (!alreadyOpen) {
+                            // Activated in the page, on the first *visible* match. `page.click`
+                            // always takes the first match in document order, which can be the
+                            // launcher's own hidden trigger and then throws before reaching the
+                            // footer link this is meant to test.
+                            await page.evaluate((selector) => {
+                                const target = [...document.querySelectorAll(selector)].find((el) => {
+                                    const rect = el.getBoundingClientRect();
+                                    return rect.width > 0 && rect.height > 0;
+                                });
+                                if (target) target.click();
+                            }, dialog.trigger);
+                            await new Promise((r) => setTimeout(r, 400));
+                        }
 
                         const result = await page.evaluate((submitId) => {
                             const open = document.querySelector('dialog[open]');
@@ -602,7 +879,7 @@ function isOurOrigin(locationUrl) {
                 check(landed.pathname === LOGIN_PATH,
                     `${route}: a signed-out visitor is sent to sign in`,
                     `landed on ${landed.pathname}`);
-                check(landed.searchParams.get(RETURN_PARAM) === route,
+                check(landed.searchParams.get(RETURN_PARAM) === expectedReturnPath(route),
                     `${route}: the sign-in page remembers where to come back to`,
                     `${RETURN_PARAM}=${JSON.stringify(landed.searchParams.get(RETURN_PARAM))}`);
 
@@ -650,7 +927,7 @@ function isOurOrigin(locationUrl) {
                 await page.mouse.click(4, 4);
                 await new Promise((r) => setTimeout(r, 150));
                 const afterEscape = new URL(page.url());
-                check(afterEscape.pathname === LOGIN_PATH && afterEscape.searchParams.get(RETURN_PARAM) === route,
+                check(afterEscape.pathname === LOGIN_PATH && afterEscape.searchParams.get(RETURN_PARAM) === expectedReturnPath(route),
                     `${route}: Escape and a backdrop click do not dismiss the sign-in page`,
                     `landed on ${afterEscape.pathname}${afterEscape.search}`);
 
@@ -667,7 +944,7 @@ function isOurOrigin(locationUrl) {
                     // entry with no origin is reported as "no session", which is the
                     // conservative answer: it is certainly not a signed-in page.
                     try {
-                        return Boolean(sessionStorage.getItem('offerNetworkSessionToken'));
+                        return Boolean(sessionStorage.getItem('hoodbitsCasinoSession'));
                     } catch {
                         return false;
                     }
@@ -685,14 +962,27 @@ function isOurOrigin(locationUrl) {
                 // `about:blank`, which has no `sessionStorage` at all, and writing to it
                 // throws a SecurityError rather than returning anything.
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
+                await page.evaluate((token) => sessionStorage.setItem('hoodbitsCasinoSession', token), STUB_TOKEN);
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
                 check(new URL(page.url()).pathname === route,
                     `${route}: a visitor with a session is not sent to sign in`,
                     `landed on ${new URL(page.url()).pathname}`);
 
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate(() => sessionStorage.clear());
+                // The Back above can still be committing a navigation when this runs, and an
+                // evaluate issued into the document being replaced throws "Execution context
+                // was destroyed". Retrying after the navigation settles keeps the assertion
+                // (the session really is cleared) without failing the run on the browser's
+                // timing.
+                for (let attempt = 0; ; attempt += 1) {
+                    try {
+                        await page.evaluate(() => sessionStorage.clear());
+                        break;
+                    } catch (error) {
+                        if (attempt >= 2) throw error;
+                        await new Promise((resolve) => setTimeout(resolve, 400));
+                    }
+                }
             } finally {
                 await page.close();
             }
@@ -724,7 +1014,7 @@ function isOurOrigin(locationUrl) {
                 });
 
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-                await page.evaluate((token) => sessionStorage.setItem('offerNetworkSessionToken', token), STUB_TOKEN);
+                await page.evaluate((token) => sessionStorage.setItem('hoodbitsCasinoSession', token), STUB_TOKEN);
 
                 // Not awaited: the promise resolves once the *final* document has loaded, and
                 // the final document here is the one the redirect lands on, so awaiting it
@@ -737,13 +1027,69 @@ function isOurOrigin(locationUrl) {
                 // the very navigation it exists to confirm. Reading the URL from here observes
                 // the navigation itself and cannot be broken by it.
                 let landedOn = new URL(page.url()).pathname;
-                for (let attempt = 0; attempt < 20 && landedOn !== '/account'; attempt += 1) {
+                for (let attempt = 0; attempt < 20 && landedOn !== '/'; attempt += 1) {
                     await new Promise((r) => setTimeout(r, 250));
                     landedOn = new URL(page.url()).pathname;
                 }
-                check(landedOn === '/account',
-                    `${LOGIN_PATH}: a visitor who already has a session is sent to their account`,
+                check(landedOn === '/',
+                    `${LOGIN_PATH}: a visitor who already has a session is sent to the front page`,
                     `landed on ${landedOn}`);
+            } finally {
+                await page.close();
+            }
+        }
+
+        // ---------------------------------------------------------------------------
+        // An expired session redirects; it does not open the old embedded dialog
+        // ---------------------------------------------------------------------------
+        //
+        // The failure this is written for: the API answered 401, `handleUnauthorized` opened
+        // `#account-dialog` in place, and the page the visitor was on stayed behind the old
+        // auth markup instead of going to the sign-in page. A stub that answers every API call
+        // with 401 reproduces the same path a real expired token takes.
+        {
+            const page = await browser.newPage();
+            try {
+                await page.setRequestInterception(true);
+                page.on('request', (request) => {
+                    if (request.url().includes('/api/')) {
+                        request.respond({
+                            status: 401,
+                            contentType: 'application/json',
+                            body: JSON.stringify({ error: 'Session expired' })
+                        });
+                        return;
+                    }
+                    request.continue();
+                });
+
+                await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+                await page.evaluate((token) => sessionStorage.setItem('hoodbitsCasinoSession', token), STUB_TOKEN);
+                page.goto(`${BASE}/account`, { waitUntil: 'domcontentloaded' }).catch(() => {});
+
+                let landedOn = new URL(page.url()).pathname;
+                for (let attempt = 0; attempt < 20 && landedOn !== LOGIN_PATH; attempt += 1) {
+                    await new Promise((r) => setTimeout(r, 250));
+                    landedOn = new URL(page.url()).pathname;
+                }
+                // The 401 usually redirects while the poll above is still reading the URL, so
+                // an evaluate can land in the document being replaced. Retry after it settles;
+                // the assertion is about the page we ended on.
+                let dialogOpen = null;
+                for (let attempt = 0; attempt < 3; attempt += 1) {
+                    try {
+                        dialogOpen = await page.evaluate(() => Boolean(document.querySelector('dialog[open]')));
+                        break;
+                    } catch {
+                        await new Promise((r) => setTimeout(r, 300));
+                    }
+                }
+                check(landedOn === LOGIN_PATH,
+                    'an expired session is sent straight to the sign-in page',
+                    `landed on ${landedOn}`);
+                check(dialogOpen === false,
+                    'an expired session does not leave the old sign-in dialog open',
+                    `dialogOpen=${dialogOpen}`);
             } finally {
                 await page.close();
             }

@@ -29,7 +29,7 @@
  */
 
 /** The settings key, alongside the other client-side wallet preferences. */
-const SOUND_PREFERENCE_KEY = 'offerNetworkSounds';
+const SOUND_PREFERENCE_KEY = 'hoodbitsSounds';
 
 /**
  * The tone for each event, as two frequencies to step between.

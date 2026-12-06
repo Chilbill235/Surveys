@@ -5,7 +5,7 @@
  * -------------------
  * A `defer` script runs after the document is parsed and before `DOMContentLoaded`, in the
  * order the tags appear. Loading this first means the gate runs before any other page script
- * has started rendering, so a signed-out visitor to the offers page is sent to sign in
+ * has started rendering, so a signed-out visitor to the account page is sent to sign in
  * before the catalog, the balance, or the account controls are painted. Folding this into
  * `app.js` would put it behind whatever that file does at the top level, which is the whole
  * race the gate exists to win.
@@ -29,9 +29,18 @@
 (() => {
     const LOGIN_PATH = '/identity/u/login';
     const RETURN_PARAM = 'ReturnUrl';
-    const TOKEN_KEY = 'offerNetworkSessionToken';
+    const TOKEN_KEY = 'hoodbitsCasinoSession';
+    // The slot this build used before the casino rename. Read once per load, copied into the
+    // current key, then removed, so an open tab is not signed out by deploying the rename.
+    const LEGACY_TOKEN_KEY = 'offerNetworkSessionToken';
+    try {
+        const current = sessionStorage.getItem(TOKEN_KEY);
+        const legacy = sessionStorage.getItem(LEGACY_TOKEN_KEY);
+        if (!current && legacy) sessionStorage.setItem(TOKEN_KEY, legacy);
+        if (legacy) sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+    } catch { /* Storage disabled: the gate treats the visitor as signed out. */ }
     /** Where a signed-in visitor who opens the sign-in page goes when they named no page. */
-    const DEFAULT_DESTINATION = '/account';
+    const DEFAULT_DESTINATION = '/';
 
     function isLoginPath() {
         const path = window.location.pathname;
@@ -63,7 +72,7 @@
      * Where the visitor is now, as a return path.
      *
      * The magic-link fragment is carried along. A magic link is an email that signs someone
-     * in, and those are built as `/offers#magic=...`; a gate that dropped the fragment on
+     * in, and those are built as `/login#magic=...`; a gate that dropped the fragment on
      * the way to the login page would turn every magic link into a dead link, and the token
      * is the only thing that is in it. Other fragments are left behind so a `#section` link
      * does not pin the visitor to a page they were only passing through.
@@ -74,8 +83,24 @@
         return `${window.location.pathname}${window.location.search || ''}${carry}`;
     }
 
+    /**
+     * Where a visitor goes once they are signed in.
+     *
+     * `/` is the front page, and it is the destination whether the visitor named one or not.
+     * The casino lobby is normalised to it as well: the lobby used to be where a sign-in
+     * dropped people, and arriving there instead of the home page was the complaint. Every
+     * other return path is kept, so a receipt or the account page still round-trips.
+     */
+    function postLoginDestination(path) {
+        if (typeof path !== 'string' || path === '') return DEFAULT_DESTINATION;
+        if (path === '/casino/originals' || path.startsWith('/casino/originals/') || path.startsWith('/casino/originals?')) {
+            return DEFAULT_DESTINATION;
+        }
+        return path;
+    }
+
     function loginUrlFor(from) {
-        const target = safeReturnPath(from) || '/account';
+        const target = postLoginDestination(safeReturnPath(from));
         return `${LOGIN_PATH}?${RETURN_PARAM}=${encodeURIComponent(target)}`;
     }
 
@@ -145,9 +170,9 @@
             const onward = peekReturnTo();
             if (hasToken()) {
                 // A session with nowhere particular to go is not a reason to show a sign-in
-                // form. The default is the account page, because that is where "connect
-                // account" on a public page means the visitor is trying to end up.
-                window.location.replace(onward || DEFAULT_DESTINATION);
+                // form. The default is the front page; the account page remains reachable from
+                // the header, and sending every sign-in there was not where people wanted to be.
+                window.location.replace(postLoginDestination(onward));
                 return false;
             }
             return true;
@@ -162,7 +187,7 @@
      * Keeps a signed-out visitor on the sign-in page.
      *
      * `/u/login` is its own page with nothing behind it, so there is no page content to hide
-     * and no dialog to dismiss -- a visitor cannot reach `/offers` or `/account` from here
+     * and no dialog to dismiss -- a visitor cannot reach `/casino/originals` or `/account` from here
      * except by signing in. What this does guard is the one navigation that would defeat
      * that: a magic link or a `next` value is fine, but the Back button is not, because
      * history can hold the gated page that sent them here. The gate already replaced it, so
@@ -185,6 +210,7 @@
         safeReturnPath,
         currentReturnPath,
         loginUrlFor,
+        postLoginDestination,
         hasToken,
         peekReturnTo,
         consumeReturnTo,

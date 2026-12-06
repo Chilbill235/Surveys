@@ -8,8 +8,10 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
     <title>Account | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261204-05">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261202-01">
+    <link rel="stylesheet" href="/style.css?v=20261206-55">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261206-55">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261207-06">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
     <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -18,17 +20,18 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <script src="/clock.js" defer></script>
+    <script src="/site-sidebar.js?v=20261206-49" defer></script>
     <script src="/session-gate.js" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js" defer></script>
+    <script src="/app.js?v=20261207-04" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
-    <script src="/account-passkeys.js" defer></script>
+    <script src="/account-passkeys.js?v=20261206-49" defer></script>
 </head>
 <body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -58,8 +61,8 @@
             <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
-        <div class="account-tools">
-            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
+                <div class="topbar-wallet">
+<svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
                 <defs>
                     <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
                         <stop offset="0" stop-color="#4ade80"/>
@@ -105,8 +108,11 @@
                         </button>
                     </div>
                 </div>
+                </div>
                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled>Cashier</button>
             </div>
+
+<div class="account-tools">
             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
@@ -124,6 +130,7 @@
                     <span class="account-menu-identity">
                         <span class="account-menu-name" id="account-menu-name">Your account</span>
                         <span class="account-menu-email" id="account-menu-email"></span>
+                        <span class="account-menu-trigger-level" id="account-menu-trigger-level" hidden></span>
                     </span>
                     <span class="account-menu-caret" aria-hidden="true"></span>
                 </button>
@@ -150,17 +157,25 @@
                             </div>
                         </div>
                         <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-info">
-                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            <div class="account-menu-level-heading">
+                                <div class="account-menu-level-identity">
+                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
+                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                </div>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
+                            </div>
+                            <div class="account-menu-level-progress-labels">
+                                <span id="account-menu-level-current-label">Level —</span>
+                                <span id="account-menu-level-next-label">Level —</span>
                             </div>
                             <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
                             </div>
                             <div class="account-menu-level-meta">
-                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 &middot; 1/5 in tier</span>
-                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                                <span id="account-menu-level-progress-copy">— / — XP</span>
+                                <span id="account-menu-level-progress-percent">—% complete</span>
                             </div>
+                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
@@ -189,21 +204,49 @@
                 </div>
             </div>
             <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
+            <button type="button" class="button button-ghost button-square casino-header-chat"
+                    data-helpdesk-trigger aria-label="Open help desk">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5v-8Z"/>
+                    <path d="M8 8h8M8 11.5h5"/>
+                </svg>
+            </button>
         </div>
     </header>
 
     <main class="page-shell">
         <section id="account-dashboard" class="account-dashboard" aria-label="Account dashboard">
-            <div class="account-tabs" role="tablist" aria-label="Account sections">
-                <button type="button" class="account-tab is-active" role="tab"
-                        id="account-tab-profile" data-account-tab="profile"
-                        aria-controls="account-panel-profile" aria-selected="true" tabindex="0">Profile</button>
-                <button type="button" class="account-tab" role="tab"
-                        id="account-tab-settings" data-account-tab="settings"
-                        aria-controls="account-panel-settings" aria-selected="false" tabindex="-1">Settings</button>
-                <button type="button" class="account-tab" role="tab"
-                        id="account-tab-history" data-account-tab="history"
-                        aria-controls="account-panel-history" aria-selected="false" tabindex="-1">History</button>
+            <div class="account-tabs-row">
+                <div class="account-tabs" role="tablist" aria-label="Account sections">
+                    <button type="button" class="account-tab is-active" role="tab"
+                            id="account-tab-profile" data-account-tab="profile"
+                            aria-controls="account-panel-profile" aria-selected="true" tabindex="0">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+                        <span>Profile</span>
+                    </button>
+                    <button type="button" class="account-tab" role="tab"
+                            id="account-tab-settings" data-account-tab="settings"
+                            aria-controls="account-panel-settings" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.36a1.7 1.7 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9a1.7 1.7 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+                        <span>Settings</span>
+                    </button>
+                    <button type="button" class="account-tab" role="tab"
+                            id="account-tab-history" data-account-tab="history"
+                            aria-controls="account-panel-history" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        <span>History</span>
+                    </button>
+                    <button type="button" class="account-tab" role="tab"
+                            id="account-tab-rewards" data-account-tab="rewards"
+                            aria-controls="account-panel-rewards" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.2 5.6.7-4.2 3.9 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5L4 8.9l5.6-.7z"/></svg>
+                        <span>Rewards</span>
+                    </button>
+                </div>
+                <button type="button" class="account-tabs-logout" id="account-tabs-logout">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>
+                    <span>Logout</span>
+                </button>
             </div>
 
             <!-- PROFILE PANEL -->
@@ -212,37 +255,33 @@
                 
                 <!-- Profile Header Card -->
                 <div class="profile-header-card">
-                    <div class="profile-hero-cover" aria-hidden="true"></div>
                     <div class="profile-hero-body">
                         <div class="profile-avatar-section">
                             <div class="profile-avatar-ring">
-                                <svg class="profile-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview viewBox="0 0 120 120" width="80" height="80" aria-hidden="true">
-                                    <defs>
-                                        <linearGradient id="hb-grad-profile" x1="0" y1="0" x2="1" y2="1">
-                                            <stop offset="0" stop-color="#4ade80"/>
-                                            <stop offset="0.5" stop-color="#10b981"/>
-                                            <stop offset="1" stop-color="#059669"/>
-                                        </linearGradient>
-                                    </defs>
-                                    <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-profile)" stroke="#064e3b" stroke-width="2"/>
-                                    <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
-                                </svg>
+                                <!-- A container, not an <svg>. The preview is filled with an
+                                     <img> when a photo exists; putting that <img> inside an SVG
+                                     namespace was why an uploaded picture never displayed. -->
+                                <div class="profile-avatar profile-avatar-preview" id="profile-avatar-preview" data-profile-avatar-preview role="img" aria-label="Profile photo"></div>
+                                <span class="profile-avatar-badge" id="profile-avatar-badge" hidden></span>
                             </div>
-                            <button type="button" class="button button-ghost profile-avatar-edit" id="profile-avatar-edit-btn" aria-label="Change photo">Change photo</button>
                         </div>
                         <div class="profile-info-section">
-                            <p class="eyebrow">Profile</p>
                             <div class="profile-name-row">
-                                <h2 class="section-title" id="profile-display-name">Your account</h2>
+                                <h2 class="section-title" id="profile-display-name-heading">Your account</h2>
                                 <span class="profile-username" id="profile-username">@username</span>
                             </div>
                             <p class="profile-joined" id="profile-joined">Joined <time id="profile-joined-date"></time></p>
                         </div>
                         <div class="profile-hero-actions">
-                            <button type="button" class="button button-light profile-vip-btn" id="profile-vip-btn">
-                                <span class="profile-vip-ico" aria-hidden="true">&#9733;</span> View VIP Rewards
-                            </button>
-                            <button type="button" class="button button-ghost profile-edit-btn" id="profile-edit-open">Edit Profile</button>
+                            <button type="button" class="button profile-avatar-edit" id="profile-avatar-edit-btn" aria-label="Change photo">Change photo</button>
+                            <button type="button" class="button profile-view-card-btn" id="profile-view-card-btn">View my card</button>
+                        </div>
+                        <div class="profile-nickname-editor">
+                            <label for="profile-nickname">Nickname</label>
+                            <div class="profile-nickname-controls">
+                                <input class="form-control" type="text" id="profile-nickname" maxlength="50" autocomplete="nickname" placeholder="Your display name">
+                                <button type="button" class="button button-accent" id="profile-nickname-save">Save</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -251,104 +290,91 @@
                 <section class="account-level profile-level-card" id="profile-level" aria-labelledby="profile-level-title">
                     <div class="account-level-card">
                         <header class="account-level-head">
-                            <div class="account-level-medallion" id="profile-level-medallion" aria-hidden="true">
-                                <span class="account-level-emoji" id="profile-level-emoji">🪙</span>
-                                <span class="account-level-number" id="profile-level-number">1</span>
+                            <div class="account-level-identity">
+                                <div class="account-level-medallion" id="profile-level-medallion" aria-hidden="true">
+                                    <span class="account-level-emoji" id="profile-level-emoji">🛡️</span>
+                                    <span class="account-level-number" id="profile-level-number">1</span>
+                                </div>
+                                <div class="account-level-heading">
+                                    <h2 class="account-level-title" id="profile-level-title">Level 1</h2>
+                                    <p class="account-level-tier" id="profile-level-tier">Rookie</p>
+                                </div>
                             </div>
-                            <div class="account-level-heading">
-                                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Level &amp; progress</p>
-                                <h2 class="account-level-title" id="profile-level-title">Coin Flipper</h2>
-                                <p class="account-level-sub" id="profile-level-sub">Level 1 &middot; 1 of 5 in this tier</p>
+                            <div class="account-level-progress">
+                                <div class="account-level-progress-labels">
+                                    <span id="profile-level-current-label">Level 1</span>
+                                    <span id="profile-level-next-label">Level 2</span>
+                                </div>
+                                <div class="account-level-bar" id="profile-level-bar" role="progressbar"
+                                     aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                    <div class="account-level-fill" id="profile-level-fill"></div>
+                                </div>
+                                <div class="account-level-progress-meta">
+                                    <span id="profile-level-progress-copy">$0.00 / $0.00 wagered</span>
+                                    <span id="profile-level-progress-percent">0% completed</span>
+                                </div>
                             </div>
-                            <span class="account-level-xp-chip" id="profile-level-xp-chip">0 XP</span>
+                            <div class="account-level-actions">
+                                <button type="button" class="button profile-vip-btn" id="profile-vip-btn">
+                                    <span class="profile-vip-ico" aria-hidden="true">&#9733;</span> View VIP Rewards
+                                </button>
+                            </div>
                         </header>
-
-                        <div class="account-level-progress">
-                            <div class="account-level-progress-labels">
-                                <span id="profile-level-progress-copy">0 / 1,000 XP this level</span>
-                                <span id="profile-level-progress-percent">0%</span>
-                            </div>
-                            <div class="account-level-bar" id="profile-level-bar" role="progressbar"
-                                 aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                                <div class="account-level-fill" id="profile-level-fill"></div>
-                            </div>
-                            <p class="account-level-next-level" id="profile-level-next-level">1,000 XP to Level 2</p>
-                        </div>
-
-                        <dl class="account-level-stats">
-                            <div class="account-level-stat">
-                                <dt>Lifetime XP</dt>
-                                <dd id="profile-level-lifetime">0</dd>
-                            </div>
-                            <div class="account-level-stat">
-                                <dt>Rakeback boost</dt>
-                                <dd id="profile-level-rakeback">1.0&times;</dd>
-                            </div>
-                            <div class="account-level-stat">
-                                <dt>Level</dt>
-                                <dd id="profile-level-level-stat">1 / 50</dd>
-                            </div>
-                        </dl>
-
-                        <div class="account-level-next" id="profile-level-next" hidden>
-                            <span class="account-level-next-icon" id="profile-level-next-icon" aria-hidden="true">🏆</span>
-                            <p class="account-level-next-text" id="profile-level-next-text"></p>
-                        </div>
                     </div>
                 </section>
 
-                <!-- Stats Overview Cards -->
-                <div class="profile-stats-grid" id="profile-stats-grid">
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">🎲</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Total bets</p>
-                            <p class="stat-value" id="stat-total-bets">0</p>
-                        </div>
-                    </article>
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">💰</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Wagered</p>
-                            <p class="stat-value" id="stat-total-wagered">$0.00</p>
-                        </div>
-                    </article>
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">🏆</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Highest win</p>
-                            <p class="stat-value" id="stat-highest-win">$0.00</p>
-                        </div>
-                    </article>
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">💚</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Rakeback earned</p>
-                            <p class="stat-value" id="stat-rakeback-earned">$0.00</p>
-                        </div>
-                    </article>
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">✅</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Wins</p>
-                            <p class="stat-value" id="stat-wins">0</p>
-                        </div>
-                    </article>
-                    <article class="stat-card">
-                        <div class="stat-icon" aria-hidden="true">❌</div>
-                        <div class="stat-content">
-                            <p class="stat-label">Losses</p>
-                            <p class="stat-value" id="stat-losses">0</p>
-                        </div>
-                    </article>
-                </div>
-
-                <!-- By Game Breakdown -->
-                <section class="profile-games-breakdown" id="profile-games-breakdown" aria-labelledby="games-breakdown-title">
-                    <div class="profile-section-head">
-                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> By game</p>
-                        <h2 class="section-title" id="games-breakdown-title">Your wagering breakdown</h2>
+                <section class="profile-stats-section" aria-labelledby="profile-stats-title">
+                    <div class="profile-stats-heading">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/></svg>
+                        <h2 id="profile-stats-title">Stats</h2>
                     </div>
+                    <div class="profile-stats-grid" id="profile-stats-grid">
+                        <article class="stat-card">
+                            <div class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></div>
+                            <div class="stat-content">
+                                <p class="stat-label">Joined</p>
+                                <p class="stat-value" id="stat-joined">—</p>
+                            </div>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="8.5" cy="15.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/></svg></div>
+                            <div class="stat-content">
+                                <p class="stat-label">Total bets</p>
+                                <p class="stat-value" id="stat-total-bets">0</p>
+                            </div>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></div>
+                            <div class="stat-content">
+                                <p class="stat-label">Wagered</p>
+                                <p class="stat-value" id="stat-total-wagered">$0.00</p>
+                            </div>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v3a3 3 0 0 1-3 3M7 5H4v3a3 3 0 0 0 3 3"/></svg></div>
+                            <div class="stat-content">
+                                <p class="stat-label">Highest win</p>
+                                <p class="stat-value" id="stat-highest-win">$0.00</p>
+                            </div>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 15.5 15.5 8.5"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/></svg></div>
+                            <div class="stat-content">
+                                <p class="stat-label">Rakeback earned</p>
+                                <p class="stat-value" id="stat-rakeback-earned">$0.00</p>
+                            </div>
+                        </article>
+                    </div>
+
+                    <section class="profile-games-breakdown" id="profile-games-breakdown" aria-labelledby="games-breakdown-title">
+                        <div class="profile-section-head">
+                            <h2 class="section-title" id="games-breakdown-title">By game</h2>
+                            <div class="profile-games-sort" id="profile-games-sort" role="group" aria-label="Sort games by">
+                                <button type="button" class="profile-games-sort-button is-active" data-games-sort="wagered" aria-pressed="true">Wagered</button>
+                                <button type="button" class="profile-games-sort-button" data-games-sort="bets" aria-pressed="false">Bets</button>
+                                <button type="button" class="profile-games-sort-button" data-games-sort="highestWin" aria-pressed="false">Highest win</button>
+                            </div>
+                        </div>
                     <div class="games-table-wrapper">
                         <table class="games-table" id="games-table">
                             <thead>
@@ -367,6 +393,7 @@
                             </tbody>
                         </table>
                     </div>
+                    </section>
                 </section>
             </div>
 
@@ -374,260 +401,312 @@
             <div class="account-panel" id="account-panel-settings" role="tabpanel" tabindex="0"
                  aria-labelledby="account-tab-settings" data-account-panel="settings" hidden>
                 
-                <div class="account-settings">
-                    <div class="home-section-heading">
-                        <div>
-                            <p class="eyebrow">Account</p>
-                            <h2 class="section-title">Security, email, and your data</h2>
+                <div class="account-settings st-settings">
+                    <section class="st-card" aria-labelledby="st-privacy-title">
+                        <div class="st-card-head">
+                            <span class="st-head-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </span>
+                            <h2 id="st-privacy-title">Privacy</h2>
                         </div>
-                    </div>
-                    <div class="account-settings-grid">
-                        <h3 class="account-settings-heading" id="settings-security">Security</h3>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Password</h4>
-                            <p class="body-text is-muted">We cannot show your password, so changing it means proving your address. We email a link that signs you out everywhere and lets you set a new one.</p>
-                            <button type="button" class="button button-ghost" id="account-password-btn">Change password</button>
+                        <div class="st-rows">
+                            <div class="st-row">
+                                <span class="st-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                                </span>
+                                <div class="st-row-copy">
+                                    <strong>Show Bets Publicly</strong>
+                                    <p>Show your profile on the bets you make.</p>
+                                </div>
+                                <label class="st-switch">
+                                    <input type="checkbox" role="switch" data-setting-toggle="privacyShowBets" aria-label="Show Bets Publicly">
+                                    <span class="st-switch-track" aria-hidden="true"></span>
+                                </label>
+                            </div>
+                            <div class="st-row">
+                                <span class="st-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>
+                                </span>
+                                <div class="st-row-copy">
+                                    <strong>Display Statistics on Profile</strong>
+                                    <p>Show your total bet statistics on your profile for other players to see.</p>
+                                </div>
+                                <label class="st-switch">
+                                    <input type="checkbox" role="switch" data-setting-toggle="privacyShowStats" aria-label="Display Statistics on Profile">
+                                    <span class="st-switch-track" aria-hidden="true"></span>
+                                </label>
+                            </div>
+                            <div class="st-row">
+                                <span class="st-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 15-4Z"/><path d="M8 11h8M8 14h5"/></svg>
+                                </span>
+                                <div class="st-row-copy">
+                                    <strong>Chat Notifications</strong>
+                                    <p>Get a notification when someone replies to you in chat.</p>
+                                </div>
+                                <label class="st-switch">
+                                    <input type="checkbox" role="switch" data-setting-toggle="notifyChat" aria-label="Chat Notifications">
+                                    <span class="st-switch-track" aria-hidden="true"></span>
+                                </label>
+                            </div>
                         </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Passkeys</h4>
-                            <p class="body-text is-muted">Sign in with Face ID, Touch ID, Windows Hello, or a security key. Passkeys are synced across your devices and never leave them.</p>
-                            <button type="button" class="button button-ghost" id="passkeys-manage-btn">Manage passkeys</button>
-                        </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Two-factor authentication</h4>
-                            <p class="body-text is-muted">Add a second step to signing in. We support authenticator apps (TOTP) and passkeys as second factors.</p>
-                            <button type="button" class="button button-ghost" id="account-2fa-btn">Set up 2FA</button>
-                        </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Sessions</h4>
-                            <p class="body-text is-muted">See where you are signed in and end sessions you do not recognise.</p>
-                            <button type="button" class="button button-ghost" id="account-sessions-btn">View sessions</button>
-                        </div>
+                    </section>
 
-                        <h3 class="account-settings-heading" id="settings-email">Email &amp; notifications</h3>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Email address</h4>
-                            <p class="body-text is-muted" id="account-current-email">Loading&hellip;</p>
-                            <button type="button" class="button button-ghost" id="account-email-btn">Change email</button>
+                    <section class="st-card" aria-labelledby="st-blocked-title">
+                        <div class="st-card-head">
+                            <span class="st-head-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>
+                            </span>
+                            <h2 id="st-blocked-title">Blocked Players</h2>
                         </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Money emails</h4>
-                            <p class="body-text is-muted">Get an email when a deposit lands, a withdrawal is sent, or a reward is credited.</p>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="money-emails-toggle" aria-label="Money emails">
-                                <span class="toggle-slider" aria-hidden="true"></span>
-                            </label>
+                        <p class="st-card-sub">You don't see the chat messages of these players.</p>
+                        <div class="st-blocked-list" id="blocked-users-list" aria-live="polite">
+                            <div class="st-empty">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>
+                                <span>You haven't blocked anyone.</span>
+                            </div>
                         </div>
+                        <details class="st-block-add">
+                            <summary>Block a player</summary>
+                            <form class="st-block-form" id="blocked-user-form">
+                                <label class="visually-hidden" for="blocked-username">Player username</label>
+                                <input class="st-input" id="blocked-username" name="username" type="text" maxlength="80" autocomplete="off" placeholder="Player username">
+                                <button class="st-btn st-btn-quiet" type="submit">Block</button>
+                            </form>
+                        </details>
+                        <p class="st-status" id="blocked-status" role="status"></p>
+                    </section>
 
-                        <h3 class="account-settings-heading" id="settings-display">Display &amp; preferences</h3>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Display name</h4>
-                            <p class="body-text is-muted">This is shown in the header and on receipts. Your username is always unique and cannot be changed.</p>
-                            <input type="text" class="form-control" id="display-name-input" placeholder="Your display name" maxlength="50" autocomplete="name">
-                            <button type="button" class="button button-accent" id="display-name-save">Save</button>
+                    <section class="st-card" aria-labelledby="st-links-title">
+                        <div class="st-card-head">
+                            <span class="st-head-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></svg>
+                            </span>
+                            <h2 id="st-links-title">Link account</h2>
                         </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Currency display</h4>
-                            <p class="body-text is-muted">Show fiat values alongside crypto amounts.</p>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="show-fiat-toggle" aria-label="Show fiat values">
-                                <span class="toggle-slider" aria-hidden="true"></span>
-                            </label>
-                        </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Hide empty balances</h4>
-                            <p class="body-text is-muted">Collapse coins with a zero balance in the wallet panel.</p>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="hide-empty-toggle" aria-label="Hide empty balances">
-                                <span class="toggle-slider" aria-hidden="true"></span>
-                            </label>
-                        </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Sounds</h4>
-                            <p class="body-text is-muted">Play sound effects for bets, wins, and notifications.</p>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="sounds-toggle" aria-label="Sounds">
-                                <span class="toggle-slider" aria-hidden="true"></span>
-                            </label>
-                        </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Dark mode</h4>
-                            <p class="body-text is-muted">Choose your preferred color scheme.</p>
-                            <dark-select id="dark-mode-select" placeholder="System"></dark-select>
-                        </div>
+                        <p class="st-card-sub">Sign in to this account with any of them.</p>
+                        <div class="st-rows" id="linked-accounts-list" aria-live="polite"></div>
+                        <p class="st-status" id="linked-status" role="status"></p>
+                    </section>
 
-                        <h3 class="account-settings-heading" id="settings-data">Your data</h3>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Export your data</h4>
-                            <p class="body-text is-muted">Download everything we have on you as a spreadsheet.</p>
-                            <button type="button" class="button button-ghost" id="export-data-btn">Export data</button>
+                    <section class="st-card" aria-labelledby="st-2fa-title">
+                        <div class="st-card-head">
+                            <span class="st-head-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+                            </span>
+                            <h2 id="st-2fa-title">Two-factor authentication</h2>
                         </div>
-                        <div class="account-setting-card">
-                            <h4 class="account-setting-title">Delete account</h4>
-                            <p class="body-text is-muted">Permanently delete your account and all associated data. This cannot be undone.</p>
-                            <button type="button" class="button button-ghost is-danger" id="delete-account-btn">Delete account</button>
+                        <p class="st-card-sub">A code from an authenticator app at every sign-in.</p>
+                        <div class="st-rows">
+                            <div class="st-row">
+                                <span class="st-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                                </span>
+                                <div class="st-row-copy">
+                                    <strong>Authenticator app</strong>
+                                </div>
+                                <div class="st-2fa-side">
+                                    <span class="st-state" id="totp-row-state">Off</span>
+                                    <button class="st-btn st-btn-primary" type="button" id="totp-primary">Enable</button>
+                                </div>
+                            </div>
+                            <div class="st-row">
+                                <span class="st-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-3 3-2-2-2 2"/></svg>
+                                </span>
+                                <div class="st-row-copy">
+                                    <strong>Passkeys</strong>
+                                    <p>Sign in with Face ID, Touch ID, Windows Hello, or a security key.</p>
+                                </div>
+                                <button class="st-btn st-btn-quiet" type="button" id="passkeys-manage-btn">Manage</button>
+                            </div>
                         </div>
-                    </div>
+                        <p class="st-status" id="totp-row-status" role="status"></p>
+                    </section>
                 </div>
             </div>
 
             <!-- HISTORY PANEL -->
             <div class="account-panel" id="account-panel-history" role="tabpanel" tabindex="0"
                  aria-labelledby="account-tab-history" data-account-panel="history" hidden>
-                
-                <div class="history-header">
-                    <div>
-                        <p class="eyebrow">History</p>
-                        <h1 class="display" id="history-title">Transaction history</h1>
-                        <p class="history-intro" id="history-intro">Every bet, deposit, withdrawal, and tip in one place.</p>
+                <div class="history-shell">
+                    <div class="history-header">
+                        <div>
+                            <p class="eyebrow">History</p>
+                            <h2 class="display" id="history-title">Transaction history</h2>
+                            <p class="history-intro" id="history-intro">Every bet, deposit, withdrawal, reward, and tip in one place.</p>
+                        </div>
                     </div>
-                </div>
 
-                <!-- History Sub-tabs -->
-                <div class="history-sub-tabs" role="tablist" aria-label="History sections">
-                    <button type="button" class="history-sub-tab is-active" role="tab"
-                            id="history-subtab-bets" data-history-subtab="bets"
-                            aria-controls="history-panel-bets" aria-selected="true" tabindex="0">Bets</button>
-                    <button type="button" class="history-sub-tab" role="tab"
-                            id="history-subtab-deposits" data-history-subtab="deposits"
-                            aria-controls="history-panel-deposits" aria-selected="false" tabindex="-1">Deposits</button>
-                    <button type="button" class="history-sub-tab" role="tab"
-                            id="history-subtab-withdrawals" data-history-subtab="withdrawals"
-                            aria-controls="history-panel-withdrawals" aria-selected="false" tabindex="-1">Withdrawals</button>
-                    <button type="button" class="history-sub-tab" role="tab"
-                            id="history-subtab-tips" data-history-subtab="tips"
-                            aria-controls="history-panel-tips" aria-selected="false" tabindex="-1">Tips</button>
-                </div>
+                    <div class="history-sub-tabs" role="tablist" aria-label="History filters">
+                        <button type="button" class="history-sub-tab is-active" role="tab"
+                                id="history-subtab-all" data-history-subtab="all"
+                                aria-controls="history-panel-all" aria-selected="true" tabindex="0">All</button>
+                        <button type="button" class="history-sub-tab" role="tab"
+                                id="history-subtab-deposits" data-history-subtab="deposits"
+                                aria-controls="history-panel-all" aria-selected="false" tabindex="-1">Deposits</button>
+                        <button type="button" class="history-sub-tab" role="tab"
+                                id="history-subtab-withdrawals" data-history-subtab="withdrawals"
+                                aria-controls="history-panel-all" aria-selected="false" tabindex="-1">Withdrawals</button>
+                        <button type="button" class="history-sub-tab" role="tab"
+                                id="history-subtab-bets" data-history-subtab="bets"
+                                aria-controls="history-panel-all" aria-selected="false" tabindex="-1">Bets</button>
+                        <button type="button" class="history-sub-tab" role="tab"
+                                id="history-subtab-rewards" data-history-subtab="rewards"
+                                aria-controls="history-panel-all" aria-selected="false" tabindex="-1">Rewards</button>
+                        <button type="button" class="history-sub-tab" role="tab"
+                                id="history-subtab-tips" data-history-subtab="tips"
+                                aria-controls="history-panel-all" aria-selected="false" tabindex="-1">Tips</button>
+                    </div>
 
-                <!-- BETS PANEL -->
-                <div class="history-panel" id="history-panel-bets" role="tabpanel" tabindex="0"
-                     aria-labelledby="history-subtab-bets" data-history-panel="bets">
-                    <div class="history-table-wrapper">
-                        <table class="history-table" id="bets-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Game</th>
-                                    <th scope="col">Bet</th>
-                                    <th scope="col">Multiplier</th>
-                                    <th scope="col">Payout</th>
-                                    <th scope="col">Result</th>
-                                    <th scope="col">Bet #</th>
-                                    <th scope="col">Time</th>
-                                </tr>
-                            </thead>
-                            <tbody id="bets-table-body">
-                                <tr class="history-empty-row">
-                                    <td colspan="7">Loading&hellip;</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="history-pagination" id="bets-pagination" hidden>
-                        <button type="button" class="button button-ghost history-page-btn" id="bets-page-prev">
-                            <span aria-hidden="true">&larr;</span> Previous
-                        </button>
-                        <span class="history-page-status" id="bets-page-status" aria-live="polite"></span>
-                        <button type="button" class="button button-ghost history-page-btn" id="bets-page-next">
-                            Next <span aria-hidden="true">&rarr;</span>
-                        </button>
+                    <div class="history-panel" id="history-panel-all" role="tabpanel" tabindex="0"
+                         aria-labelledby="history-subtab-all" data-history-panel="all">
+                        <div class="history-table-wrapper">
+                            <table class="history-table activity-table" id="activity-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Activity</th>
+                                        <th scope="col">Details</th>
+                                        <th scope="col">Amount</th>
+                                        <th scope="col">Status</th>
+                                        <th scope="col">Reference</th>
+                                        <th scope="col">Time</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="activity-table-body">
+                                    <tr class="history-empty-row"><td colspan="6">Loading&hellip;</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="history-pagination" id="activity-pagination" hidden>
+                            <button type="button" class="button button-ghost history-page-btn" id="activity-page-prev">
+                                <span aria-hidden="true">&larr;</span> Previous
+                            </button>
+                            <span class="history-page-status" id="activity-page-status" aria-live="polite"></span>
+                            <button type="button" class="button button-ghost history-page-btn" id="activity-page-next">
+                                Next <span aria-hidden="true">&rarr;</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
+            </div>
 
-                <!-- DEPOSITS PANEL -->
-                <div class="history-panel" id="history-panel-deposits" role="tabpanel" tabindex="0"
-                     aria-labelledby="history-subtab-deposits" data-history-panel="deposits" hidden>
-                    <div class="history-table-wrapper">
-                        <table class="history-table" id="deposits-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Amount</th>
-                                    <th scope="col">Sent</th>
-                                    <th scope="col">Transaction</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Time</th>
-                                </tr>
-                            </thead>
-                            <tbody id="deposits-table-body">
-                                <tr class="history-empty-row">
-                                    <td colspan="5">Loading&hellip;</td>
-                                </tr>
-                            </tbody>
-                        </table>
+            <!-- REWARDS PANEL -->
+            <div class="account-panel" id="account-panel-rewards" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-rewards" data-account-panel="rewards" hidden>
+                <section class="account-race account-race-top" aria-labelledby="account-race-title">
+                    <div class="account-race-body">
+                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Weekly race</p>
+                        <h2 class="account-race-title" id="account-race-title">Weekly Race</h2>
+                        <p class="account-race-copy">Every $1 wagered is one race point. The top ten at the end of the week split the pool.</p>
+                        <a class="button button-accent account-race-link" href="/leaderboard">View the leaderboard</a>
                     </div>
-                    <div class="history-pagination" id="deposits-pagination" hidden>
-                        <button type="button" class="button button-ghost history-page-btn" id="deposits-page-prev">
-                            <span aria-hidden="true">&larr;</span> Previous
-                        </button>
-                        <span class="history-page-status" id="deposits-page-status" aria-live="polite"></span>
-                        <button type="button" class="button button-ghost history-page-btn" id="deposits-page-next">
-                            Next <span aria-hidden="true">&rarr;</span>
-                        </button>
+                    <dl class="account-race-stats">
+                        <div class="account-race-stat"><dt>Prize pool</dt><dd id="account-race-pool">&mdash;</dd></div>
+                        <div class="account-race-stat"><dt>Ends in</dt><dd id="account-race-ends">&mdash;</dd></div>
+                        <div class="account-race-stat"><dt>Your place</dt><dd id="account-race-rank">&mdash;</dd></div>
+                        <div class="account-race-stat"><dt>Your points</dt><dd id="account-race-points">0</dd></div>
+                    </dl>
+                    <div class="account-race-board" aria-live="polite">
+                        <div class="account-race-board-head">
+                            <h3 class="account-race-board-title">Top 5 this week</h3>
+                            <span class="account-race-board-note">Live standings</span>
+                        </div>
+                        <ol class="account-race-players" id="account-race-players">
+                            <li class="account-race-empty">Loading the top players&hellip;</li>
+                        </ol>
                     </div>
-                </div>
+                </section>
 
-                <!-- WITHDRAWALS PANEL -->
-                <div class="history-panel" id="history-panel-withdrawals" role="tabpanel" tabindex="0"
-                     aria-labelledby="history-subtab-withdrawals" data-history-panel="withdrawals" hidden>
-                    <div class="history-table-wrapper">
-                        <table class="history-table" id="withdrawals-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Amount</th>
-                                    <th scope="col">Sent</th>
-                                    <th scope="col">Transaction</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Time</th>
-                                </tr>
-                            </thead>
-                            <tbody id="withdrawals-table-body">
-                                <tr class="history-empty-row">
-                                    <td colspan="5">Loading&hellip;</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="history-pagination" id="withdrawals-pagination" hidden>
-                        <button type="button" class="button button-ghost history-page-btn" id="withdrawals-page-prev">
-                            <span aria-hidden="true">&larr;</span> Previous
-                        </button>
-                        <span class="history-page-status" id="withdrawals-page-status" aria-live="polite"></span>
-                        <button type="button" class="button button-ghost history-page-btn" id="withdrawals-page-next">
-                            Next <span aria-hidden="true">&rarr;</span>
-                        </button>
-                    </div>
-                </div>
+                <section class="account-rewards rw-page" id="account-rewards" aria-labelledby="account-rewards-title" hidden>
+                    <section class="rw-panel rw-progress" aria-labelledby="rw-progress-title">
+                        <header class="rw-panel-head">
+                            <span class="rw-head-icon rw-head-icon-green" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+                            </span>
+                            <h2 class="rw-panel-title" id="rw-progress-title">Your Level Progress</h2>
+                        </header>
+                        <div class="rw-progress-body">
+                            <div class="rw-progress-identity">
+                                <div class="rw-crest" id="rw-crest" aria-hidden="true"></div>
+                                <div class="rw-level-copy">
+                                    <strong class="rw-level-title" id="rw-level-title">Level &mdash;</strong>
+                                    <span class="rw-tier-title" id="rw-tier-title">&mdash;</span>
+                                </div>
+                            </div>
+                            <div class="rw-track">
+                                <div class="rw-track-labels">
+                                    <span id="rw-current-label">LEVEL &mdash;</span>
+                                    <span id="rw-next-label">LEVEL &mdash;</span>
+                                </div>
+                                <div class="rw-progress-bar" id="rw-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                    <span class="rw-progress-fill" id="rw-progress-fill"></span>
+                                </div>
+                                <div class="rw-track-foot">
+                                    <span id="rw-wagered">&mdash; wagered</span>
+                                    <span id="rw-percent">&mdash;% completed</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
 
-                <!-- TIPS PANEL -->
-                <div class="history-panel" id="history-panel-tips" role="tabpanel" tabindex="0"
-                     aria-labelledby="history-subtab-tips" data-history-panel="tips" hidden>
-                    <div class="history-table-wrapper">
-                        <table class="history-table" id="tips-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Type</th>
-                                    <th scope="col">Amount</th>
-                                    <th scope="col">From / To</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Time</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tips-table-body">
-                                <tr class="history-empty-row">
-                                    <td colspan="5">Loading&hellip;</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="history-pagination" id="tips-pagination" hidden>
-                        <button type="button" class="button button-ghost history-page-btn" id="tips-page-prev">
-                            <span aria-hidden="true">&larr;</span> Previous
-                        </button>
-                        <span class="history-page-status" id="tips-page-status" aria-live="polite"></span>
-                        <button type="button" class="button button-ghost history-page-btn" id="tips-page-next">
-                            Next <span aria-hidden="true">&rarr;</span>
-                        </button>
-                    </div>
-                </div>
+                    <section class="rw-panel rw-rewards-panel" aria-labelledby="account-rewards-title">
+                        <header class="rw-panel-head">
+                            <span class="rw-head-icon rw-head-icon-coral" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M7.5 8C5.6 8 4 6.8 4 5.2 4 3.9 5 3 6.2 3 8.7 3 12 8 12 8s3.3-5 5.8-5C19 3 20 3.9 20 5.2 20 6.8 18.4 8 16.5 8"/></svg>
+                            </span>
+                            <h2 class="rw-panel-title" id="account-rewards-title">Rewards</h2>
+                        </header>
+                        <div class="rw-rewards-grid" id="account-rewards-grid"></div>
+                    </section>
+
+                    <section class="rw-panel rw-benefits" aria-labelledby="rw-benefits-title">
+                        <header class="rw-panel-head">
+                            <span class="rw-head-icon rw-head-icon-amber" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4 3 5-7 5 7 4-3-2 11H5L3 8Z"/><path d="M5 19h14"/></svg>
+                            </span>
+                            <h2 class="rw-panel-title" id="rw-benefits-title">Level Benefits</h2>
+                        </header>
+                        <div class="rw-tier-strip" id="rw-tier-strip" role="tablist" aria-label="VIP tiers"></div>
+                        <div class="rw-tier-detail" id="rw-tier-detail" aria-live="polite"></div>
+                    </section>
+
+                    <section class="rw-panel rw-faq" aria-labelledby="rw-faq-title">
+                        <header class="rw-panel-head">
+                            <span class="rw-head-icon rw-head-icon-green" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6 5 5 5-5M7 13l5 5 5-5"/></svg>
+                            </span>
+                            <h2 class="rw-panel-title rw-faq-title" id="rw-faq-title">FREQUENTLY ASKED QUESTIONS</h2>
+                        </header>
+                        <div class="rw-faq-list">
+                            <details class="rw-faq-item" open>
+                                <summary><span>What is rakeback?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>Rakeback returns a share of the house edge on the wagers you place. Your level sets the share, and every settled casino bet counts towards it.</p>
+                            </details>
+                            <details class="rw-faq-item">
+                                <summary><span>Instant, Daily, Weekly and Monthly: what is the difference?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>They are four slices of the same Rewards Share, each with its own claiming rhythm. Instant can be claimed at any time, while Daily, Weekly and Monthly wait for their cooldown before the next claim.</p>
+                            </details>
+                            <details class="rw-faq-item">
+                                <summary><span>How do I level up?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>Every $1 you wager moves you along the 100-level curve. Level 1 starts at $0 wagered; Level 100, Legend, begins at $10,000,000.</p>
+                            </details>
+                            <details class="rw-faq-item">
+                                <summary><span>What are Level Rewards?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>Each level you reach carries a one-time cash reward. If you gain several levels at once, every level you passed is included in the amount.</p>
+                            </details>
+                            <details class="rw-faq-item">
+                                <summary><span>What is the Daily Reload?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>A reload based on your current level, available once every 24 hours. The card always shows what the next reload is worth, even while its timer is running.</p>
+                            </details>
+                            <details class="rw-faq-item">
+                                <summary><span>Is there a minimum to claim?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                                <p>Rakeback needs at least $0.01 accrued before it can be claimed. Once a reward is available, claiming credits your USD balance immediately.</p>
+                            </details>
+                        </div>
+                    </section>
+                </section>
+
             </div>
         </section>
     </main>
@@ -918,11 +997,6 @@
                         </button>
                     </div>
                 </form>
-
-                <div class="cashier-tip-history" id="cashier-tip-history" hidden>
-                    <h3 class="cashier-history-title">Your tips</h3>
-                    <div id="cashier-tip-history-list" class="cashier-history-list">Loading tips...</div>
-                </div>
             </div>
 
             <!-- Redeem Panel -->
@@ -1083,11 +1157,99 @@
                 <button class="icon-button" type="button" data-close="passkeys-dialog" aria-label="Close">&times;</button>
             </div>
             <p class="body-text is-muted" id="passkeys-intro">Passkeys let you sign in with Face ID, Touch ID, Windows Hello, or a security key. They are synced across your devices and never leave them.</p>
-            <div class="passkeys-list" id="passkeys-list" aria-label="Your passkeys">
-                <p class="passkeys-empty" id="passkeys-empty">No passkeys yet.</p>
-            </div>
+            <ul class="passkeys-list" id="passkeys-list" aria-label="Your passkeys">
+                <li class="passkeys-empty" id="passkeys-empty">No passkeys yet.</li>
+            </ul>
             <button type="button" class="button button-accent button-wide" id="passkeys-add">Add a passkey</button>
             <p class="form-message" id="passkeys-message" role="status"></p>
+        </div>
+    </dialog>
+
+    <!-- Link account confirmation dialog -->
+    <dialog class="dialog st-dialog st-confirm-dialog" id="link-confirm-dialog" aria-labelledby="link-confirm-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Account</p>
+                    <h2 id="link-confirm-title">Connect account</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="link-confirm-dialog" aria-label="Close">&times;</button>
+            </div>
+            <div class="st-confirm-brand" id="link-confirm-icon" aria-hidden="true"></div>
+            <h3 class="st-confirm-name" id="link-confirm-name">Google</h3>
+            <p class="st-confirm-copy" id="link-confirm-copy">You will be taken to Google to sign in and approve the connection.</p>
+            <p class="st-status" id="link-confirm-status" role="status"></p>
+            <div class="st-dialog-actions">
+                <button class="st-btn st-btn-quiet" type="button" data-close="link-confirm-dialog">Cancel</button>
+                <button class="st-btn st-btn-primary" type="button" id="link-confirm-continue">Continue</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Link account dialog -->
+    <dialog class="dialog st-dialog" id="linked-account-dialog" aria-labelledby="linked-account-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Account</p>
+                    <h2 id="linked-account-title">Connect account</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="linked-account-dialog" aria-label="Close">&times;</button>
+            </div>
+            <form id="linked-account-form" novalidate>
+                <p class="st-dialog-copy" id="linked-account-copy">Enter the account you want to link.</p>
+                <div class="form-field">
+                    <label class="form-label" for="linked-account-label" id="linked-account-label-text">Account email or username</label>
+                    <input class="form-input" id="linked-account-label" name="accountLabel" type="text" maxlength="160" autocomplete="off" required>
+                </div>
+                <p class="form-message" id="linked-account-status" role="status"></p>
+                <div class="st-dialog-actions">
+                    <button class="st-btn st-btn-quiet" type="button" data-close="linked-account-dialog">Cancel</button>
+                    <button class="st-btn st-btn-primary" type="submit" id="linked-account-submit">Connect</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+
+    <!-- Authenticator app dialog -->
+    <dialog class="dialog st-dialog" id="totp-dialog" aria-labelledby="totp-dialog-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Security</p>
+                    <h2 id="totp-dialog-title">Authenticator app</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="totp-dialog" aria-label="Close">&times;</button>
+            </div>
+            <div id="totp-setup">
+                <p class="st-dialog-copy">Scan this code in your authenticator app, then enter the six-digit code it shows.</p>
+                <div class="st-qr-wrap"><img id="totp-qr" alt="Authenticator setup QR code" width="220" height="220"></div>
+                <p class="st-secret-label">Setup key</p>
+                <div class="st-secret-row">
+                    <code id="totp-secret"></code>
+                    <button class="st-btn st-btn-quiet" type="button" id="totp-copy">Copy</button>
+                </div>
+                <div class="form-field">
+                    <label class="form-label" for="totp-code">Six-digit code</label>
+                    <input class="form-input" id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+                </div>
+                <div class="st-dialog-actions">
+                    <button class="st-btn st-btn-quiet" type="button" id="totp-cancel">Cancel</button>
+                    <button class="st-btn st-btn-primary" type="button" id="totp-verify">Enable 2FA</button>
+                </div>
+            </div>
+            <div id="totp-disable" hidden>
+                <p class="st-dialog-copy">Two-factor authentication is on. Enter the current code from your authenticator app to turn it off.</p>
+                <div class="form-field">
+                    <label class="form-label" for="totp-disable-code">Current six-digit code</label>
+                    <input class="form-input" id="totp-disable-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+                </div>
+                <div class="st-dialog-actions">
+                    <button class="st-btn st-btn-danger" type="button" id="totp-disable-btn">Turn off 2FA</button>
+                    <button class="st-btn st-btn-quiet" type="button" data-close="totp-dialog">Keep it on</button>
+                </div>
+            </div>
+            <p class="form-message" id="totp-status" role="status"></p>
         </div>
     </dialog>
 
@@ -1105,6 +1267,48 @@
                 <p class="sessions-loading">Loading&hellip;</p>
             </div>
             <button type="button" class="button button-ghost is-danger button-wide" id="sessions-revoke-all">Sign out everywhere</button>
+        </div>
+    </dialog>
+
+    <!-- Contact support, so the footer trigger and the email/delete requests have a form. -->
+    <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Support</p>
+                    <h2 id="contact-title">Contact us</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="contact-dialog" aria-label="Close">&times;</button>
+            </div>
+            <form id="contact-form" novalidate>
+                <div class="contact-form-body">
+                    <p class="form-note" id="contact-note">We reply by email, usually within one business day. Use the address you can actually read.</p>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-name">Your name</label>
+                        <input class="form-input" type="text" id="contact-name" name="name" required maxlength="200" autocomplete="name">
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-email">Reply-to email</label>
+                        <input class="form-input" type="email" id="contact-email" name="email" required maxlength="254" autocomplete="email" aria-describedby="contact-email-hint">
+                        <p class="field-hint" id="contact-email-hint">Where our answer goes. It is not shared with anyone else.</p>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="contact-subject">Subject</label>
+                        <input class="form-input" type="text" id="contact-subject" name="subject" required maxlength="200">
+                    </div>
+                    <div class="form-field">
+                        <div class="field-heading">
+                            <label class="form-label" for="contact-message">Message</label>
+                            <span class="field-count" id="contact-count" aria-live="polite"></span>
+                        </div>
+                        <textarea class="form-input" id="contact-message" name="message" rows="6" required maxlength="2000" aria-describedby="contact-count"></textarea>
+                    </div>
+                </div>
+                <div class="contact-form-actions">
+                    <p id="contact-form-message" class="form-message" role="status" aria-live="polite"></p>
+                    <button class="button button-accent button-wide button-lg" id="contact-submit" type="submit">Send message</button>
+                </div>
+            </form>
         </div>
     </dialog>
 </body>

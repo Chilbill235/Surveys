@@ -122,7 +122,16 @@ const CLAUSE_KEYWORDS = [
         // String literals first. `'failed'`, `'withdrawal:'` and `'= paid'` are data, not
         // columns, and reading them as column names is what turned the first version of this
         // into a wall of noise nobody would read.
-        const sql = statement.sql.replace(/'(?:[^']|'')*'/g, "''");
+        // Comments are prose, not schema. These queries carry `-- ...` explanations, and reading
+        // the words in them as identifiers reported "the", "server" and "webhook" as missing
+        // columns -- every finding in a 107-line report, none of it real. String literals go
+        // first so a `--` inside one is never mistaken for the start of a comment.
+        const sql = statement.sql
+            .replace(/'(?:[^']|'')*'/g, "''")
+            .replace(/\/\*[\s\S]*?\*\//g, ' ')
+            .replace(/--[^\n]*/g, ' ')
+            // `EXTRACT(EPOCH FROM ...)` reads its first argument as a field name, not a column.
+            .replace(/EXTRACT\s*\(\s*[a-z_]+\s+FROM/gi, 'EXTRACT(FROM');
 
         // Alias -> table, from FROM/JOIN. Resolving this is what makes `d.id` checkable
         // against `deposits` instead of treating `d` as an unknown column.
@@ -153,6 +162,11 @@ const CLAUSE_KEYWORDS = [
         const defined = new Set();
         for (const a of sql.matchAll(/\bAS\s+([a-z_][a-z0-9_]*)/gi)) defined.add(a[1].toLowerCase());
         for (const a of sql.matchAll(/\bWITH\s+([a-z_][a-z0-9_]*)\s+AS\s*\(/gi)) defined.add(a[1].toLowerCase());
+        // A derived table's name: `) cb_stats ON true` or `) due WHERE ...`. It is an alias the
+        // statement defines, so it is not a column -- and without this the lateral aggregate in the
+        // referral query and the candidate list in the expiry sweep were reported as missing
+        // columns, once per reference.
+        for (const a of sql.matchAll(/\)\s*(?:AS\s+)?([a-z_][a-z0-9_]*)/gi)) defined.add(a[1].toLowerCase());
         // `FOR UPDATE SKIP LOCKED` and friends: lock clauses, not columns. Added per word
         // because that is how the identifier scanner sees them.
         if (/\bFOR\s+UPDATE\s+SKIP\s+LOCKED\b/i.test(sql)) { defined.add('skip'); defined.add('locked'); }

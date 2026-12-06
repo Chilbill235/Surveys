@@ -37,7 +37,7 @@
 
 const USERNAME_MIN_LENGTH = 3;
 const USERNAME_MAX_LENGTH = 20;
-const USERNAME_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
+const USERNAME_PATTERN = /^[A-Za-z0-9_-]{3,20}$/;
 const USERNAME_ADVICE = 'Usernames are 3-20 characters, letters, numbers, underscores or hyphens.';
 
 const REFERRAL_PATTERN = /^[A-Za-z0-9]{6,16}$/;

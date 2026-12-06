@@ -14,17 +14,19 @@
     -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="Hoodbits — Provably fair crypto casino">
-    <meta property="og:description" content="13 original games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
+    <meta property="og:description" content="Original casino games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
     <meta property="og:site_name" content="Hoodbits">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Hoodbits — Provably fair crypto casino">
-    <meta name="twitter:description" content="13 original games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
+    <meta name="twitter:description" content="Original casino games. 1% house edge. Instant deposits, instant cashouts. Every round verifiable.">
 
     <title>Hoodbits | Provably fair crypto casino</title>
 
-    <link rel="stylesheet" href="/style.css?v=20261204-04">
-    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
-    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261206-55">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261206-55">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261207-06">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
@@ -33,20 +35,23 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-    <script src="/clock.js" defer></script>
+    <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/session-gate.js" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
-    <script src="/app.js" defer></script>
-    <script src="/home.js" defer></script>
+    <script src="/cashier-modal.js" defer></script>
+    <script src="/app.js?v=20261207-04" defer></script>
+    <script src="/site-sidebar.js?v=20261206-37" defer></script>
+    <script src="/game-card-artwork.js?v=20261207-03" defer></script>
+    <script src="/home.js?v=20261207-04" defer></script>
 </head>
-<body data-page="home">
+<body data-page="casino" data-casino-home="true" data-requires-session="true">
     
         <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-    <header class="topbar">
+    <header class="topbar casino-topbar">
         <a class="brand" href="/" aria-label="Hoodbits home">
             <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36">
                 <defs>
@@ -72,18 +77,74 @@
             <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
 
-        <div class="account-tools">
-            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
-                <defs>
-                    <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stop-color="#4ade80"/>
-                        <stop offset="0.5" stop-color="#10b981"/>
-                        <stop offset="1" stop-color="#059669"/>
-                    </linearGradient>
-                </defs>
-                <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/>
-                <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
-            </svg>
+        <div class="topbar-wallet">
+             <!-- Compatibility avatar node for the shared account renderer; the visible
+                  profile trigger stays with the right-side tools. -->
+             <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true">
+                 <defs>
+                     <linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1">
+                         <stop offset="0" stop-color="#4ade80"/>
+                         <stop offset="0.5" stop-color="#10b981"/>
+                         <stop offset="1" stop-color="#059669"/>
+                     </linearGradient>
+                 </defs>
+                 <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/>
+                 <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+             </svg>
+             <!--
+                  The balance cluster, identical to the one on the account page and on the home
+                  page. Same reasoning, same markup, so the money controls are in the same place
+                  on every page and there is one layout to keep correct rather than three.
+
+                  It matters most here: this page has no balance card -- the catalog owns the
+                  space -- so before this the header was the only place a balance could have gone,
+                  and it had none.
+              -->
+             <div class="balance-cluster" id="balance-cluster" hidden>
+                 <div class="balance-popover" id="balance-popover">
+                     <button type="button" class="balance-trigger" id="balance-trigger"
+                             aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
+                         <span class="visually-hidden">Cash balance</span>
+                          <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
+                         <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
+                         <span class="account-menu-caret" aria-hidden="true"></span>
+                     </button>
+                     <div class="balance-panel" id="balance-panel" role="dialog" aria-labelledby="balance-panel-title" hidden>
+                         <div class="balance-panel-head">
+                             <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
+                             <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
+                             <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
+                             <!-- How fresh that figure is. The topbar's `#live-indicator` answers
+                                  whether the connection is up; this answers whether the number is
+                                  the one your account holds. Same id as the account page's, so
+                                  `paintBalanceFreshness` is shared. -->
+                             <p class="account-freshness" id="account-freshness" aria-live="polite">
+                                 <span class="account-freshness-dot" aria-hidden="true"></span>
+                                 <span id="account-freshness-text">Checking your balance</span>
+                             </p>
+                         </div>
+                         <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
+<dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
+                              <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
+                          </dl>
+                          <!-- Wallet settings button - placed at bottom of balance panel -->
+                          <button type="button" class="balance-panel-settings" id="wallet-settings-open"
+                                  aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
+                              <span class="balance-panel-settings-icon" aria-hidden="true">
+                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                      <circle cx="12" cy="12" r="3"></circle>
+                                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                                  </svg>
+                              </span>
+                              <span>Wallet settings</span>
+                          </button>
+                          </div>
+                 </div>
+                 <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M16 13h2"/></svg><span>Cashier</span></button>
+             </div>
+                </div>
+
+<div class="account-tools">
             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
@@ -101,6 +162,7 @@
                     <span class="account-menu-identity">
                         <span class="account-menu-name" id="account-menu-name">Your account</span>
                         <span class="account-menu-email" id="account-menu-email"></span>
+                        <span class="account-menu-trigger-level" id="account-menu-trigger-level" hidden></span>
                     </span>
                     <span class="account-menu-caret" aria-hidden="true"></span>
                 </button>
@@ -127,17 +189,25 @@
                             </div>
                         </div>
                         <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-info">
-                                <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">0 XP</span>
+                            <div class="account-menu-level-heading">
+                                <div class="account-menu-level-identity">
+                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
+                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                </div>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
+                            </div>
+                            <div class="account-menu-level-progress-labels">
+                                <span id="account-menu-level-current-label">Level —</span>
+                                <span id="account-menu-level-next-label">Level —</span>
                             </div>
                             <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
                             </div>
                             <div class="account-menu-level-meta">
-                                <span class="account-menu-level-note" id="account-menu-level-note">Level 1 · 1/5 in tier</span>
-                                <span class="account-menu-level-next" id="account-menu-level-next"></span>
+                                <span id="account-menu-level-progress-copy">— / — XP</span>
+                                <span id="account-menu-level-progress-percent">—% complete</span>
                             </div>
+                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
@@ -165,89 +235,215 @@
                 </div>
             </div>
             <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
+            <button type="button" class="button button-ghost button-square casino-header-chat"
+                    data-helpdesk-trigger aria-label="Open help desk">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5v-8Z"/>
+                    <path d="M8 8h8M8 11.5h5"/>
+                </svg>
+            </button>
         </div>
     </header>
 
-    <main class="home-shell" id="main">
-        <!--
-            Hero section for the casino.
-        -->
-        <section class="casino-hero-section" aria-labelledby="home-title">
-            <div class="casino-hero-content">
-                <span class="casino-hero-eyebrow">Hoodbits Originals · Provably fair</span>
-                <h1 id="home-title" class="casino-hero-title">Crypto Casino</h1>
-                <p class="casino-hero-desc">13 original games. Instant deposits, instant cashouts. Every round is provably fair with a 1% house edge.</p>
-                <div class="casino-hero-actions">
-                    <a class="button button-accent button-lg" href="/casino/originals">Play now</a>
-                    <a class="button button-ghost button-lg" href="/fairness">Verify fairness</a>
+    <main class="home-shell casino-shell" id="main">
+        <div class="casino-lobby">
+            <section class="hb-hero" aria-labelledby="hb-hero-title">
+                <div class="hb-hero-bg" aria-hidden="true"></div>
+                <div class="hb-hero-inner">
+                    <p class="hb-hero-eyebrow"><span class="hb-hero-dot" aria-hidden="true"></span> Provably fair <span aria-hidden="true">·</span> 1% house edge <span aria-hidden="true">·</span> Instant crypto</p>
+                    <h1 id="hb-hero-title">The casino that shows<br><span>its math.</span></h1>
+                    <p class="hb-hero-lead">Every round is settled from a committed server seed and a client seed you can check. Play originals, withdraw on your terms, and verify the outcome yourself.</p>
+                    <div class="hb-hero-actions">
+                        <a class="hb-hero-cta" href="/casino/originals">Play the originals <span aria-hidden="true">&rarr;</span></a>
+                        <a class="hb-hero-secondary" href="#casino-how">How it works</a>
+                    </div>
+                    <dl class="hb-hero-stats">
+                        <div><dt>Originals</dt><dd>18</dd></div>
+                        <div><dt>House edge</dt><dd>1%</dd></div>
+                        <div><dt>Min bet</dt><dd>$0.10</dd></div>
+                        <div><dt>Payouts</dt><dd>Instant</dd></div>
+                    </dl>
                 </div>
-            </div>
-            <div class="casino-hero-art" aria-hidden="true">
-                <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <defs>
-                        <linearGradient id="hero-dice-grad" x1="0" y1="0" x2="200" y2="200" gradientUnits="userSpaceOnUse">
-                            <stop offset="0%" stop-color="#34d399"/>
-                            <stop offset="50%" stop-color="#059669"/>
-                            <stop offset="100%" stop-color="#064e3b"/>
-                        </linearGradient>
-                        <filter id="hero-glow" x="-50%" y="-50%" width="200%" height="200%">
-                            <feGaussianBlur stdDeviation="8" result="coloredBlur"/>
-                            <feMerge>
-                                <feMergeNode in="coloredBlur"/>
-                                <feMergeNode in="SourceGraphic"/>
-                            </feMerge>
-                        </filter>
-                    </defs>
-                    <rect x="20" y="20" width="160" height="160" rx="32" fill="url(#hero-dice-grad)" filter="url(#hero-glow)"/>
-                    <circle cx="80" cy="80" r="18" fill="#052e16"/>
-                    <circle cx="120" cy="120" r="18" fill="#052e16"/>
-                    <circle cx="80" cy="120" r="18" fill="#052e16"/>
-                    <circle cx="120" cy="80" r="18" fill="#052e16"/>
-                    <circle cx="100" cy="100" r="18" fill="#052e16"/>
-                </svg>
-            </div>
-        </section>
-
-        <!-- Stats bar -->
-        <section class="casino-stats" aria-label="Casino statistics" aria-live="polite" role="status">
-            <div class="casino-stat">
-                <strong>13</strong>
-                <span>Original games</span>
-            </div>
-            <div class="casino-stat">
-                <strong>1%</strong>
-                <span>House edge</span>
-            </div>
-            <div class="casino-stat">
-                <strong>Instant</strong>
-                <span>Deposits &amp; cashouts</span>
-            </div>
-            <div class="casino-stat">
-                <strong>Verifiable</strong>
-                <span>Every round</span>
-            </div>
-        </section>
-
-        <!-- Game categories preview -->
-        <section class="casino-preview" aria-labelledby="casino-preview-title">
-            <div class="casino-section-heading">
-                <div>
-                    <p class="eyebrow">Our games</p>
-                    <h2 id="casino-preview-title" class="display">Provably fair originals</h2>
+                <div class="hb-hero-orbit" aria-hidden="true">
+                    <span class="hb-orbit-card is-a">A<span>♠</span></span>
+                    <span class="hb-orbit-card is-k">K<span>♥</span></span>
+                    <span class="hb-orbit-chip">$</span>
+                    <span class="hb-orbit-die">⚄</span>
                 </div>
-                <a class="casino-text-link" href="/casino/originals">
-                    View all games <span aria-hidden="true">→</span>
+            </section>
+
+            <section class="casino-promos" aria-label="Rewards and game fairness">
+                <a class="casino-promo-card casino-promo-rewards" href="/account/rewards">
+                    <span class="casino-promo-art" aria-hidden="true">
+                        <svg viewBox="0 0 280 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="home-gift" x1="92" y1="48" x2="190" y2="164" gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="#6EE7B7"/><stop offset="1" stop-color="#047857"/>
+                                </linearGradient>
+                                <linearGradient id="home-gold" x1="112" y1="20" x2="191" y2="114" gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="#FFF1A8"/><stop offset=".55" stop-color="#FBBF24"/><stop offset="1" stop-color="#B45309"/>
+                                </linearGradient>
+                                <filter id="home-gift-shadow" x="48" y="8" width="208" height="184" filterUnits="userSpaceOnUse">
+                                    <feDropShadow dx="0" dy="12" stdDeviation="9" flood-color="#020806" flood-opacity=".56"/>
+                                </filter>
+                            </defs>
+                            <ellipse cx="166" cy="159" rx="80" ry="12" fill="#020806" fill-opacity=".52"/>
+                            <g fill="url(#home-gold)" stroke="#FFE39A" stroke-width="2">
+                                <ellipse cx="88" cy="123" rx="16" ry="7" transform="rotate(-25 88 123)"/>
+                                <ellipse cx="222" cy="132" rx="17" ry="7" transform="rotate(22 222 132)"/>
+                                <ellipse cx="204" cy="39" rx="14" ry="6" transform="rotate(-35 204 39)"/>
+                            </g>
+                            <g filter="url(#home-gift-shadow)">
+                                <path d="M92 75h143v76a12 12 0 0 1-12 12h-119a12 12 0 0 1-12-12V75Z" fill="url(#home-gift)" stroke="#6EE7B7" stroke-width="3"/>
+                                <path d="M151 75h27v88h-27z" fill="#064E3B" fill-opacity=".8"/>
+                                <path d="M81 63a10 10 0 0 1 10-10h135a10 10 0 0 1 10 10v17H81V63Z" fill="#10B981" stroke="#A7F3D0" stroke-width="3"/>
+                                <path d="M151 53h27v27h-27z" fill="#065F46"/>
+                                <path d="M164 53c-35-9-47-34-31-39 17-5 30 18 31 39Zm0 0c35-9 47-34 31-39-17-5-30 18-31 39Z" fill="url(#home-gold)" stroke="#FFF1A8" stroke-width="3"/>
+                                <circle cx="164" cy="55" r="8" fill="#FDE68A"/>
+                            </g>
+                            <path d="m60 53 4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1 4-9Zm175 18 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z" fill="#FDE68A"/>
+                        </svg>
+                    </span>
+                    <span class="casino-promo-copy">
+                        <span class="casino-promo-eyebrow">Rewards</span>
+                        <strong>Play &amp; Earn</strong>
+                    </span>
+                    <span class="casino-promo-footer">
+                        <span><i class="casino-promo-dot" aria-hidden="true"></i><span>Rewards &amp; rakeback</span></span>
+                        <span class="casino-promo-link">View rewards <b aria-hidden="true">›</b></span>
+                    </span>
                 </a>
-            </div>
-            <div id="casino-preview-grid" class="casino-preview-grid" aria-live="polite" aria-busy="true">
-                <!-- Populated by home.js -->
-            </div>
+                <a class="casino-promo-card casino-promo-fairness" id="home-weekly-race" href="/leaderboard">
+                    <span class="casino-promo-art" aria-hidden="true">
+                        <svg viewBox="0 0 300 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="race-gold" x1="120" y1="36" x2="190" y2="148" gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="#FFF6B0"/><stop offset=".42" stop-color="#FFD84D"/><stop offset="1" stop-color="#C98A05"/>
+                                </linearGradient>
+                                <linearGradient id="race-cup" x1="118" y1="50" x2="196" y2="120" gradientUnits="userSpaceOnUse">
+                                    <stop stop-color="#FFE58A"/><stop offset=".55" stop-color="#F5B92B"/><stop offset="1" stop-color="#B87500"/>
+                                </linearGradient>
+                                <filter id="race-shadow" x="40" y="0" width="230" height="190" filterUnits="userSpaceOnUse">
+                                    <feDropShadow dx="0" dy="12" stdDeviation="9" flood-color="#170029" flood-opacity=".65"/>
+                                </filter>
+                                <pattern id="race-checkers" width="18" height="18" patternUnits="userSpaceOnUse">
+                                    <rect width="18" height="18" fill="#F8FAFC"/>
+                                    <rect width="9" height="9" fill="#17131F"/>
+                                    <rect x="9" y="9" width="9" height="9" fill="#17131F"/>
+                                </pattern>
+                            </defs>
+                            <ellipse cx="160" cy="168" rx="86" ry="13" fill="#16002B" fill-opacity=".55"/>
+                            <g stroke="#D8B4FE" stroke-width="3" stroke-linecap="round">
+                                <path d="M52 156 66 66"/><path d="M248 156 234 66"/>
+                            </g>
+                            <g filter="url(#race-shadow)">
+                                <path d="M60 58h58l-8 46H68l-8-46Z" fill="url(#race-checkers)" stroke="#EDE9FE" stroke-width="2"/>
+                                <path d="M182 58h58l-8 46h-42l-8-46Z" fill="url(#race-checkers)" stroke="#EDE9FE" stroke-width="2"/>
+                            </g>
+                            <g filter="url(#race-shadow)">
+                                <!-- handles -->
+                                <path d="M111 74H91v16c0 17 12 29 28 31" stroke="#F7C53A" stroke-width="10" stroke-linecap="round"/>
+                                <path d="M201 74h20v16c0 17-12 29-28 31" stroke="#F7C53A" stroke-width="10" stroke-linecap="round"/>
+                                <!-- cup -->
+                                <path d="M113 48h86v34c0 35-19 58-43 62-24-4-43-27-43-62V48Z" fill="url(#race-cup)" stroke="#FFF3B0" stroke-width="3"/>
+                                <path d="M122 59h68v25c0 26-14 44-34 48-20-4-34-22-34-48V59Z" fill="#B87500" fill-opacity=".22"/>
+                                <path d="m156 68 7.6 15.4 17 2.5-12.3 12 2.9 16.9-15.2-8-15.2 8 2.9-16.9-12.3-12 17-2.5L156 68Z" fill="#FFF6C2" stroke="#C98A05" stroke-width="1.5"/>
+                                <path d="M147 143h18v13h-18z" fill="#C98A05"/>
+                                <path d="M128 156h56v14h-56z" fill="url(#race-gold)" stroke="#FFF3B0" stroke-width="2"/>
+                            </g>
+                            <g fill="#FDE68A">
+                                <path d="m84 34 3.4 7.6 8.3 1-6 5.7 1.5 8.2-7.2-4-7.2 4 1.5-8.2-6-5.7 8.3-1L84 34Z"/>
+                                <rect x="216" y="28" width="9" height="9" rx="2" transform="rotate(18 216 28)"/>
+                                <rect x="72" y="118" width="7" height="7" rx="2" transform="rotate(-22 72 118)"/>
+                                <rect x="236" y="120" width="8" height="8" rx="2" transform="rotate(30 236 120)"/>
+                                <circle cx="102" cy="96" r="3"/><circle cx="214" cy="86" r="3"/>
+                            </g>
+                            <path d="M30 146c18-10 33-10 46 0m152-22c14-9 27-9 39-2" stroke="#C084FC" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/>
+                        </svg>
+                    </span>
+                    <span class="casino-promo-copy">
+                        <span class="casino-promo-eyebrow">Leaderboard</span>
+                        <strong id="home-race-prize">$500 Weekly Race</strong>
+                    </span>
+                    <span class="casino-promo-footer">
+                        <span><i class="casino-promo-dot is-gold" aria-hidden="true"></i><span id="home-race-ends">Ends in —</span><span class="casino-promo-rank" id="home-race-rank">Join the race</span></span>
+                        <span class="casino-promo-link">View <b aria-hidden="true">›</b></span>
+                    </span>
+                </a>
+            </section>
 
-            <p id="casino-preview-error" class="page-message" role="alert" hidden>
-                <span id="casino-preview-error-text">Games could not be loaded.</span>
-                <button id="casino-preview-retry" class="inline-action" type="button">Try again</button>
-            </p>
-        </section>
+            <section class="casino-originals" aria-labelledby="casino-originals-title">
+                <div class="casino-originals-heading">
+                    <div class="casino-originals-title-wrap">
+                        <svg class="casino-originals-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="m5 5 6 6m8 8-6-6m0-4 6-6m-8 8-6 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                            <path d="m15 4 5-1-1 5M4 15l-1 5 5-1M20 15l1 5-5-1M4 9 3 4l5 1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <h1 id="casino-originals-title">Originals</h1>
+                        <a class="casino-originals-view-all" href="/casino/originals">View all <span aria-hidden="true">›</span></a>
+                    </div>
+                    <div class="casino-carousel-controls" aria-label="Browse games">
+                        <button type="button" class="casino-carousel-button" id="casino-games-prev" aria-label="Previous games" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+                        </button>
+                        <button type="button" class="casino-carousel-button" id="casino-games-next" aria-label="Next games">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="casino-grid-viewport">
+                    <div id="casino-preview-grid" class="casino-grid" aria-label="Original casino games" aria-live="polite" aria-busy="true"></div>
+                </div>
+                <p id="casino-preview-error" class="page-message" role="alert" hidden>
+                    <span id="casino-preview-error-text">Games could not be loaded.</span>
+                    <button id="casino-preview-retry" class="inline-action" type="button">Try again</button>
+                </p>
+            </section>
+
+            <section class="casino-fair" aria-label="Provably fair games">
+                <div class="casino-fair-content">
+                    <span class="casino-fair-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/>
+                            <path d="M9 12l2 2 4-4"/>
+                        </svg>
+                    </span>
+                    <div class="casino-fair-text">
+                        <strong>Provably Fair</strong>
+                        <span>1% house edge &middot; verifiable every round</span>
+                    </div>
+                    <a class="casino-fair-link" href="/fairness">Learn how it works <span aria-hidden="true">&rarr;</span></a>
+                </div>
+            </section>
+
+            <section class="casino-live-bets" aria-labelledby="home-live-bets-title">
+                <div class="casino-live-bets-header">
+                    <h2 class="casino-live-bets-title" id="home-live-bets-title">Live Bets</h2>
+                    <div class="casino-live-bets-tabs" role="tablist" aria-label="Live bets categories" id="home-live-bets-tabs">
+                        <button class="casino-live-tab is-active" role="tab" aria-selected="true" data-tab="all-bets" type="button">All Bets</button>
+                        <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="high-wins" type="button">High Wins</button>
+                        <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="lucky-wins" type="button">Lucky Wins</button>
+                    </div>
+                </div>
+                <div class="casino-live-bets-table-wrapper">
+                    <table class="casino-live-bets-table" aria-live="polite">
+                        <thead>
+                            <tr>
+                                <th scope="col">#</th>
+                                <th scope="col">Game</th>
+                                <th scope="col">Player</th>
+                                <th scope="col">Bet</th>
+                                <th scope="col">Multiplier</th>
+                                <th scope="col">Payout</th>
+                            </tr>
+                        </thead>
+                        <tbody id="home-live-bets-body">
+                            <tr><td colspan="6" class="casino-empty">Loading live bets&hellip;</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
 
         <!-- How it works -->
         <section class="casino-how" id="casino-how" aria-labelledby="casino-how-title">
@@ -260,21 +456,33 @@
             <ol class="casino-step-list">
                 <li class="casino-step">
                     <span class="casino-step-number" aria-hidden="true">1</span>
+                    <span class="casino-step-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="13" rx="3"/><path d="M2 10h20M6 15h4"/><path d="M17 3v4M7 3v4"/></svg>
+                    </span>
                     <h3>Deposit crypto</h3>
                     <p>Send BTC, ETH, USDT, LTC, DOGE, or 20+ other coins. Credited after confirmations.</p>
                 </li>
                 <li class="casino-step">
                     <span class="casino-step-number" aria-hidden="true">2</span>
+                    <span class="casino-step-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16M16 4v16M3 9h18M3 15h18"/></svg>
+                    </span>
                     <h3>Choose a game</h3>
-                    <p>Dice, Limbo, Crash, Plinko, Mines, Keno, Wheel, and more — all 1% house edge.</p>
+                    <p>Choose from the games in our live catalog, each with a 1% house edge.</p>
                 </li>
                 <li class="casino-step">
                     <span class="casino-step-number" aria-hidden="true">3</span>
+                    <span class="casino-step-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+                    </span>
                     <h3>Verify every round</h3>
                     <p>Server seed, client seed, and nonce displayed. Hash matches before you bet.</p>
                 </li>
                 <li class="casino-step">
                     <span class="casino-step-number" aria-hidden="true">4</span>
+                    <span class="casino-step-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+                    </span>
                     <h3>Cash out instantly</h3>
                     <p>Withdraw to your wallet in seconds. No minimums, no hidden fees.</p>
                 </li>
@@ -365,6 +573,7 @@
             <h2 class="site-footer-heading">Menu</h2>
             <a href="/">Home</a>
             <a href="/casino/originals">Casino</a>
+            <a href="/leaderboard">Leaderboard</a>
             <a href="/account">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
@@ -481,7 +690,7 @@
                 <label class="wallet-setting">
                     <span class="wallet-setting-text">
                         <span class="wallet-setting-name">Show USD value</span>
-                        <span class="wallet-setting-note">Put each coin's dollar value beside its amount.</span>
+                        <span class="wallet-setting-note">Read each crypto balance in dollars instead of its own units.</span>
                     </span>
                     <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">
                 </label>
@@ -508,6 +717,233 @@
             </div>
             <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>
         </form>
+    </dialog>
+
+    <dialog class="dialog dialog-cashier" id="cashier-dialog" aria-labelledby="cashier-title">
+        <div class="dialog-panel cashier-panel">
+            <!-- Cashier Header -->
+            <div class="cashier-header">
+                    <div class="cashier-title-block">
+                        <img class="cashier-wallet-icon" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='12' rx='2'/%3E%3Cpath d='M12 7v4M7 10l5 5 5-5'/%3E%3C/svg%3E" alt="" aria-hidden="true">
+                    <h2 id="cashier-title" class="cashier-title">CASHIER</h2>
+                    <div class="cashier-balance">
+                        <span class="cashier-balance-label">Balance:</span>
+                        <strong class="cashier-balance-amount" id="cashier-balance-amount">$0.00</strong>
+                    </div>
+                </div>
+                <button class="icon-button cashier-close" type="button" data-close="cashier-dialog" aria-label="Close">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Cashier Tab Bar -->
+            <div class="cashier-tabs" role="tablist" aria-label="Cashier sections">
+                <button type="button" class="cashier-tab is-active" id="cashier-tab-deposit" role="tab" aria-selected="true" data-cashier-tab="deposit" aria-controls="cashier-panel-deposit">Deposit</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-withdraw" role="tab" aria-selected="false" data-cashier-tab="withdraw" aria-controls="cashier-panel-withdraw">Withdraw</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-tip" role="tab" aria-selected="false" data-cashier-tab="tip" aria-controls="cashier-panel-tip">Tip</button>
+                <button type="button" class="cashier-tab" id="cashier-tab-redeem" role="tab" aria-selected="false" data-cashier-tab="redeem" aria-controls="cashier-panel-redeem">Redeem</button>
+            </div>
+
+            <!-- Deposit Panel -->
+            <div class="cashier-tabpanel is-active" id="cashier-panel-deposit" role="tabpanel" aria-labelledby="cashier-tab-deposit">
+                <form id="cashier-deposit-form" novalidate>
+                    <p id="cashier-deposit-message" class="cashier-message" role="status" hidden></p>
+                    <div class="cashier-section">
+                        <div class="cashier-field-row">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-currency">Coin</label>
+                                <dark-select id="cashier-deposit-currency" placeholder="Select coin" required></dark-select>
+                            </div>
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-deposit-network">Network</label>
+                                <dark-select id="cashier-deposit-network" placeholder="Select coin first" required disabled></dark-select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cashier-section cashier-qr-block" id="cashier-deposit-qr" hidden>
+                        <div class="cashier-qr-image" id="cashier-deposit-qr-image"></div>
+                        <p class="cashier-qr-caption">Scan to deposit</p>
+                    </div>
+
+                    <div class="cashier-section cashier-address-section" id="cashier-deposit-address-section" hidden>
+                        <div class="cashier-address-block">
+                            <div class="cashier-address-header">
+                                <span class="cashier-address-label">Your personal deposit address</span>
+                                <button type="button" class="cashier-copy-btn" id="cashier-deposit-copy" aria-label="Copy deposit address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                    </svg>
+                                    <span class="cashier-copy-text">Copy</span>
+                                </button>
+                            </div>
+                            <div class="cashier-address-value" id="cashier-deposit-address"></div>
+                            <div class="cashier-address-notes" id="cashier-deposit-notes"></div>
+                        </div>
+                    </div>
+
+                    <p class="cashier-fine-print" id="cashier-deposit-fine-print" hidden></p>
+                </form>
+            </div>
+
+            <!-- Withdraw Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-withdraw" role="tabpanel" aria-labelledby="cashier-tab-withdraw" hidden>
+                <form id="cashier-withdraw-form" novalidate>
+                    <p id="cashier-withdraw-message" class="cashier-message" role="status" hidden></p>
+                    <!-- The editable half of the flow. Hiding this wrapper -- rather than the
+                         form -- is what lets the confirmation panel below stay visible: it used
+                         to be a child of the form, so hiding the form to show it hid the panel
+                         too, and the withdrawal could never be confirmed. -->
+                    <div class="cashier-withdraw-entry" id="cashier-withdraw-entry">
+                        <div class="cashier-section">
+                            <div class="cashier-field">
+                                <label class="cashier-field-label" for="cashier-withdraw-source">Withdraw from</label>
+                                <dark-select id="cashier-withdraw-source" placeholder="Cash (USD)"></dark-select>
+                            </div>
+                        </div>
+                        <div class="cashier-section">
+                            <div class="cashier-field-row">
+                                <div class="cashier-field">
+                                    <label class="cashier-field-label" for="cashier-withdraw-currency">Coin</label>
+                                    <dark-select id="cashier-withdraw-currency" placeholder="Select coin" required></dark-select>
+                                </div>
+                                <div class="cashier-field">
+                                    <label class="cashier-field-label" for="cashier-withdraw-network">Network</label>
+                                    <dark-select id="cashier-withdraw-network" placeholder="Select coin first" required disabled></dark-select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="cashier-section">
+                            <label class="cashier-field-label" for="cashier-withdraw-address">Withdraw address</label>
+                            <div class="cashier-withdraw-address-row">
+                                <input class="cashier-field-input cashier-withdraw-address-input" id="cashier-withdraw-address" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Your wallet address" required>
+                                <button type="button" class="cashier-copy-btn cashier-withdraw-address-btn" id="cashier-withdraw-paste" aria-label="Paste address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 2H6a2 2 0 0 0-2 2v16H4a2 2 0 0 0-2-2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2z"/><path d="M19 2H16a2 2 0 0 0-2 2v2h-2V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/></svg>
+                                </button>
+                                <button type="button" class="cashier-copy-btn cashier-withdraw-address-btn" id="cashier-withdraw-copy" aria-label="Copy address">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    <span class="cashier-copy-text">Copy</span>
+                                </button>
+                            </div>
+                            <p class="cashier-field-hint" id="cashier-withdraw-address-hint"></p>
+                            <div class="cashier-tag-field" id="cashier-withdraw-tag-field" hidden>
+                                <label class="cashier-field-label" for="cashier-withdraw-tag">Destination tag / Memo</label>
+                                <input class="cashier-field-input" id="cashier-withdraw-tag" type="text" inputmode="numeric" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Required on this network">
+                                <p class="cashier-field-hint">Some chains, including XRP Ledger, route by a tag as well as by address.</p>
+                            </div>
+                        </div>
+
+                        <div class="cashier-section cashier-amount-section">
+                            <div class="cashier-amount-header">
+                                <label class="cashier-field-label" for="cashier-withdraw-amount">Amount</label>
+                                <span class="cashier-amount-available" id="cashier-withdraw-available">Available: $0.00</span>
+                                <span class="cashier-balance-badge" id="cashier-withdraw-badge" title="Your USD balance can be withdrawn as any supported cryptocurrency">USD</span>
+                            </div>
+                            <div class="cashier-amount-input-wrapper">
+                                <span class="cashier-amount-symbol" id="cashier-withdraw-symbol">$</span>
+                                <input class="cashier-field-input cashier-amount-input" id="cashier-withdraw-amount" type="number" min="1" max="10000" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                                <button type="button" class="cashier-max-btn" id="cashier-withdraw-max">Max</button>
+                            </div>
+                            <div class="cashier-amount-conversion" id="cashier-withdraw-conversion" hidden>
+                                <img class="cashier-conversion-icon" id="cashier-withdraw-crypto-icon" alt="" aria-hidden="true">
+                                <span class="cashier-conversion-label">‰ˆ</span>
+                                <span class="cashier-conversion-value" id="cashier-withdraw-conversion-value">0.00</span>
+                            </div>
+                            <p class="cashier-field-hint" id="cashier-withdraw-amount-hint">Minimum $1.00. Maximum $10,000.00.</p>
+                            <p class="cashier-fee-hint" id="cashier-withdraw-fee-hint">Network fee: $0.01</p>
+                            <p class="cashier-callout is-warning is-compact" id="cashier-withdraw-minimum-unconfirmed" hidden></p>
+                        </div>
+
+                        <div class="cashier-submit-section">
+                            <button type="submit" class="cashier-submit-btn" id="cashier-withdraw-submit">Withdraw <span id="cashier-withdraw-coin">COIN</span></button>
+                        </div>
+                    </div>
+
+                    <div class="cashier-confirm-section" id="cashier-withdraw-confirm" hidden>
+                        <h3 class="cashier-confirm-title">Confirm this withdrawal</h3>
+                        <p class="cashier-confirm-lead">We email a 6-digit code to confirm it is really you moving the money.</p>
+                        <dl class="cashier-confirm-facts" id="cashier-withdraw-confirm-facts"></dl>
+                        <div class="cashier-confirm-code">
+                            <label class="cashier-field-label" for="cashier-withdraw-code">6-digit code</label>
+                            <input class="cashier-field-input cashier-code-input" id="cashier-withdraw-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                        </div>
+                        <div class="cashier-confirm-actions">
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-send">Email me a code</button>
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-code-resend" hidden>Send another</button>
+                            <button type="button" class="cashier-btn cashier-btn-light" id="cashier-withdraw-cancel">Back</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-withdraw-code-hint" hidden></p>
+                        <button type="button" class="cashier-submit-btn cashier-submit-btn-coral" id="cashier-withdraw-confirm-btn">Confirm withdrawal</button>
+                    </div>
+
+                    <div class="cashier-summary" id="cashier-withdraw-summary" hidden></div>
+
+                </form>
+            </div>
+
+            <!-- Tip Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-tip" role="tabpanel" aria-labelledby="cashier-tab-tip" hidden>
+                <form id="cashier-tip-form" novalidate>
+                    <p id="cashier-tip-message" class="cashier-message" role="status" hidden></p>
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-tip-username">To username</label>
+                        <input class="cashier-field-input" id="cashier-tip-username" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Their username" required>
+                        <p class="cashier-field-hint" id="cashier-tip-username-hint">The permanent username, not their email address.</p>
+                    </div>
+
+                    <div class="cashier-section cashier-amount-section">
+                        <div class="cashier-amount-header">
+                            <label class="cashier-field-label" for="cashier-tip-amount">Amount</label>
+                            <span class="cashier-amount-available" id="cashier-tip-available">Available: $0.00</span>
+                        </div>
+                        <div class="cashier-amount-input-wrapper">
+                            <span class="cashier-amount-symbol">$</span>
+                            <input class="cashier-field-input cashier-amount-input" id="cashier-tip-amount" type="number" min="1" step="0.01" placeholder="0.00" inputmode="decimal" required>
+                            <button type="button" class="cashier-max-btn" id="cashier-tip-max">Max</button>
+                        </div>
+                        <p class="cashier-field-hint" id="cashier-tip-amount-hint">Minimum $1.00. No maximum.</p>
+                    </div>
+
+                    <div class="cashier-quick-amounts" id="cashier-tip-quick-amounts">
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="1">$1</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="5">$5</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="10">$10</button>
+                        <button type="button" class="cashier-quick-amount-btn" data-amount="25">$25</button>
+                    </div>
+
+                    <div class="cashier-submit-section">
+                        <button type="submit" class="cashier-submit-btn" id="cashier-tip-submit">
+                            <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12l-4 6M22 12l-4-6M22 12H4"/></svg>
+                            Send tip
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Redeem Panel -->
+            <div class="cashier-tabpanel" id="cashier-panel-redeem" role="tabpanel" aria-labelledby="cashier-tab-redeem" hidden>
+                <form id="cashier-redeem-form" novalidate>
+                    <div class="cashier-section">
+                        <label class="cashier-field-label" for="cashier-redeem-code">Code</label>
+                        <input class="cashier-field-input" id="cashier-redeem-code" type="text" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Enter your code" required>
+                        <p class="cashier-field-hint" id="cashier-redeem-code-hint">Enter the gift or reward code exactly as shown.</p>
+                    </div>
+
+                    <p id="cashier-redeem-message" class="cashier-message" role="status" hidden></p>
+                    <div class="cashier-submit-section">
+                        <button type="submit" class="cashier-submit-btn" id="cashier-redeem-submit">
+                            <svg class="cashier-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-8-4-8 4z"/><path d="M13 6v8M7 10l6 6M19 10l-6 6"/></svg>
+                            Redeem
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </dialog>
 
     <script src="/helpdesk.js" defer></script>

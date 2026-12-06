@@ -74,19 +74,19 @@ async function sendPasswordResetEmail({ to, resetUrl }) {
 
     const shared = {
         heading: 'Reset your password',
-        intro: 'Someone asked to reset the password for your RewardZone account. Choose a new one to carry on.',
+        intro: 'Someone asked to reset the password for your HoodBits account. Choose a new one to carry on.',
         blocks
     };
 
     return sendEmail({
         to,
-        subject: 'Reset your RewardZone password',
+        subject: 'Reset your HoodBits password',
         text: renderEmailText({
             ...shared,
             action: { label: 'Choose a new password', url: resetUrl, note: 'Expires in 60 minutes. Single use.' }
         }),
         html: renderEmail({
-            preheader: 'A password reset was requested for your RewardZone account.',
+            preheader: 'A password reset was requested for your HoodBits account.',
             ...shared,
             action: { label: 'Choose a new password', url: resetUrl, note: 'Single use. Expires in 60 minutes.' }
         })

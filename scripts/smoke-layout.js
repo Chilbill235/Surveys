@@ -64,24 +64,21 @@ function serveWithoutGate(file) {
 (async () => {
     const browser = await puppeteer.launch({ executablePath, headless: 'new', args: ['--no-sandbox'] });
 
-    // ---- 1. Profile editor, centred -------------------------------------------
-    for (const width of [1280, 900, 560, 390, 320]) {
+    // ---- 1. Profile hero stays one coherent card ---------------------------------
+    //
+    // The profile tab is a hero (picture, identity, actions) above a nickname editor. The
+    // invariant a static check cannot see is that the card and the editor share one column:
+    // the editor is inset by the card's own padding, so its centre has to match the card's on
+    // every width. At phone widths the hero stacks, and the same axis is what keeps the Save
+    // button attached to the field it saves rather than floating at the right edge.
+    for (const width of [1280, 900, 560, 430, 390, 320]) {
         const page = await browser.newPage();
         await page.setViewport({ width, height: 1000 });
-        // A session, because the editor refuses to open without one: `openProfileDialog` returns
-        // early when `getSessionToken()` is null, and every box measured below would be null --
-        // which this script reported as a broken layout on a layout that was fine. The token is
-        // shaped like a JWT because `getSessionTokenFrom` checks the shape before returning it,
-        // and the signature is never verified here: nothing on this page sends it.
-        //
-        // Over twenty characters, which is the part that was quietly wrong. `smoke.smoke.smoke` is
-        // three valid base64url segments and seventeen characters, so it satisfied every part of
-        // the shape test except the length -- and a null token is not an error, it is "signed out".
-        // The dialog therefore stayed closed and every measurement below came back zero or null,
-        // which this script reported as seven layout problems on a layout that was correct. The
-        // same stub appears in `smoke-ui.js`, where it failed the same way.
+        // A session, because the editor refuses to open without one: `openProfileDialog`
+        // returns early when `getSessionToken()` is null, and every box measured below would
+        // be null -- which this script reported as a broken layout on a layout that was fine.
         await page.evaluateOnNewDocument(() => {
-            sessionStorage.setItem('offerNetworkSessionToken', 'smoke.smoke.smoke-not-verified');
+            sessionStorage.setItem('hoodbitsCasinoSession', 'smoke.smoke.smoke-not-verified');
         });
         await page.setRequestInterception(true);
         page.on('request', (r) => (isAccountPage(r.url()) ? serveWithoutGate('public/account.html')(r)
@@ -89,103 +86,80 @@ function serveWithoutGate(file) {
                 ? r.respond({ status: 200, contentType: 'application/json', body: '{}' })
                 : r.continue()));
 
-        console.log(`\nprofile editor @ ${width}px`);
-        // `/account/profile`, not `/account`. The editor is a dialog opened on arrival at that
-        // address, and it measures nothing at all anywhere else -- so the address is not just the
-        // honest way to ask the question, it is the only one that opens the thing being measured.
+        console.log(`\nprofile hero @ ${width}px`);
         await page.goto(`${BASE}/account/profile`, { waitUntil: 'networkidle2' });
 
         const box = await page.evaluate(() => {
-            const cx = (el) => {
-                if (!el) return null;
-                const r = el.getBoundingClientRect();
-                return Math.round(r.x + r.width / 2);
+            const rect = (selector) => {
+                const element = document.querySelector(selector);
+                if (!element) return null;
+                const r = element.getBoundingClientRect();
+                if (!r.width && !r.height) return null;
+                return {
+                    x: Math.round(r.x),
+                    right: Math.round(r.right),
+                    cx: Math.round(r.x + r.width / 2)
+                };
             };
-            const avatar = document.querySelector('.account-profile-avatar');
-            const text = document.querySelector('.account-profile-text');
-            const actions = document.querySelector('.profile-avatar-actions');
-            const buttons = document.querySelector('.profile-avatar-buttons');
-            const fieldRow = document.querySelector('#profile-settings .field-row');
-            const control = document.querySelector('.profile-editor .form-control');
-            const hint = document.querySelector('#profile-display-name-hint');
-            const avatarHint = document.querySelector('#profile-avatar-hint');
-            const save = document.querySelector('#profile-save');
-            const card = document.querySelector('.account-profile');
-            const pictureControls = document.querySelector('.profile-avatar-actions');
-            const saveRow = document.querySelector('.profile-editor .profile-actions');
             return {
-                cardCentre: card && cx(card),
-                avatar: cx(avatar), text: cx(text), actionsCol: cx(pictureControls),
-                buttons: cx(buttons), fieldRow: cx(fieldRow),
-                control: cx(control), hint: cx(hint), avatarHint: cx(avatarHint),
-                actionRow: cx(saveRow),
-                save: cx(save),
-                statusWidth: saveRow ? Math.round(saveRow.getBoundingClientRect().width) : 0,
-                textAlign: text && getComputedStyle(text).textAlign,
-                actionsAlign: pictureControls && getComputedStyle(pictureControls).alignItems,
+                card: rect('.profile-header-card'),
+                avatar: rect('.profile-avatar'),
+                info: rect('.profile-info-section'),
+                actions: rect('.profile-hero-actions'),
+                editor: rect('.profile-nickname-editor'),
+                controls: rect('.profile-nickname-controls'),
+                save: rect('#profile-nickname-save'),
                 overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
             };
         });
 
-        // Above 820px the card is deliberately two columns -- the picture-and-name block beside the
-        // editor -- so the picture is *supposed* to sit left of the name: they are side by side by
-        // design. Below 820px they stack, and then the picture has to be on the same axis as
-        // everything else, because there is no second track to sit in.
-        const stacked = width <= 820;
-
-        console.log(`    identity: avatar=${box.avatar} text=${box.text} buttons=${box.buttons} hint=${box.avatarHint}`);
-        console.log(`    editor:   label=${box.fieldRow} field=${box.control} hint=${box.hint} row=${box.actionRow} | card=${box.cardCentre}`);
-
-        // The name, its description and the picture controls are one stack in one track.
-        const textStack = ['text', 'buttons', 'avatarHint'];
-        const textSpread = Math.max(...textStack.map((k) => box[k])) - Math.min(...textStack.map((k) => box[k]));
-        if (textSpread <= 2) ok(`name, controls and hint share an axis (${textSpread}px)`);
-        else fail(`name stack not centred -- ${textStack.map((k) => `${k}@${box[k]}`).join(', ')}`);
-
-        // The editor column: label row, field, hint, and the save row.
-        const editorStack = ['fieldRow', 'control', 'hint', 'actionRow'];
-        const editorSpread = Math.max(...editorStack.map((k) => box[k])) - Math.min(...editorStack.map((k) => box[k]));
-        if (editorSpread <= 2) ok(`label, field, hint and save row share an axis (${editorSpread}px)`);
-        else fail(`editor not centred -- ${editorStack.map((k) => `${k}@${box[k]}`).join(', ')}`);
-
-        if (stacked) {
-            const all = ['avatar', 'text', 'buttons', 'avatarHint', 'fieldRow', 'control', 'hint', 'actionRow'];
-            const total = Math.max(...all.map((k) => box[k])) - Math.min(...all.map((k) => box[k]));
-            if (total <= 2) ok(`stacked: the whole card is on one axis (${total}px)`);
-            else fail(`stacked but split across axes -- ${all.map((k) => `${k}@${box[k]}`).join(', ')}`);
-        } else {
-            if (box.avatar < box.text) ok('two columns: the picture sits left of the name');
-            else fail('the picture is not left of the name in the two-column layout');
+        if (!box.card || !box.avatar || !box.info || !box.editor || !box.controls) {
+            fail('the profile hero did not render');
+            await page.close();
+            continue;
         }
 
-        // The save row is a pair -- the button and the status it produces -- so the row is centred,
-        // not the button alone. A signed-out visitor has a real status ("Sign in to change this."),
-        // and centring the button under a status to its right is the row being centred correctly.
-        if (box.statusWidth > 0) ok(`save row is a ${box.statusWidth}px centred pair`);
-        else fail('save row has no width');
+        console.log(`    card=${box.card.cx} avatar=${box.avatar.cx} info=${box.info.cx} actions=${box.actions && box.actions.cx} editor=${box.editor.cx} controls=${box.controls.cx}`);
 
-        if (box.textAlign === 'center') ok('profile text centred');
-        else fail(`profile text-align is "${box.textAlign}"`);
-        if (box.actionsAlign === 'center') ok('picture controls centred');
-        else fail(`picture controls align-items is "${box.actionsAlign}"`);
+        // One column: the card, the nickname editor and its controls share a centre. If the
+        // card's padding and the editor's own box disagree, the Save button drifts away from
+        // the field it belongs to while nothing overflows.
+        const column = [box.card.cx, box.editor.cx, box.controls.cx];
+        const spread = Math.max(...column) - Math.min(...column);
+        if (spread <= 2) ok(`card, nickname editor and controls share an axis (${spread}px)`);
+        else fail(`profile column is split -- ${['card', 'editor', 'controls'].map((k, i) => `${k}@${column[i]}`).join(', ')}`);
+
+        // The picture is the identity block's neighbour, not something stacked over it.
+        if (box.avatar.x < box.info.x) ok('the picture sits left of the identity block');
+        else fail('the picture is not left of the identity block');
+
+        if (box.actions && box.actions.x >= box.card.x - 1 && box.actions.right <= box.card.right + 1) {
+            ok('the hero actions stay inside the card');
+        } else {
+            fail('the hero actions run outside the card');
+        }
+
+        // The Save button has to sit inside the controls it belongs to; a button pushed past
+        // the input's right edge reads as a separate action.
+        if (box.save && box.save.right <= box.controls.right + 1 && box.save.x >= box.controls.x - 1) {
+            ok('the nickname save button sits inside its controls');
+        } else {
+            fail('the nickname save button escapes its controls');
+        }
+
         if (box.overflow <= 0) ok('no sideways scroll');
         else fail(`page scrolls ${box.overflow}px sideways`);
 
         await page.close();
     }
 
-    // ---- 2. Transaction history block, centred ---------------------------------
+    // ---- 2. Transaction history header and tabs ---------------------------------
     //
-    // Centring is a thing a static check cannot confirm and an earlier attempt got wrong: the
-    // block declared `text-align: center` on a wrapper, which centres each element's inline
-    // content and leaves the block boxes flush left, so it measured as left-aligned and looked
-    // unchanged. Measuring the boxes is the only way to tell the two apart.
-    //
-    // The filter row is measured for the same reason. It was laid out to fit on one line and
-    // looked like it did, because the row was exactly as wide as its container and nothing was
-    // clipped -- but each button had been squeezed below the width its own label needed, so five
-    // labels were spilling over each other with no scrollbar to reveal it. Measuring each
-    // button against the width its text actually needs is the only way to see that.
+    // The history panel is left-aligned by design: the eyebrow, the title and the sentence
+    // introducing the list share one left edge, and the sub-tabs start at the same gutter.
+    // What is measured is that edge, and that every tab label fits the button it is in. The
+    // strip is allowed to scroll on a narrow phone -- it has more labels than a 320px screen
+    // has room for -- but a label wider than its own button is a button nobody can read.
     for (const width of [1280, 900, 560, 430, 390, 360, 320]) {
         const page = await browser.newPage();
         await page.setViewport({ width, height: 1400 });
@@ -196,96 +170,77 @@ function serveWithoutGate(file) {
                 : r.continue()));
 
         console.log(`\nhistory block @ ${width}px`);
-        // `/transactions`, not `/account`. Same reason as the profile card above: the list is in
-        // the Transactions tab, and its filter row measured zero-width in a hidden panel -- which
-        // is what the "tabs too narrow for their labels" failures were, five of them, one per
-        // width, all of them reporting a negative x for a row that has never been laid out.
         await page.goto(`${BASE}/transactions`, { waitUntil: 'networkidle2' });
 
         const box = await page.evaluate(() => {
-            const cx = (el) => {
-                if (!el) return null;
-                const r = el.getBoundingClientRect();
-                return Math.round(r.x + r.width / 2);
+            const rect = (selector) => {
+                const element = document.querySelector(selector);
+                if (!element) return null;
+                const r = element.getBoundingClientRect();
+                if (!r.width && !r.height) return null;
+                return { x: Math.round(r.x), right: Math.round(r.right) };
             };
-            const section = document.querySelector('.account-history');
-            const heading = document.querySelector('.history-heading');
-            const eyebrow = document.querySelector('.history-heading .eyebrow');
-            const title = document.querySelector('.history-heading .section-title');
-            const intro = document.querySelector('#history-intro');
-            const row = document.querySelector('.history-filters');
-            const buttons = [...document.querySelectorAll('.history-filter-button')];
-
+            const wrap = document.querySelector('.history-sub-tabs');
+            const buttons = [...document.querySelectorAll('.history-sub-tab')];
             // How wide each label wants to be at the size it is actually rendered, measured by
-            // laying the same text out in a probe rather than estimated. An estimate is what let
-            // the overflowing row pass every other check.
-            const labels = buttons.map((b) => {
-                const s = getComputedStyle(b);
+            // laying the same text out in a probe rather than estimated.
+            const labels = buttons.map((button) => {
+                const style = getComputedStyle(button);
                 const probe = document.createElement('span');
-                probe.style.font = s.font;
-                probe.style.letterSpacing = s.letterSpacing;
+                probe.style.font = style.font;
+                probe.style.letterSpacing = style.letterSpacing;
                 probe.style.whiteSpace = 'nowrap';
                 probe.style.position = 'absolute';
                 probe.style.visibility = 'hidden';
-                probe.textContent = b.textContent;
+                probe.textContent = button.textContent;
                 document.body.appendChild(probe);
                 const needed = probe.getBoundingClientRect().width;
                 probe.remove();
                 return {
-                    text: b.textContent.trim(),
-                    button: b.getBoundingClientRect().width,
-                    // The width the box has left once its own padding is taken out. What the
-                    // label has to fit into.
-                    content: b.getBoundingClientRect().width
-                        - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+                    text: button.textContent.trim(),
                     needed,
-                    fontSize: parseFloat(s.fontSize)
+                    content: button.getBoundingClientRect().width
+                        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
                 };
             });
-
             return {
-                section: cx(section),
-                heading: cx(heading), eyebrow: cx(eyebrow), title: cx(title),
-                intro: cx(intro), filters: cx(row),
-                headingAlign: heading && getComputedStyle(heading).alignItems,
-                filtersWidth: row ? Math.round(row.getBoundingClientRect().width) : 0,
-                sectionWidth: section ? Math.round(section.getBoundingClientRect().width) : 0,
-                rowOverflow: row ? row.scrollWidth - row.clientWidth : 0,
-                rowWrap: row ? getComputedStyle(row).flexWrap : null,
-                buttonCount: buttons.length,
+                header: rect('.history-header'),
+                eyebrow: rect('.history-header .eyebrow'),
+                title: rect('#history-title'),
+                intro: rect('#history-intro'),
+                tabs: rect('.history-sub-tabs'),
+                wrap: wrap ? getComputedStyle(wrap).flexWrap : null,
+                rows: new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size,
                 labels,
                 overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
             };
         });
 
-        console.log(`    axis=${box.section} eyebrow=${box.eyebrow} title=${box.title} intro=${box.intro} filters=${box.filters}`);
-        console.log(`    ${box.labels.map((l) => `${l.text} ${Math.round(l.content)}/${Math.round(l.needed)}px @${l.fontSize.toFixed(1)}px`).join('  ')}`);
+        if (!box.header || !box.eyebrow || !box.title || !box.intro || !box.tabs) {
+            fail('the history panel did not render');
+            await page.close();
+            continue;
+        }
 
-        // The eyebrow, the title, the sentence and the filter row are four separate elements
-        // introducing one list. On one axis they read as a heading; scattered they read as a form.
-        const stack = ['eyebrow', 'title', 'intro', 'filters'];
-        const spread = Math.max(...stack.map((k) => box[k])) - Math.min(...stack.map((k) => box[k]));
-        if (spread <= 2) ok(`heading, intro and filters share an axis (${spread}px)`);
-        else fail(`history heading not centred -- ${stack.map((k) => `${k}@${box[k]}`).join(', ')}`);
+        console.log(`    header=${box.header.x} eyebrow=${box.eyebrow.x} title=${box.title.x} intro=${box.intro.x} tabs=${box.tabs.x}`);
 
-        if (box.headingAlign === 'center') ok('history heading centres as a flex column');
-        else fail(`history heading align-items is "${box.headingAlign}", so the boxes stay flush left`);
+        const lefts = [box.eyebrow.x, box.title.x, box.intro.x];
+        const spread = Math.max(...lefts) - Math.min(...lefts);
+        if (spread <= 1) ok(`eyebrow, title and intro share a left edge (${spread}px)`);
+        else fail(`history heading is ragged -- ${['eyebrow', 'title', 'intro'].map((k, i) => `${k}@${lefts[i]}`).join(', ')}`);
 
-        // One line, and every tab wide enough for its own label.
-        if (box.rowWrap === 'nowrap') ok('filter row is a single line');
-        else fail(`filter row wraps (flex-wrap: ${box.rowWrap})`);
+        if (Math.abs(box.header.x - box.eyebrow.x) <= 1 && Math.abs(box.tabs.x - box.header.x) <= 1) {
+            ok('the header and the tabs start at the same gutter');
+        } else {
+            fail(`the history block is not on one gutter: header ${box.header.x}, eyebrow ${box.eyebrow.x}, tabs ${box.tabs.x}`);
+        }
 
-        const squeezed = box.labels.filter((l) => l.needed - l.content > 0.5);
-        if (squeezed.length === 0) ok(`all ${box.buttonCount} tabs fit their labels`);
+        if (box.wrap === 'nowrap' && box.rows === 1) ok('the tab strip is a single row');
+        else fail(`the tab strip wraps (flex-wrap: ${box.wrap}, ${box.rows} rows)`);
+
+        const squeezed = box.labels.filter((label) => label.needed - label.content > 0.5);
+        if (squeezed.length === 0) ok(`all ${box.labels.length} tabs fit their labels`);
         else fail(`tabs too narrow for their labels -- ${squeezed.map((l) => `${l.text} ${Math.round(l.content)}px < ${Math.round(l.needed)}px`).join(', ')}`);
-
-        if (box.filtersWidth <= box.sectionWidth) ok(`filter row fits (${box.filtersWidth}px)`);
-        else fail(`filter row is ${box.filtersWidth - box.sectionWidth}px wider than the section it is in`);
-
-        // No scrolling, and nothing off the side of the page. A row that scrolls is the old
-        // behaviour this replaced; a row that overflows the page is worse.
-        if (box.rowOverflow <= 0) ok('filter row does not scroll');
-        else fail(`filter row scrolls ${box.rowOverflow}px`);
 
         if (box.overflow <= 0) ok('no sideways scroll');
         else fail(`page scrolls ${box.overflow}px sideways`);

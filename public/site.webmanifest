@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "RewardZone",
-  "short_name": "RewardZone",
-  "description": "Browse available offers and track your rewards.",
+  "name": "HoodBits Casino",
+  "short_name": "HoodBits",
+  "description": "Play provably fair crypto casino games and track your rewards.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
@@ -13,14 +13,14 @@
     "browser"
   ],
   "orientation": "any",
-  "background_color": "#f5f2ea",
-  "theme_color": "#2449d8",
+  "background_color": "#0b0f0d",
+  "theme_color": "#16d96b",
   "lang": "en",
   "dir": "ltr",
   "categories": [
-    "shopping",
+    "games",
     "finance",
-    "lifestyle"
+    "entertainment"
   ],
   "prefer_related_applications": false,
   "icons": [
@@ -45,10 +45,23 @@
   ],
   "shortcuts": [
     {
-      "name": "Browse offers",
-      "short_name": "Offers",
-      "description": "See all available offers",
-      "url": "/offers?source=shortcut",
+      "name": "Open casino",
+      "short_name": "Casino",
+      "description": "Play the provably fair Originals",
+      "url": "/casino/originals?source=shortcut",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Weekly race",
+      "short_name": "Race",
+      "description": "See the weekly leaderboard, prize pool and your place",
+      "url": "/leaderboard?source=shortcut",
       "icons": [
         {
           "src": "/icon-192.png",

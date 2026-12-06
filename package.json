@@ -1,5 +1,5 @@
 {
-  "name": "offer-network-api",
+  "name": "hoodbits-casino",
   "version": "1.0.0",
   "main": "server.js",
   "scripts": {
@@ -13,7 +13,6 @@
     "audit:sql": "node scripts/audit-sql.js",
     "withdrawals": "node scripts/withdrawals.js",
     "smoke": "node scripts/smoke-routes.js",
-    "smoke:survey": "node scripts/smoke-survey-flow.js",
     "smoke:ui": "node scripts/smoke-ui.js",
     "smoke:footer": "node scripts/smoke-footer.js",
     "smoke:clock": "node scripts/smoke-clock.js",
@@ -22,13 +21,14 @@
     "smoke:passkeys": "node scripts/smoke-passkeys.js",
     "audit:pages": "node scripts/audit-pages.js",
     "vercel-build": "node scripts/vercel-build.js",
-    "seed:demo": "node scripts/seed-demo-offers.js",
     "check:frontend": "node scripts/check-frontend.js",
+    "check:runtime": "node scripts/check-runtime.js",
     "check:responsive": "node scripts/check-responsive.js",
     "check:contrast": "node scripts/check-contrast.js",
     "check:a11y": "node scripts/check-a11y.js",
     "icons": "node scripts/generate-icons.js && node scripts/inject-icons.js",
-    "check": "node scripts/run-checks.js"
+    "check": "node scripts/run-checks.js",
+    "smoke:dropdowns": "node scripts/smoke-dropdowns.js"
   },
   "dependencies": {
     "@noble/curves": "^2.0.0",

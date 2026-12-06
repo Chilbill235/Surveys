@@ -17,7 +17,7 @@ const path = require('path');
 const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
-const SCRIPTS = ['app.js', 'history.js', 'contact.js', 'passkeys.js', 'account-passkeys.js', 'currency-select.js', 'sounds.js'];
+const SCRIPTS = ['app.js', 'contact.js', 'passkeys.js', 'account-passkeys.js', 'currency-select.js', 'sounds.js'];
 
 /**
  * The smallest surface that lets a top level run.
@@ -101,6 +101,10 @@ function makeSandbox(pageName) {
         querySelector: (selector) => bySelector(selector),
         querySelectorAll: (selector) => (allSelectors.includes(selector) ? [bySelector(selector)].filter(Boolean) : []),
         createElement: () => wrap({ dataset: {}, style: {}, classList: element.classList }),
+        // `createElementNS` is what builds every SVG node, and the avatar and the icon set are
+        // both built with it. It is a browser global like `createElement`, so leaving it out
+        // made this check throw on a line that is fine in every browser.
+        createElementNS: () => wrap({ dataset: {}, style: {}, classList: element.classList }),
         createDocumentFragment: () => wrap({}),
         createTextNode: () => wrap({}),
         addEventListener(type, fn) {

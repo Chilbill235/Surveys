@@ -96,7 +96,7 @@ function check(name, ok, detail) {
         // The server is stateless by design, so this is the only place the one-shot property
         // lives. Each check is a small function the page actually loads.
         const lifecycle = await page.evaluate(() => {
-            const shared = window.RewardZonePasskeys;
+            const shared = window.HoodbitsPasskeys;
             if (!shared) return { error: 'shared module not loaded' };
             const out = {};
 
@@ -108,7 +108,7 @@ function check(name, ok, detail) {
             out.secondRead = shared.consumeChallenge('authenticate');
 
             // Expired after its window.
-            sessionStorage.setItem('rewardZonePasskeyChallenge',
+            sessionStorage.setItem('hoodbitsPasskeyChallenge',
                 JSON.stringify({ kind: 'authenticate', value: 'B'.repeat(43), at: Date.now() - 6 * 60 * 1000 }));
             out.expired = shared.consumeChallenge('authenticate');
 

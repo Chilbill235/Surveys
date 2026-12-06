@@ -1,0 +1,489 @@
+/* Mobile UI overhaul --------------------------------------------------------
+   Loaded last on every page. One file rather than edits scattered through the
+   32k-line stylesheet, so the phone layout has a single place to read and a
+   single place to change.
+
+   What this fixes, in order:
+   1. The bottom action bar is gone. Its wallet button duplicated the header's
+      and its notification bell duplicated a bell that already exists beside
+      the profile picture — and on the casino it floated over the Play button.
+   2. The header bell is visible at every width, next to the account avatar,
+      which is where the desktop header puts it.
+   3. The header becomes two tidy rows on a phone: identity and bell on the
+      first, balance and cashier on the second.
+   4. Inputs are 16px, which is what stops iOS zooming the whole page when a
+      field is focused.
+   5. The casino game page puts the table first, the bet panel second and one
+      full-width Play button under the thumb, with recent plays as a compact
+      horizontal strip rather than three screens of scroll.
+   6. Dialogs (cashier, account, wallet) are bottom sheets that scroll inside
+      themselves instead of a page that scrolls behind them.
+   -------------------------------------------------------------------------- */
+
+/* 1. The dock is gone, on every page and every width. */
+.action-bar,
+body .action-bar {
+    display: none !important;
+}
+.has-action-bar,
+body.has-action-bar {
+    padding-bottom: 0 !important;
+}
+:root { --action-bar-h: 0px; }
+
+/* 2 + 3. Header on a phone. */
+@media (max-width: 900px) {
+    html,
+    body {
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    body .topbar,
+    body[data-page="casino"] .casino-topbar {
+        /* A later phone rule turns the header into a flex row, which silently ignores
+           every grid placement below and put the balance, the bell and the avatar on one
+           line with no identity at all. The two-row grid is the layout; it wins. */
+        display: grid !important;
+        /* Brand | menu trigger | account tools. The middle column is the flexible one, so
+           the drawer button sits beside the bell instead of in the same cell as it. With
+           two columns both auto-placed into column 2, the bell covered the menu button and
+           a tap on the menu opened notifications. */
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 6px;
+        padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+        min-height: 0;
+    }
+    body .topbar > .topbar-lead { display: contents; }
+    body .topbar .site-sidebar-trigger {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+        margin-right: 4px;
+    }
+    body .topbar .brand,
+    body[data-page="casino"] .topbar .brand {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: start;
+        flex: 0 0 auto;
+        min-width: 0;
+        /* The desktop rule caps the brand box at the mark's width because the wordmark is
+           hidden there. Re-showing the wordmark without lifting that cap drew "HOODBITS"
+           over the HB badge. */
+        width: auto !important;
+        max-width: none;
+        gap: 14px;
+        overflow: visible;
+    }
+    body .topbar .brand .brand-mark,
+    body[data-page="casino"] .topbar .brand .brand-mark {
+        width: 34px;
+        height: 34px;
+    }
+
+    /* The support bubble floats over the bottom of the viewport, which on the lobby is
+       exactly where a bonus card's claim button sits. The hub itself carries a support
+       card, and the header chat button is gone on a phone, so nothing is lost by moving
+       the bubble out of the way on the casino pages. */
+    body[data-page="casino"] .helpdesk-launcher,
+    body[data-page="casino"] .contact-launcher {
+        display: none !important;
+    }
+    body .topbar .brand > span { display: inline; }
+
+    /* Row two: money, full width, centred above the thumb. */
+    body .topbar .topbar-wallet,
+    body[data-page="casino"] .topbar-wallet {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        align-items: center;
+        justify-self: stretch;
+        gap: 8px;
+        min-width: 0;
+        width: 100% !important;
+        max-width: 100%;
+    }
+    /* The wordmark returns on a phone: `display: contents` on the lead wrapper and a
+       two-row header leave room for it, and a bare square logo beside a menu button reads
+       as a placeholder. The existing <=430px rule hides it; this is the layout that has
+       the space to show it. */
+    body[data-page="casino"] .topbar .brand > span { display: inline !important; }
+    body .topbar .topbar-wallet .balance-cluster { flex: 1 1 auto; min-width: 0; }
+    body .topbar .topbar-wallet .balance-popover { flex: 1 1 auto; min-width: 0; }
+    body .topbar .topbar-wallet .balance-trigger { width: 100%; justify-content: center; }
+    body .topbar .topbar-wallet #header-wallet-btn,
+    body .topbar .topbar-wallet .header-wallet {
+        /* The dock that used to carry a second Wallet button is gone, so the header button
+           is the only cashier below 400px. `style.css` still hides it there on the old
+           assumption that the dock provided one; the header keeps it instead. */
+        display: inline-flex !important;
+        flex: 0 0 auto;
+        min-height: 40px;
+        padding: 0 14px;
+        white-space: nowrap;
+    }
+
+    /* Row one: bell and avatar, exactly as the desktop header orders them. */
+    body .topbar > .account-tools,
+    body .topbar .account-tools,
+    body[data-page="casino"] .casino-topbar > .account-tools {
+        grid-column: 3;
+        grid-row: 1;
+        justify-self: end;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+    body .topbar-clock,
+    body[data-page="casino"] .topbar-clock { display: none !important; }
+    body .topbar .rewards-trigger { display: none; }
+    body .topbar .casino-header-chat { display: none; }
+
+    /* The header bell wins over the old "hide the header bell, show the dock
+       bell" pair. Specificity and !important are both needed because those
+       rules use !important themselves. */
+    body .topbar #notification-bell,
+    body .topbar:has(.account-tools) #notification-bell,
+    body[data-page="casino"] #notification-bell {
+        display: inline-flex !important;
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+    }
+    body .topbar #notification-bell-mobile,
+    body[data-page="casino"] #notification-bell-mobile {
+        display: none !important;
+    }
+    body .topbar .notification-count { top: 2px; right: 2px; }
+
+    /* The dropdown hangs from the bell in the header instead of floating up
+       from a dock that no longer exists. It is anchored to the bell's own
+       wrapper rather than to the viewport, so its right edge is the bell's
+       right edge at every width -- which is also what the header cluster
+       check measures. The header is sticky, so the panel travels with it. */
+    body .notification-popover { position: relative; }
+    body .notification-dropdown {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        left: auto;
+        bottom: auto;
+        width: min(92vw, 380px);
+        max-height: min(70dvh, 520px);
+        transform-origin: top right;
+        animation-name: notification-sheet-in;
+    }
+    body .notification-dropdown::before { display: none; }
+
+    body .topbar .account-menu-trigger { min-height: 40px; }
+    body .topbar .account-menu-trigger .account-menu-avatar,
+    body .topbar .account-menu-trigger-avatar,
+    body .topbar .account-menu-trigger-avatar svg,
+    body .topbar .account-menu-trigger-avatar img {
+        width: 34px;
+        height: 34px;
+    }
+    body .topbar .account-menu-identity { display: none; }
+}
+
+@media (max-width: 380px) {
+    body .topbar .brand > span { display: none; }
+    body .topbar .topbar-wallet #header-wallet-btn span { display: none; }
+    body .topbar .topbar-wallet #header-wallet-btn { padding: 0 12px; }
+    body .topbar .balance-trigger-mark { width: 18px; height: 18px; }
+}
+
+/* 4. No iOS zoom, and no control too small to hit. */
+@media (max-width: 900px) {
+    input,
+    select,
+    textarea,
+    .form-control,
+    .form-input,
+    .cashier-field-input,
+    .casino-bet-input,
+    .cbh-input {
+        font-size: 16px !important;
+    }
+
+    .button,
+    .cbh-btn,
+    .casino-play,
+    .action-bar-item,
+    .auth-mode-button,
+    .cashier-tab {
+        min-height: 44px;
+    }
+
+    img,
+    video,
+    canvas { max-width: 100%; height: auto; }
+
+    table { max-width: 100%; }
+
+    .dialog,
+    dialog {
+        max-width: calc(100vw - 12px);
+    }
+    dialog[open] {
+        max-height: 92dvh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}
+
+/* 5. Casino game page on a phone. */
+@media (max-width: 900px) {
+    body[data-page="casino"] .casino-shell,
+    body[data-page="casino"] .casino-lobby,
+    body[data-page="casino"] .casino-game-page {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    body[data-page="casino"] .casino-game-page {
+        gap: 8px;
+        /* A little side padding so the game title and the round bar do not sit on the
+           screen edge; the earlier `0` was flush to the point of clipping. */
+        padding: 0 12px 12px !important;
+    }
+    body[data-page="casino"] .casino-game-page > .casino-race { display: none; }
+
+    /* Table first, controls directly under it, recent plays last. */
+    body[data-page="casino"] .casino-stage { padding: 8px; border-radius: 14px; }
+    body[data-page="casino"] .casino-stage-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    body[data-page="casino"] .casino-visual { min-height: 200px; }
+    body[data-page="casino"] .casino-controls { order: 1; gap: 8px; }
+    body[data-page="casino"] .casino-history {
+        order: 2;
+        margin-top: 0;
+        padding: 10px;
+        border-radius: 12px;
+    }
+
+    /* The one action the page exists for: full width, under the thumb. */
+    body[data-page="casino"] .casino-play {
+        position: sticky;
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        z-index: 4;
+        width: 100%;
+        min-height: 52px;
+        border-radius: 12px;
+        font-size: 1rem;
+        font-weight: 900;
+        box-shadow: 0 10px 26px -10px rgb(16 185 129 / 0.65);
+    }
+    body[data-page="casino"] .casino-bet-input { min-height: 44px; }
+    body[data-page="casino"] .casino-bet-wrap { gap: 6px; }
+
+    /* Recent plays as a swipeable strip, not a column that pushes the page. */
+    body[data-page="casino"] .casino-history-list {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    body[data-page="casino"] .casino-history-list::-webkit-scrollbar { display: none; }
+    body[data-page="casino"] .casino-history-list > * {
+        flex: 0 0 auto;
+        min-width: 148px;
+        max-width: 220px;
+    }
+
+    body[data-page="casino"] .casino-live-bets-table-wrapper { overflow-x: auto; }
+    body[data-page="casino"] .casino-live-bets-table { min-width: 420px; }
+
+    body[data-page="casino"] .casino-lobby { gap: 12px; }
+    body[data-page="casino"] .casino-promos { grid-template-columns: minmax(0, 1fr); }
+    body[data-page="casino"] .casino-grid { gap: 8px; }
+    body[data-page="casino"] .casino-tile-wrap { min-width: 0; }
+
+    /* The bonus hub keeps two columns so a phone sees the whole set without a
+       metre of scroll; anything with a form spans both. */
+    body[data-page="casino"] .casino-bonus-hub { margin: 0; }
+}
+
+/* 6. Wallet and cashier as bottom sheets. */
+@media (max-width: 720px) {
+    body #cashier-dialog {
+        inset: auto 0 0 0;
+        margin: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 94dvh;
+        border-radius: 18px 18px 0 0;
+        border-bottom: 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    body #cashier-dialog .cashier-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--surface);
+        padding-top: 10px;
+    }
+    body #cashier-dialog .cashier-tabs {
+        position: sticky;
+        top: 52px;
+        z-index: 2;
+        background: var(--surface);
+    }
+    body #cashier-dialog .cashier-tabpanel {
+        max-height: calc(94dvh - 140px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 18px;
+    }
+    body #cashier-dialog .cashier-field-row { grid-template-columns: minmax(0, 1fr) !important; }
+    body #cashier-dialog .cashier-address-value,
+    body #cashier-dialog .cashier-address-input {
+        font-size: 0.72rem;
+        word-break: break-all;
+    }
+    body #cashier-dialog .cashier-qr-image img,
+    body #cashier-dialog .cashier-qr-image canvas { max-width: 180px; height: auto; }
+    body #cashier-dialog .cashier-balance { font-size: 0.78rem; }
+
+    /* The account and wallet dialogs get the same treatment. */
+    body #account-dialog,
+    body #wallet-settings-dialog,
+    body #link-confirm-dialog {
+        inset: auto 0 0 0;
+        margin: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 92dvh;
+        border-radius: 18px 18px 0 0;
+        overflow-y: auto;
+    }
+    body .dialog-cashier .cashier-message { position: sticky; bottom: 0; }
+}
+
+/* 7. Sign-in page on a phone: one column, no poster, no wasted height. */
+@media (max-width: 900px) {
+    .login-page { min-height: 100dvh; }
+    .login-page .login-shell {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        min-height: 0;
+        padding: max(10px, env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom));
+    }
+    .login-page .login-aside { display: none; }
+    .login-page .login-panel {
+        display: block;
+        width: 100%;
+        max-width: 540px;
+        margin: 0 auto;
+        padding: 0;
+    }
+    .login-page .login-card {
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding: 20px 16px;
+        border-radius: 18px;
+    }
+    .login-page .login-heading h1 { font-size: 1.6rem; }
+    .login-page .login-foot { padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); }
+    .login-page .legal-modal-panel { max-height: 92dvh; }
+}
+
+/* Social sign-in buttons, shared by the sign-in page and the account dialog. */
+.oauth-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+}
+.oauth-button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.oauth-button:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-2); }
+.oauth-button:active:not(:disabled) { transform: translateY(1px); }
+.oauth-button:disabled { opacity: 0.55; cursor: default; }
+.oauth-button svg { width: 18px; height: 18px; flex: none; }
+.oauth-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oauth-button.is-google { color: #c2410c; }
+.oauth-button.is-x { color: var(--heading); }
+.oauth-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 2px;
+    color: var(--faint);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.oauth-divider::before,
+.oauth-divider::after {
+    content: '';
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--line);
+}
+.oauth-note {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+@media (max-width: 380px) {
+    .oauth-buttons { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 8. Anything that still insists on being wider than the phone. */
+@media (max-width: 900px) {
+    .casino-live-bets-table-wrapper,
+    .history-table-wrap,
+    .table-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    .toast-region {
+        /* style.css moves notifications below the header for desktop; on a phone that is
+           exactly on top of the cashier's header and tabs. Keep them at the bottom, clear of
+           the safe area, where they cover a little content for a few seconds instead. */
+        top: auto;
+        bottom: calc(env(safe-area-inset-bottom) + 14px);
+        right: 8px;
+        left: 8px;
+        max-width: calc(100vw - 16px);
+    }
+    .helpdesk-launcher,
+    .contact-launcher {
+        bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+}

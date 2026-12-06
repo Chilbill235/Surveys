@@ -29,18 +29,82 @@ const { recordInBackground } = require('./notificationService');
  * `href` is left null on purpose. The client derives the destination from the category and the
  * record id, so the link is computed against today's history-row rules rather than against whatever
  * they were when the deposit credited. A stored href is a cached answer that goes stale silently.
+ *
+ * The coin side is optional because not every caller observes it. When it is present the message
+ * names what the customer actually sent, which is the difference between "$310 was credited" and
+ * "0.0042 BTC arrived and was credited as $310".
  */
-function depositCredited({ userId, depositId, amount, creditedAt = null }) {
+function depositCredited({ userId, depositId, amount, creditedAt = null, assetCode = null, actuallyPaid = null, network = null }) {
+    const coin = String(assetCode || '').trim().toUpperCase();
+    const coinAmount = Number(actuallyPaid);
+    const networkText = network && String(network).trim().toUpperCase() !== coin
+        ? ` on ${String(network).trim()}`
+        : '';
+    const coinText = coin && Number.isFinite(coinAmount) && coinAmount > 0
+        ? `${formatCoin(coinAmount)} ${coin}${networkText} arrived and was credited as $${format(amount)}.`
+        : `Your deposit of $${format(amount)} has been added to your balance.`;
     return recordInBackground({
         userId,
         category: 'deposit',
         recordId: depositId,
         tone: 'success',
         title: 'Deposit credited',
-        message: `Your deposit of $${format(amount)} has been added to your balance.`,
+        message: coinText,
         href: null,
         creditedAt
     });
+}
+
+/**
+ * A payment has been seen at the deposit address but is not yet confirmed.
+ *
+ * This is deliberately not the old `deposit_processing` notice. That category was written for
+ * any callback carrying an `actually_paid` field, including a zero-valued `waiting` callback and
+ * the same callback again when the payment finished -- which made the bell announce a deposit
+ * before it existed and then announce it twice at the moment it credited. A detection is a real
+ * event only once a positive amount has arrived, and it is its own category so the later stages
+ * cannot be swallowed by the notification deduplication index.
+ */
+function depositDetected({ userId, depositId, amount, assetCode = null, actuallyPaid = null, network = null }) {
+    return recordInBackground({
+        userId,
+        category: 'deposit_detected',
+        recordId: depositId,
+        tone: 'info',
+        title: 'Deposit detected',
+        message: `${describeArrival({ amount, assetCode, actuallyPaid, network })} Waiting for blockchain confirmation.`
+    });
+}
+
+/**
+ * The provider has confirmed the payment on-chain, but has not finished settling it yet.
+ *
+ * `finished` is the only status that credits a balance. Between the blockchain confirmation and
+ * that point the money exists and is visible, but it is not spendable, so saying "credited" here
+ * would be the same class of lie as announcing a deposit before anything arrived.
+ */
+function depositChainConfirmed({ userId, depositId, amount, assetCode = null, actuallyPaid = null, network = null }) {
+    return recordInBackground({
+        userId,
+        category: 'deposit_chain_confirmed',
+        recordId: depositId,
+        tone: 'info',
+        title: 'Blockchain confirmed',
+        message: `${describeArrival({ amount, assetCode, actuallyPaid, network })} Confirmed on-chain. NOWPayments is settling it before it is credited.`
+    });
+}
+
+/** One sentence fragment naming what arrived, falling back to the fiat figure. */
+function describeArrival({ amount, assetCode, actuallyPaid, network }) {
+    const coin = String(assetCode || '').trim().toUpperCase();
+    const coinAmount = Number(actuallyPaid);
+    const networkText = network && String(network).trim().toUpperCase() !== coin
+        ? ` on ${String(network).trim()}`
+        : '';
+    if (coin && Number.isFinite(coinAmount) && coinAmount > 0) {
+        return `${formatCoin(coinAmount)} ${coin}${networkText} arrived.`;
+    }
+    return `A $${format(amount)} deposit arrived.`;
 }
 
 /**
@@ -63,34 +127,6 @@ function depositFailed({ userId, depositId, amount, reason = null, expired = fal
             : `Your deposit of $${format(amount)} could not be completed.`,
         href: `/receipt/deposit/${encodeURIComponent(depositId)}`,
         reason
-    });
-}
-
-/**
- * A deposit has been created and is awaiting payment.
- */
-function depositPending({ userId, depositId, amount }) {
-    return recordInBackground({
-        userId,
-        category: 'deposit_pending',
-        recordId: depositId,
-        tone: 'info',
-        title: 'Deposit created',
-        message: `Your deposit of $${format(amount)} is awaiting payment.`
-    });
-}
-
-/**
- * A deposit has received a partial payment and is being processed.
- */
-function depositProcessing({ userId, depositId, amount }) {
-    return recordInBackground({
-        userId,
-        category: 'deposit_processing',
-        recordId: depositId,
-        tone: 'info',
-        title: 'Deposit processing',
-        message: `Your deposit of $${format(amount)} has been detected and is being confirmed.`
     });
 }
 
@@ -248,11 +284,18 @@ function format(value) {
     return n.toFixed(2);
 }
 
+/** Crypto amounts need more than two decimals and must never use exponent notation. */
+function formatCoin(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    return n.toFixed(12).replace(/\.?0+$/, '') || '0';
+}
+
 module.exports = {
     depositCredited,
     depositFailed,
-    depositPending,
-    depositProcessing,
+    depositDetected,
+    depositChainConfirmed,
     withdrawalSubmitted,
     withdrawalProcessing,
     withdrawalSending,

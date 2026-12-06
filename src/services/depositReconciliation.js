@@ -5,6 +5,7 @@ const {
     recordPartialPayment,
     hasUncreditedArrival,
     targetStatusFor,
+    depositLifecycleStage,
     knownProviderStatuses,
     isPaymentFullyPaid
 } = require('./depositCredit');
@@ -40,7 +41,7 @@ async function fetchProviderPayment(paymentId) {
  * failure is logged and counted as a skip rather than rethrown, because one unusable
  * deposit should not abort a sweep over many.
  */
-async function applyProviderOutcome(deposit, targetStatus, ledgerSourceId, description, summary, logger, txHash = null) {
+async function applyProviderOutcome(deposit, targetStatus, ledgerSourceId, description, summary, logger, txHash = null, creditAmount = null, coinAmount = null, network = null) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -48,6 +49,18 @@ async function applyProviderOutcome(deposit, targetStatus, ledgerSourceId, descr
         let amount = null;
 
         let statusChanged = false;
+
+        // A permanent-address row starts with the provider's quote as a provisional display
+        // amount. The value that gets credited is the value of what actually arrived, so it is
+        // written here, inside the same transaction as the credit, rather than trusted from the
+        // row an operator or a detection might have created earlier.
+        if (targetStatus === 'confirmed' && Number.isFinite(Number(creditAmount)) && Number(creditAmount) > 0) {
+            await client.query(
+                `UPDATE deposits SET amount = $1, usd_credited = $1, updated_at = NOW()
+                  WHERE id = $2 AND credited_at IS NULL`,
+                [creditAmount, deposit.id]
+            );
+        }
 
         // The on-chain hash, on the caller's own client and inside this transaction, before the
         // status is written. Captured whichever path confirmed the deposit, because the sweep is
@@ -96,7 +109,10 @@ async function applyProviderOutcome(deposit, targetStatus, ledgerSourceId, descr
             eventNotifications.depositCredited({
                 userId: deposit.user_id,
                 depositId: deposit.id,
-                amount
+                amount,
+                assetCode: deposit.asset_code,
+                actuallyPaid: coinAmount,
+                network
             });
         } else if (targetStatus === 'confirmed') {
             logger.log(`Deposit ${deposit.id}: already credited by another process.`);
@@ -191,7 +207,13 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
     const providerCurrency = String(providerPayment.price_currency || '').trim().toUpperCase();
     const dbCurrency = String(deposit.currency_code || deposit.asset_code || 'USD').trim().toUpperCase();
 
-    if (!Number.isFinite(providerAmount)) {
+    // A permanent-address payment has no fixed amount: the provider's `price_amount` is only the
+    // quote used when the address was minted, and the customer may send any amount. All of its
+    // validation comes from `actually_paid` at credit time, so a status response that omits the
+    // fiat quote must still be usable rather than silently freezing the row.
+    const permanent = Boolean(deposit.user_wallet_id);
+
+    if (!permanent && !Number.isFinite(providerAmount)) {
         logger.error(
             `Deposit ${deposit.id}: provider response has no usable price_amount ` +
             `(got ${JSON.stringify(providerPayment.price_amount)}) - skipping.`
@@ -203,7 +225,7 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
     // Compared directly, not against a USD fallback. A deposit row is always priced in
     // USD, so a provider response that says anything else is a mismatch, not a licence
     // to proceed.
-    if (providerCurrency !== dbCurrency) {
+    if (!permanent && providerCurrency !== dbCurrency) {
         logger.error(
             `Deposit ${deposit.id}: provider currency ${providerCurrency} does not match stored ${dbCurrency} - skipping.`
         );
@@ -211,7 +233,7 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
         return;
     }
 
-    if (!amountsMatch(providerAmount, deposit.amount)) {
+    if (!permanent && !amountsMatch(providerAmount, deposit.amount)) {
         logger.error(
             `Deposit ${deposit.id}: provider amount ${providerAmount} does not match stored ${deposit.amount} - skipping.`
         );
@@ -224,7 +246,24 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
     // final total is on the row even on the pass that credits the deposit -- after the credit
     // the row is closed and the write is correctly refused -- so "what did they actually send"
     // survives on a settled deposit instead of only on the ones still short.
-    await recordProgress(deposit, providerPayment, summary, logger);
+    await recordProgress(deposit, providerPayment, summary, logger, { compareToQuote: !permanent });
+
+    const stage = depositLifecycleStage(paymentStatus, providerPayment);
+    if (stage) {
+        const details = {
+            userId: deposit.user_id,
+            depositId: deposit.id,
+            amount: deposit.amount,
+            assetCode: deposit.asset_code,
+            actuallyPaid: providerPayment.actually_paid,
+            network: deposit.network
+        };
+        if (stage === 'chain_confirmed') {
+            eventNotifications.depositChainConfirmed(details);
+        } else {
+            eventNotifications.depositDetected(details);
+        }
+    }
 
     const targetStatus = targetStatusFor(paymentStatus);
     if (targetStatus === 'confirming') {
@@ -236,13 +275,44 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
         return;
     }
 
-    if (targetStatus === 'confirmed' && !isPaymentFullyPaid(providerPayment)) {
+    if (!permanent && targetStatus === 'confirmed' && !isPaymentFullyPaid(providerPayment)) {
         logger.error(
             `Deposit ${deposit.id}: provider reports "${paymentStatus}" but payment verification failed ` +
             `(${providerPayment.actually_paid} paid of ${providerPayment.pay_amount} required) - skipping.`
         );
         summary.skipped += 1;
         return;
+    }
+
+    // Permanent addresses are credited for the fiat value of what actually arrived, at the rate
+    // observed when the credit is applied. A failed conversion is a skip, never a credit for the
+    // provisional quote that happened to be on the row.
+    let creditAmount = null;
+    if (permanent && targetStatus === 'confirmed') {
+        const actuallyPaid = Number(providerPayment.actually_paid);
+        if (!Number.isFinite(actuallyPaid) || actuallyPaid <= 0) {
+            logger.error(`Deposit ${deposit.id}: permanent payment has no positive actually_paid - skipping.`);
+            summary.skipped += 1;
+            return;
+        }
+        const payCurrency = String(providerPayment.pay_currency || deposit.asset_code || '').toLowerCase();
+        creditAmount = await nowPayments.convertToFiat(actuallyPaid, payCurrency, 'usd');
+        if ((!Number.isFinite(creditAmount) || creditAmount <= 0) &&
+            String(providerPayment.outcome_currency || '').toLowerCase() === 'usd') {
+            const outcome = Number(providerPayment.outcome_amount);
+            if (Number.isFinite(outcome) && outcome > 0) creditAmount = outcome;
+        }
+        if (!Number.isFinite(creditAmount) || creditAmount <= 0) {
+            logger.error(`Deposit ${deposit.id}: could not determine USD credit for ${actuallyPaid} ${payCurrency} - skipping.`);
+            summary.skipped += 1;
+            return;
+        }
+        creditAmount = Math.round(creditAmount * 100) / 100;
+        if (creditAmount < 1) {
+            logger.error(`Deposit ${deposit.id}: permanent payment is worth $${creditAmount}, below the $1 minimum - skipping.`);
+            summary.skipped += 1;
+            return;
+        }
     }
 
     // The provider has given up on a payment that nonetheless has money in it. The amount is
@@ -277,7 +347,10 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
         // missing on exactly the deposits nobody was watching, and those receipts would fall back
         // to an address link. Read from the status response here for the same reason the credit is
         // taken from it.
-        nowPayments.depositTxHashFrom(providerPayment)
+        nowPayments.depositTxHashFrom(providerPayment),
+        creditAmount,
+        providerPayment.actually_paid,
+        deposit.network
     );
 }
 
@@ -286,12 +359,15 @@ async function reconcileNowPaymentsDeposit(deposit, summary, logger) {
  * sweep. Recording progress is bookkeeping; the credit decision that follows is not, and a
  * failed bookkeeping write must not turn a finished payment into an unreconciled one.
  */
-async function recordProgress(deposit, providerPayment, summary, logger) {
+async function recordProgress(deposit, providerPayment, summary, logger, { compareToQuote = true } = {}) {
     try {
         const result = await recordPartialPayment(deposit.id, {
             actuallyPaid: providerPayment.actually_paid,
             payCurrency: providerPayment.pay_currency,
-            payAmount: providerPayment.pay_amount
+            // A permanent address was never paid against a fixed quote. Comparing what arrived
+            // with the figure used to mint the address would label a perfectly ordinary deposit
+            // as short and leave a permanent `underpaid_at` on a payment that was then credited.
+            payAmount: compareToQuote ? providerPayment.pay_amount : null
         });
         if (result.short) {
             logger.log(
@@ -492,7 +568,8 @@ async function reconcilePendingDeposits({
     params.push(limit);
 
     const pending = await pool.query(
-        `SELECT id, user_id, amount, provider, provider_payment_id, status, asset_code, currency_code
+        `SELECT id, user_id, amount, provider, provider_payment_id, status, asset_code, currency_code,
+                network, user_wallet_id
          FROM deposits
          WHERE ${filter}
          ORDER BY created_at ASC

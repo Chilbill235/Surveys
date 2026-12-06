@@ -113,7 +113,7 @@ const LOGIN_WINDOW_SECONDS = 15 * 60;
 const LOGIN_MAX_FAILED_ATTEMPTS = 10;
 
 const JWT_EXPIRES_IN = '12h';
-const JWT_ISSUER = 'offer-network-api';
+const JWT_ISSUER = 'hoodbits-api';
 /** Must match the single algorithm `requireAuth` will verify against. */
 const JWT_ALGORITHM = 'HS256';
 
@@ -836,7 +836,8 @@ await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.co
             // (migration 035) both lower-case their key, so `LOWER(...)` matches whichever the
             // caller gave without a second round trip to try the other.
             const result = await pool.query(
-                `SELECT id, username, referral_code, email, balance, password_hash, is_banned, demo_balance, email_verified_at, token_version
+                `SELECT id, username, referral_code, email, balance, password_hash, is_banned, demo_balance, email_verified_at, token_version,
+                        totp_enabled, totp_secret
                  FROM users
                  WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)`,
                 [identifier]
@@ -889,6 +890,27 @@ await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.co
                     requiresVerification: true,
                     email: user.email
                 });
+            }
+
+            // Authenticator-app second factor. The password has already been verified, so
+            // asking for the six digits here reveals nothing about whether the account exists.
+            // A missing code is a challenge, not a failed login; a wrong code is refused without
+            // issuing a token.
+            if (user.totp_enabled === true) {
+                const { verifyTotp } = require('../services/accountSettings');
+                const code = String(req.body.twoFactorCode || req.body.code || '').trim();
+                if (!code) {
+                    return res.status(401).json({
+                        error: 'Enter the six-digit code from your authenticator app.',
+                        requiresTwoFactor: true
+                    });
+                }
+                if (!verifyTotp(user.totp_secret, code)) {
+                    return res.status(401).json({
+                        error: 'That authenticator code is not valid. Try the next code.',
+                        requiresTwoFactor: true
+                    });
+                }
             }
 
             const token = issueToken(user);
@@ -1427,6 +1449,16 @@ await client.query('DELETE FROM email_verification_codes WHERE id = $1', [row.co
 };
 
 module.exports = authController;
+
+/**
+ * The token signer, exported for provider sign-in.
+ *
+ * `oauthAuth` resolves the account from a provider identity and then has to hand the browser
+ * exactly the session a password login would have produced. Re-signing the token there would
+ * mean a second copy of the claims, the issuer and the algorithm, which is the kind of
+ * duplication that drifts until one sign-in path is rejected by `requireAuth`.
+ */
+module.exports.issueToken = issueToken;
 
 /**
  * The password hasher, exported for the smoke test.

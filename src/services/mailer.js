@@ -44,7 +44,7 @@ function senderAddress(env = process.env) {
 }
 
 function senderName(env = process.env) {
-    return String(env.EMAIL_FROM_NAME || 'RewardZone').trim();
+    return String(env.EMAIL_FROM_NAME || 'HoodBits').trim();
 }
 
 /**

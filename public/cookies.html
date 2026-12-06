@@ -7,19 +7,19 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Hoodbits Cookie Policy — we set no cookies; this is exactly what the Casino stores in your browser and why.">
     <title>Cookie Policy | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261204-04">
-    <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
-    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261206-37">
+    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
+    <script src="/site-sidebar.js?v=20261206-37" defer></script>
 </head>
 <body>
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
     <header class="topbar">
-        <a class="brand" href="/" aria-label="Hoodbits home">
+        <a class="brand" href="/casino/originals" aria-label="Hoodbits casino home">
             <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36"><defs><linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient><radialGradient id="hb-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#34d399" stop-opacity="0.4"/><stop offset="1" stop-color="#059669" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/><rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/><rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/><text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text><circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/><circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/><circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/><circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/></svg>
             <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
         </a>
@@ -82,7 +82,7 @@
                     </thead>
                     <tbody>
                         <tr>
-                            <th scope="row"><code>offerNetworkSessionToken</code></th>
+                            <th scope="row"><code>hoodbitsCasinoSession</code></th>
                             <td data-label="Stored in">sessionStorage</td>
                             <td data-label="Why">Keeps you signed in. Sent with each request so the server knows whose balance and history to return. Cleared when the tab closes.</td>
                         </tr>
@@ -92,17 +92,17 @@
                             <td data-label="Why">The address you last signed in with, so the sign-in form can fill itself in. Not used to identify you.</td>
                         </tr>
                         <tr>
-                            <th scope="row"><code>offerNetworkCreditedDepositsSeen</code></th>
+                            <th scope="row"><code>hoodbitsDepositStatesSeen</code></th>
                             <td data-label="Stored in">sessionStorage</td>
                             <td data-label="Why">Which deposit receipts you have already opened, so the Casino does not congratulate you about the same deposit repeatedly.</td>
                         </tr>
                         <tr>
-                            <th scope="row"><code>offerNetworkWithdrawalStatesSeen</code></th>
+                            <th scope="row"><code>hoodbitsWithdrawalStatesSeen</code></th>
                             <td data-label="Stored in">sessionStorage</td>
                             <td data-label="Why">Which withdrawal updates you have already been shown, for the same reason.</td>
                         </tr>
                         <tr>
-                            <th scope="row"><code>offerNetworkNotifications</code></th>
+                            <th scope="row"><code>hoodbitsNotifications</code></th>
                             <td data-label="Stored in">localStorage</td>
                             <td data-label="Why">Your notification list, kept on your device so the bell still has something in it after a refresh. It contains no data about anyone else.</td>
                         </tr>
@@ -180,8 +180,9 @@
 
         <nav class="site-footer-group" aria-label="Menu">
             <h2 class="site-footer-heading">Menu</h2>
-            <a href="/">Home</a>
+            <a href="/casino/originals">Home</a>
             <a href="/casino/originals">Casino</a>
+            <a href="/leaderboard">Leaderboard</a>
             <a href="/account">Your account</a>
             <a href="/identity/u/login">Sign in</a>
         </nav>
@@ -265,7 +266,7 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-    <script src="/clock.js" defer></script>
+    <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/app.js" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>

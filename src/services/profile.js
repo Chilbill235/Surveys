@@ -296,7 +296,7 @@ function normaliseAvatar(input) {
  */
 async function loadProfile(userId) {
     const result = await pool.query(
-        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings FROM users WHERE id = $1',
+        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings, created_at FROM users WHERE id = $1',
         [userId]
     );
     const row = result.rows[0];
@@ -323,6 +323,10 @@ async function loadProfile(userId) {
         // than hardcoded, so the moment a payout is wired up the panel shows the real number
         // without a markup edit. See migration 036.
         referralEarnings: Number(row.referral_earnings ?? 0),
+        // The account's join date travels with the profile itself rather than only through
+        // the heavier stats endpoint. The profile card must be able to say "Joined …" even
+        // when the stats request is slow or fails, and both surfaces then read the same value.
+        joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : (row.created_at || null),
         isOwner: isOwnerEmail(row.email),
         accountStatus: isOwnerEmail(row.email) ? 'owner' : 'member'
     };
@@ -358,7 +362,7 @@ async function saveProfile(userId, patch) {
     values.push(userId);
     const result = await pool.query(
         `UPDATE users SET ${columns.join(', ')} WHERE id = $${values.length}
-         RETURNING id, email, display_name, avatar_data, username, referral_code, referral_earnings`,
+         RETURNING id, email, display_name, avatar_data, username, referral_code, referral_earnings, created_at`,
         values
     );
 
@@ -382,7 +386,8 @@ async function saveProfile(userId, patch) {
             email: row.email || null,
             username: row.username || null,
             referralCode: row.referral_code || null,
-            referralEarnings: Number(row.referral_earnings ?? 0)
+            referralEarnings: Number(row.referral_earnings ?? 0),
+            joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : (row.created_at || null)
         }
     };
 }

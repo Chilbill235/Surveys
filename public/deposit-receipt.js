@@ -12,7 +12,7 @@
  * user's. It holds no secrets and logs nothing.
  */
 
-const sessionKey = 'offerNetworkSessionToken';
+const sessionKey = 'hoodbitsCasinoSession';
 
 /**
  * A deposit receipt is one person's money, so the page is gated like the account pages.
@@ -53,7 +53,7 @@ const terminalStatuses = new Set(['confirmed', 'paid', 'failed', 'expired', 'can
  * the reader was just looking at.
  */
 function resolveReturnTarget() {
-    const fallback = { href: '/offers', label: 'Back to offers' };
+    const fallback = { href: '/casino/originals', label: 'Back to casino' };
     const referrer = document.referrer;
     if (!referrer) return fallback;
     let url;
@@ -67,8 +67,8 @@ function resolveReturnTarget() {
     // notification or a prefetch can produce.
     if (url.pathname === window.location.pathname) return fallback;
     const path = `${url.pathname}${url.search}${url.hash}`;
-    if (url.pathname === '/offers' || url.pathname.startsWith('/offers/')) {
-        return { href: path, label: 'Back to offers' };
+    if (url.pathname === '/casino' || url.pathname.startsWith('/casino/')) {
+        return { href: path, label: 'Back to casino' };
     }
     if (url.pathname === '/transactions' || url.pathname.startsWith('/transactions/')) {
         return { href: path, label: 'Back to your transactions' };

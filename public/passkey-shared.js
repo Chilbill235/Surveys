@@ -132,8 +132,8 @@ window.HoodbitsPasskeys = (function () {
     // `check-frontend.js` fails the build if the two drift apart -- they have to be one
     // value, and the check exists because they were not: this file and `app.js` each kept
     // their own copy of "where the token lives" and disagreed.
-    const SESSION_TOKEN_KEY = 'offerNetworkSessionToken';
-    const SESSION_EMAIL_KEY = 'offerNetworkAccountEmail';
+    const SESSION_TOKEN_KEY = 'hoodbitsCasinoSession';
+    const SESSION_EMAIL_KEY = 'hoodbitsEmail';
 
     // Where `passkeys.js` used to put the token after a passkey sign-in. See `migrateLegacyToken`.
     const LEGACY_TOKEN_KEY = 'rz_token';

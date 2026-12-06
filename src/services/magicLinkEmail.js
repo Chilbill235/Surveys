@@ -8,11 +8,6 @@ function siteUrl() {
     return String(base.baseUrl).replace(/\/+$/, '');
 }
 
-function offersUrl() {
-    const root = siteUrl();
-    return root ? `${root}/offers` : null;
-}
-
 /**
  * Sends a magic link sign-in email.
  *
@@ -89,18 +84,18 @@ async function sendMagicLinkEmail({ to, token }) {
 
     return sendEmail({
         to,
-        subject: 'Sign in to RewardZone',
+        subject: 'Sign in to HoodBits',
         text: renderEmailText({
-            intro: 'Click or copy the link below to sign in to your RewardZone account. No password or code is needed.',
+            intro: 'Click or copy the link below to sign in to your HoodBits account. No password or code is needed.',
             blocks,
-            action: { label: 'Sign in to RewardZone', url: magicUrl, note: 'This link opens your browser and signs you in automatically.' }
+            action: { label: 'Sign in to HoodBits', url: magicUrl, note: 'This link opens your browser and signs you in automatically.' }
         }),
         html: renderEmail({
-            preheader: 'Click to sign in to RewardZone without a password.',
-            heading: 'Sign in to RewardZone',
+            preheader: 'Click to sign in to HoodBits without a password.',
+            heading: 'Sign in to HoodBits',
             intro: 'Click the button below to sign in to your account. No password or code is needed -- the link signs you in automatically.',
             blocks,
-            action: { label: 'Sign in to RewardZone', url: magicUrl, note: 'Single use. Expires in 15 minutes.' }
+            action: { label: 'Sign in to HoodBits', url: magicUrl, note: 'Single use. Expires in 15 minutes.' }
         })
     });
 }

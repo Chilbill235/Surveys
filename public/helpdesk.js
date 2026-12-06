@@ -86,14 +86,14 @@
             prompt: 'I need to change where a withdrawal is being sent. '
         },
         {
-            label: 'A question about an offer',
-            subject: 'Question about an offer',
-            prompt: 'I have a question about one of the offers: '
+            label: 'A question about a game',
+            subject: 'Question about a game',
+            prompt: 'I have a question about one of the casino games: '
         },
         {
-            label: 'An offer was not tracked',
-            subject: 'Offer not tracked',
-            prompt: 'I completed an offer and it has not appeared in my history yet. '
+            label: 'A bet result looks wrong',
+            subject: 'Bet result',
+            prompt: 'A settled bet does not match what I expected: '
         },
         {
             label: 'A balance looks wrong',
@@ -415,7 +415,7 @@
                 <label class="helpdesk-identity-label is-second" for="helpdesk-subject">What is it about?</label>
                 <input class="form-input helpdesk-subject" type="text" id="helpdesk-subject"
                        name="subject" maxlength="200" autocomplete="off"
-                       placeholder="A deposit, a withdrawal, an offer..."
+                       placeholder="A deposit, a withdrawal, a bet..."
                        aria-describedby="helpdesk-subject-hint">
                 <p class="field-hint" id="helpdesk-subject-hint">One line is plenty. Pick a topic above to fill this in.</p>
             </div>
@@ -623,7 +623,7 @@ addMessage('agent', `Sent. We will reply to ${address}, usually within one busin
      * The launcher: one button that opens the desk.
      *
      * It used to be a button that opened a *card*, and the card held the sentence "Have a question
-     * about an offer, a deposit, or a payment? Reach out to our support team" above a "Contact
+     * about a deposit, a withdrawal, or a payment? Reach out to our support team" above a "Contact
      * support" button that opened the desk. So getting to a conversation took two clicks and three
      * pieces of text, and the text was pure restatement -- the card described the thing the second
      * click already did, so every reader paid for a sentence to avoid a click.
@@ -652,6 +652,13 @@ addMessage('agent', `Sent. We will reply to ${address}, usually within one busin
             + '<span class="helpdesk-launcher-icon" aria-hidden="true"></span>'
             + '<span class="helpdesk-launcher-label" aria-hidden="true">Need help?</span>'
             + '</button>';
+        // `has-helpdesk` is what style.css keys the page's bottom breathing room off. The
+        // launcher floats over the viewport corner, so without it the last line of the page
+        // -- the login card's footnote, the end of a legal page, the last row of a table --
+        // sat underneath the button. The class is added here rather than in the markup so a
+        // page that never mounts the launcher keeps its spacing and nothing reserves an
+        // empty strip at the bottom for a control that is not there.
+        document.body.classList.add('has-helpdesk');
         document.body.appendChild(launcher);
     }
 

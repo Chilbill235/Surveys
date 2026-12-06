@@ -6,7 +6,7 @@ const OWNER_EMAIL = 'wakaflockaky@gmail.com';
 const PROMO_CODE_PATTERN = /^[A-Z0-9_-]{2,64}$/;
 
 const PROMO_COLUMNS = `id, code, amount, max_uses, uses_count, expires_at, active, created_at,
-    min_deposit, min_offers, min_level, min_account_age_days, max_account_age_days,
+    min_deposit, min_level, min_account_age_days, max_account_age_days,
     require_verified_email`;
 
 function mapPromoRow(row) {
@@ -106,7 +106,7 @@ async function createPromoCode({
 }) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code || !PROMO_CODE_PATTERN.test(code)) {
-        return { ok: false, status: 400, error: 'Code must be 2"“64 characters using A"“Z, 0"“9, _ or -.' };
+        return { ok: false, status: 400, error: 'Code must be 2-64 characters using A-Z, 0-9, _ or -.' };
     }
 
     const amount = Number(rawAmount);
@@ -143,10 +143,10 @@ async function createPromoCode({
         const result = await pool.query(
             `INSERT INTO promo_codes (
                  code, amount, max_uses, expires_at, active,
-                 min_deposit, min_offers, min_level, min_account_age_days,
+                 min_deposit, min_level, min_account_age_days,
                  max_account_age_days, require_verified_email
              )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              RETURNING ${PROMO_COLUMNS}`,
             [
                 code,
@@ -155,7 +155,6 @@ async function createPromoCode({
                 expiresAt,
                 Boolean(active),
                 req.minDeposit,
-                req.minOffers,
                 req.minLevel,
                 req.minAccountAgeDays,
                 req.maxAccountAgeDays,
@@ -263,7 +262,7 @@ async function adjustUserBalance({ ownerId, targetUserId, amount: rawAmount, rea
     }
     const amount = Number(rawAmount);
     if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 10000) {
-        return { ok: false, status: 400, error: 'Adjustment amount must be non-zero and within ±$10,000.00.' };
+        return { ok: false, status: 400, error: 'Adjustment amount must be non-zero and within ï¿½$10,000.00.' };
     }
     const rounded = Math.round(amount * 100) / 100;
     const desc = String(reason || '').trim().slice(0, 140)
@@ -446,7 +445,7 @@ async function getRecentAdjustments() {
         const s = String(row.source_id || '');
         let actor = 'Unknown';
         if (s.startsWith('owner:')) actor = 'Owner';
-        else if (s.startsWith('reward:') || s.startsWith('affiliate:') ||
+        else if (s.startsWith('reward:') ||
             s.startsWith('instant_rakeback:') || s.startsWith('daily_rakeback:') ||
             s.startsWith('weekly_rakeback:') || s.startsWith('monthly_rakeback:') ||
             s.startsWith('daily_reload:')) actor = 'System';

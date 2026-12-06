@@ -236,7 +236,7 @@ async function registrationOptions(req, user) {
     const identity = await accountIdentity(user);
 
     return simplewebauthn.generateRegistrationOptions({
-        rpName: 'RewardZone',
+        rpName: 'HoodBits',
         rpID: rpIdFor(req),
         userID: Buffer.from(String(user.id)),
         userName: identity.email,

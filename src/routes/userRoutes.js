@@ -9,16 +9,18 @@ const { register: registerMethod } = require('./methodRegistry');
 const emailPreferences = require('../services/emailPreferences');
 const notificationService = require('../services/notificationService');
 const profile = require('../services/profile');
+const accountSettings = require('../services/accountSettings');
+const oauthLinking = require('../services/oauthLinking');
 const tips = require('../services/tips');
 const promoCodes = require('../services/promoCodes');
 const ownerService = require('../services/owner');
 const rewardsService = require('../services/rewards');
-const affiliatePayouts = require('../services/affiliatePayouts');
 const depositCancellation = require('../services/depositCancellation');
 const withdrawalResolution = require('../services/withdrawalResolution');
 const { explorerLinks } = require('../services/explorerLinks');
 const { checkAccountStatus } = require('../services/accountStatus');
 const casinoService = require('../services/casino');
+const blackjackService = require('../services/blackjack');
 const autoRouletteService = require('../services/autoRoulette');
 const accountStatusService = require('../services/accountStatus');
 
@@ -84,16 +86,16 @@ const HISTORY_MAX_LIMIT = 500;
 /**
  * The reader's history filters, and the ledger types each one stands for.
  *
- * The reader sees "Credit Grants" and "Offers"; the ledger says `adjustment` and
- * `conversion`. Two vocabularies, and that is what let a filter and its rows drift apart -- the
- * client sending a ledger column value in one place and a display slug in another, so a filter
+ * The reader sees "Deposits" and "Rewards"; the ledger says `deposit` and `conversion`.
+ * Two vocabularies, and that is what let a filter and its rows drift apart -- the client
+ * sending a ledger column value in one place and a display slug in another, so a filter
  * renamed on screen silently matched nothing.
  *
  * Declared once, here, and the client sends the slug. The map is the whole contract: a slug with
  * no entry is a filter nobody can select, and a ledger type missing from every slug is a
  * transaction type no reader can ever find.
  *
- * `offers` holds both directions on purpose. A reader who earned five rewards and had one
+ * `rewards` holds both directions on purpose. A reader who earned five rewards and had one
  * reversed should see one list -- split, the reversal read as an unrelated event rather than as
  * the undoing of something on the list beside it.
  */
@@ -101,10 +103,7 @@ const HISTORY_FILTERS = {
     all: null,
     deposits: ['deposit'],
     withdrawals: ['withdrawal'],
-    offers: ['conversion', 'chargeback'],
-    credit_grants: ['adjustment'],
-    refunds: ['refund'],
-    rewards: ['conversion', 'tip', 'tip_received']
+    rewards: ['conversion', 'chargeback', 'tip', 'tip_received']
 };
 
 /** Slugs that select nothing, so an empty list is a filter rather than a mistake. */
@@ -411,28 +410,61 @@ router.patch('/withdrawal-code-preference', async (req, res) => {
 });
 
 /**
+ * Normalises a wallet default coin.
+ *
+ * Only a ticker this deployment actually offers is stored. A default that names a coin the
+ * cashier cannot list would open the cashier on a blank picker, which is worse than having no
+ * default at all -- so an unknown code is rejected rather than saved.
+ */
+function normalizeWalletCoin(value) {
+    const code = String(value ?? '').trim().toUpperCase();
+    if (!code) return null;
+    const { DEPOSIT_ASSETS } = require('../services/depositAssets');
+    return DEPOSIT_ASSETS.some((asset) => String(asset.code).toUpperCase() === code) ? code : null;
+}
+
+/** A network slug, lower-case, as the provider spells it (`bitcoin`, `ethereum`). */
+function normalizeWalletNetwork(value) {
+    const slug = String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48);
+    return slug || null;
+}
+
+/** The one shape both wallet-settings handlers answer with. */
+function walletSettingsResponse(row) {
+    return {
+        showFiatValues: row.show_fiat_values !== false,
+        hideEmptyBalances: row.hide_empty_balances === true,
+        sounds: row.sounds_enabled === true,
+        requireWithdrawalCode: row.withdrawal_code_required !== false,
+        defaultDepositCoin: row.default_deposit_coin || null,
+        defaultWithdrawCoin: row.default_withdraw_coin || null,
+        defaultNetwork: row.default_network || null,
+        autoCopyAddress: row.auto_copy_address === true
+    };
+}
+
+const WALLET_SETTINGS_COLUMNS = `show_fiat_values, hide_empty_balances, sounds_enabled,
+    withdrawal_code_required, default_deposit_coin, default_withdraw_coin, default_network,
+    auto_copy_address`;
+
+/**
  * Gets all wallet settings for the current user.
  *
- * Returns show_fiat_values, hide_empty_balances, sounds_enabled, and withdrawal_code_required
- * as a single object so the frontend can paint every switch from one request.
+ * Returns the four preference switches and the four wallet defaults as one object so the
+ * frontend can paint every control from one request. The defaults were added after the
+ * dialog already showed the controls: they are stored here so a coin chosen on a laptop is
+ * the coin the cashier opens on a phone.
  */
 router.get('/wallet-settings', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required
-             FROM users WHERE id = $1`,
+            `SELECT ${WALLET_SETTINGS_COLUMNS} FROM users WHERE id = $1`,
             [req.user.id]
         );
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'User not found.' });
         }
-        const row = result.rows[0];
-        return res.json({
-            showFiatValues: row.show_fiat_values !== false,
-            hideEmptyBalances: row.hide_empty_balances === true,
-            sounds: row.sounds_enabled === true,
-            requireWithdrawalCode: row.withdrawal_code_required !== false
-        });
+        return res.json(walletSettingsResponse(result.rows[0]));
     } catch (error) {
         console.error('Wallet Settings Error:', error);
         return sendDatabaseFailure(res, 'Wallet Settings Error', error);
@@ -468,6 +500,29 @@ router.patch('/wallet-settings', async (req, res) => {
             updates.push(`withdrawal_code_required = $${param++}`);
             values.push(body.requireWithdrawalCode);
         }
+        if (typeof body.autoCopyAddress === 'boolean') {
+            updates.push(`auto_copy_address = $${param++}`);
+            values.push(body.autoCopyAddress);
+        }
+
+        // The defaults accept `null` to clear them, so "no default" is expressible rather than
+        // only being the state a new account happens to start in.
+        for (const [key, column] of [
+            ['defaultDepositCoin', 'default_deposit_coin'],
+            ['defaultWithdrawCoin', 'default_withdraw_coin']
+        ]) {
+            if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+            const coin = normalizeWalletCoin(body[key]);
+            if (!coin && body[key]) {
+                return res.status(400).json({ error: `That ${key === 'defaultDepositCoin' ? 'deposit' : 'withdrawal'} coin is not supported.` });
+            }
+            updates.push(`${column} = $${param++}`);
+            values.push(coin);
+        }
+        if (Object.prototype.hasOwnProperty.call(body, 'defaultNetwork')) {
+            updates.push(`default_network = $${param++}`);
+            values.push(normalizeWalletNetwork(body.defaultNetwork));
+        }
 
         if (updates.length === 0) {
             return res.status(400).json({ error: 'No valid settings to update.' });
@@ -476,7 +531,7 @@ router.patch('/wallet-settings', async (req, res) => {
         values.push(req.user.id);
         const result = await pool.query(
             `UPDATE users SET ${updates.join(', ')} WHERE id = $${param}
-             RETURNING show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required`,
+             RETURNING ${WALLET_SETTINGS_COLUMNS}`,
             values
         );
 
@@ -484,6 +539,23 @@ router.patch('/wallet-settings', async (req, res) => {
             return res.status(404).json({ error: 'User not found.' });
         }
 
+        return res.json(walletSettingsResponse(result.rows[0]));
+    } catch (error) {
+        console.error('Wallet Settings Save Error:', error);
+        return sendDatabaseFailure(res, 'Wallet Settings Save Error', error);
+    }
+});
+
+router.get('/baccarat/settings', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required
+           FROM users WHERE id = $1`,
+            [req.user.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
         const row = result.rows[0];
         return res.json({
             showFiatValues: row.show_fiat_values !== false,
@@ -492,8 +564,55 @@ router.patch('/wallet-settings', async (req, res) => {
             requireWithdrawalCode: row.withdrawal_code_required !== false
         });
     } catch (error) {
-        console.error('Wallet Settings Save Error:', error);
-        return sendDatabaseFailure(res, 'Wallet Settings Save Error', error);
+        console.error('Baccarat Settings Error:', error);
+        return sendDatabaseFailure(res, 'Baccarat Settings Error', error);
+    }
+});
+
+router.patch('/baccarat/settings', async (req, res) => {
+    try {
+        // Mirrors wallet-settings: accept a partial object, ignore unknown keys, and reject
+        // a body that changes nothing. The previous version ignored the body entirely and
+        // answered with the old values, so a successful-looking save persisted nothing.
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const columns = {
+            showFiatValues: 'show_fiat_values',
+            hideEmptyBalances: 'hide_empty_balances',
+            sounds: 'sounds_enabled',
+            requireWithdrawalCode: 'withdrawal_code_required'
+        };
+        const updates = [];
+        const values = [];
+        for (const [key, column] of Object.entries(columns)) {
+            if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+            if (typeof body[key] !== 'boolean') {
+                return res.status(400).json({ error: `${key} must be true or false.` });
+            }
+            values.push(body[key]);
+            updates.push(`${column} = $${values.length}`);
+        }
+        if (updates.length === 0) {
+            return res.status(400).json({ error: 'No valid settings to update.' });
+        }
+        values.push(req.user.id);
+        const stored = await pool.query(
+            `UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}
+             RETURNING show_fiat_values, hide_empty_balances, sounds_enabled, withdrawal_code_required`,
+            values
+        );
+        if (stored.rows.length === 0) {
+            return res.status(404).json({ error: 'User not found.' });
+        }
+        const row = stored.rows[0];
+        return res.json({
+            showFiatValues: row.show_fiat_values !== false,
+            hideEmptyBalances: row.hide_empty_balances === true,
+            sounds: row.sounds_enabled === true,
+            requireWithdrawalCode: row.withdrawal_code_required !== false
+        });
+    } catch (error) {
+        console.error('Baccarat Settings Save Error:', error);
+        return sendDatabaseFailure(res, 'Baccarat Settings Save Error', error);
     }
 });
 
@@ -519,6 +638,20 @@ router.get('/profile', async (req, res) => {
         return res.json(stored);
     } catch (error) {
         return sendDatabaseFailure(res, 'Profile Error', error);
+    }
+});
+
+// A player's public card, used by the weekly race. Only fields that already appear on the
+// public board (plus avatar, join date and privacy-gated stats) are returned; the signed-in
+// profile endpoint above is still the only place that reveals email or referral data.
+router.get('/players/:id', async (req, res) => {
+    try {
+        const result = await require('../services/playerCards').getPlayerCard(req.user.id, req.params.id);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        res.set('Cache-Control', 'no-store');
+        return res.json(result.player);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Player Card Error', error);
     }
 });
 
@@ -580,6 +713,123 @@ router.patch('/profile', async (req, res) => {
         return res.json(saved.profile);
     } catch (error) {
         return sendDatabaseFailure(res, 'Profile Update Error', error);
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Account settings: privacy, notifications, TOTP, linked accounts, block list
+// ---------------------------------------------------------------------------
+
+router.get('/account-settings', async (req, res) => {
+    try {
+        const settings = await accountSettings.getAccountSettings(req.user.id);
+        if (!settings) return res.status(404).json({ error: 'Account not found.' });
+        // Whether the server has OAuth client credentials is server state, not a client
+        // guess. The connect buttons switch from the manual fallback to a real redirect only
+        // when the matching provider is actually configured here.
+        return res.json({ ...settings, oauthProviders: oauthLinking.availability() });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Account settings error', error);
+    }
+});
+
+router.patch('/account-settings/preferences', async (req, res) => {
+    try {
+        const result = await accountSettings.updatePreferences(req.user.id, req.body);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Account preferences error', error);
+    }
+});
+
+router.post('/account-settings/2fa/setup', async (req, res) => {
+    try {
+        const result = await accountSettings.setupTwoFactor(req.user.id);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok
+                ? { secret: result.secret, otpauthUrl: result.otpauthUrl, qrCodeDataUrl: result.qrCodeDataUrl }
+                : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Two-factor setup error', error);
+    }
+});
+
+router.post('/account-settings/2fa/enable', async (req, res) => {
+    try {
+        const result = await accountSettings.enableTwoFactor(req.user.id, req.body?.code);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Two-factor enable error', error);
+    }
+});
+
+router.post('/account-settings/2fa/disable', async (req, res) => {
+    try {
+        const result = await accountSettings.disableTwoFactor(req.user.id, req.body?.code);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Two-factor disable error', error);
+    }
+});
+
+router.post('/account-settings/oauth/:provider/start', async (req, res) => {
+    try {
+        const result = await oauthLinking.createAuthorizationUrl(req.user.id, req.params.provider, req);
+        if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+        return res.json({ url: result.url });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'OAuth link start error', error);
+    }
+});
+
+router.post('/account-settings/linked-accounts', async (req, res) => {
+    try {
+        const result = await accountSettings.linkAccount(req.user.id, req.body?.provider, req.body?.accountLabel);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Link account error', error);
+    }
+});
+
+router.delete('/account-settings/linked-accounts/:provider', async (req, res) => {
+    try {
+        const result = await accountSettings.unlinkAccount(req.user.id, req.params.provider);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Unlink account error', error);
+    }
+});
+
+router.post('/account-settings/blocked', async (req, res) => {
+    try {
+        const result = await accountSettings.blockUser(req.user.id, req.body?.username);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Block player error', error);
+    }
+});
+
+router.delete('/account-settings/blocked/:id', async (req, res) => {
+    try {
+        const result = await accountSettings.unblockUser(req.user.id, req.params.id);
+        return res.status(result.ok ? 200 : result.status).json(
+            result.ok ? result.settings : { error: result.error }
+        );
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Unblock player error', error);
     }
 });
 
@@ -1015,10 +1265,6 @@ router.get('/updates', async (req, res) => {
             // date whether or not the panel is on screen, so switching to it after a referral
             // lands shows the current count rather than the one from when the page loaded.
             referralEarnings: Number(row.referral_earnings ?? 0),
-            // Pending/paid totals move when the biweekly payout runs, which also changes the
-            // balance -- but the panel used to read these only on its own first load. Sent on
-            // the same poll so the Affiliates card cannot sit on a stale "pending" figure.
-            affiliateSummary: await affiliatePayouts.getAffiliateSummary(req.user.id),
             referrals: await pool.query(
                 `SELECT id, username, display_name, created_at
                    FROM users
@@ -1375,8 +1621,8 @@ router.get('/history', async (req, res) => {
     if (!HISTORY_FILTER_TYPES.has(slug)) {
         return res.status(400).json({ error: 'Unknown history type.' });
     }
-    // Always an array, even for a single type, because "Offers" is two types and writing the
-    // query twice for one type and many is how the two drift apart.
+    // Always an array, even for a single type, because a category can cover several ledger
+    // types and writing the query twice for one type and many is how the two drift apart.
     const types = HISTORY_FILTERS[slug];
 
     try {
@@ -1461,6 +1707,8 @@ registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/email-preferences\/?$/, ['GET', 'PATCH']);
 registerMethod(/^\/api\/user\/wallet-settings\/?$/, ['GET', 'PATCH']);
+registerMethod(/^\/api\/user\/baccarat\/settings\/?$/, ['GET', 'PATCH']);
+registerMethod(/^\/api\/user\/players\/\d{1,19}\/?$/, ['GET']);
 
 // ---------------------------------------------------------------------------
 // Referrals
@@ -1477,17 +1725,11 @@ registerMethod(/^\/api\/user\/wallet-settings\/?$/, ['GET', 'PATCH']);
 router.get('/referrals', async (req, res) => {
     try {
         const limit = Number(req.query.limit);
-        const [referrals, summary] = await Promise.all([
-            profile.listReferrals(
-                req.user.id,
-                Number.isFinite(limit) ? limit : undefined
-            ),
-            affiliatePayouts.getAffiliateSummary(req.user.id)
-        ]);
-        return res.json({
-            ...referrals,
-            ...summary
-        });
+        const referrals = await profile.listReferrals(
+            req.user.id,
+            Number.isFinite(limit) ? limit : undefined
+        );
+        return res.json(referrals);
     } catch (error) {
         return sendDatabaseFailure(res, 'Referrals Error', error);
     }
@@ -1547,9 +1789,6 @@ router.get('/referral-data', async (req, res) => {
         const referralCode = user?.referral_code || null;
         const totalEarned = Number(user?.referral_earnings || 0);
 
-        // Get affiliate summary
-        const summary = await affiliatePayouts.getAffiliateSummary(userId);
-
         // Get referred users with their wagering stats
         const referralsResult = await pool.query(
             `SELECT u.id, u.username, u.display_name, u.created_at, u.email_verified_at,
@@ -1581,7 +1820,7 @@ router.get('/referral-data', async (req, res) => {
 
         const friendsCount = referrals.length;
         const theirBets = referrals.reduce((sum, r) => sum + r.totalWagered, 0);
-        const referralEarnings = summary?.totalEarned || totalEarned;
+        const referralEarnings = totalEarned;
         const ratePerDollar = 0.001; // 0.1%
 
         return res.json({
@@ -1946,7 +2185,8 @@ router.post('/casino/play', async (req, res) => {
             bet: req.body?.bet,
             params: req.body?.params || {},
             clientSeed: req.body?.clientSeed,
-            commitId: req.body?.commitId
+            commitId: req.body?.commitId,
+            currency: req.body?.currency
         });
         if (result.error) return res.status(400).json({ error: result.error, code: result.code });
         return res.json(result);
@@ -1959,7 +2199,7 @@ router.post('/casino/play', async (req, res) => {
 // before wagering; the seed itself stays on the server until the bet settles.
 router.post('/casino/commit', async (req, res) => {
     try {
-        const commit = await casinoService.createCommit(req.user.id, req.body?.clientSeed);
+        const commit = await casinoService.createCommit(req.user.id, req.body?.clientSeed, req.body?.game);
         return res.json(commit);
     } catch (error) {
         return sendDatabaseFailure(res, 'Casino Commit Error', error);
@@ -1998,16 +2238,6 @@ router.get('/casino/live-bets', async (req, res) => {
                 whereClause = 'AND cb.user_id = $' + paramIndex;
                 params.push(req.user.id);
                 paramIndex++;
-                break;
-            case 'all-trades':
-            case 'my-trades':
-                // For trades, filter to crash/limbo games which are "trade-like"
-                whereClause = "AND cb.game IN ('crash', 'limbo')";
-                if (tab === 'my-trades') {
-                    whereClause += ' AND cb.user_id = $' + paramIndex;
-                    params.push(req.user.id);
-                    paramIndex++;
-                }
                 break;
             default: // all-bets
                 // No additional filter
@@ -2059,12 +2289,58 @@ router.get('/casino/bet/:betNumber', async (req, res) => {
     }
 });
 
+// Blackjack is a multi-step hand rather than one settled bet, so it has its own pair of
+// endpoints. `deal` opens a hand and returns the player's cards plus the dealer's up card;
+// `action` takes hit, stand or double and either returns the next decision or the settled
+// result, which is written to `casino_bets` like every other game.
+router.post('/casino/blackjack/deal', async (req, res) => {
+    try {
+        const result = await blackjackService.deal(req.user.id, {
+            bet: req.body?.bet,
+            clientSeed: req.body?.clientSeed,
+            commitId: req.body?.commitId,
+            currency: req.body?.currency
+        });
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Blackjack Deal Error', error);
+    }
+});
+
+router.post('/casino/blackjack/action', async (req, res) => {
+    try {
+        const result = await blackjackService.action(req.user.id, {
+            handId: req.body?.handId,
+            action: req.body?.action
+        });
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Blackjack Action Error', error);
+    }
+});
+
+// A hand survives a refresh. The table asks for it on load instead of dealing a second
+// hand behind the one the player already has open.
+router.get('/casino/blackjack/hand', async (req, res) => {
+    try {
+        const hand = await blackjackService.resume(req.user.id);
+        return res.json({ hand });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Blackjack Hand Error', error);
+    }
+});
+
 registerMethod(/^\/api\/user\/casino\/games\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/casino\/play\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/casino\/commit\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/casino\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/casino\/live-bets\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/casino\/bet\/:betNumber\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/blackjack\/deal\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/casino\/blackjack\/action\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/casino\/blackjack\/hand\/?$/, ['GET']);
 
 // ---------------------------------------------------------------------------
 // Auto Roulette — shared, round-based table (15s betting window, then spin)
@@ -2072,7 +2348,7 @@ registerMethod(/^\/api\/user\/casino\/bet\/:betNumber\/?$/, ['GET']);
 
 router.get('/casino/auto-roulette', async (req, res) => {
     try {
-        const state = await autoRouletteService.getState(req.user.id);
+        const state = await autoRouletteService.getState(req.user.id, req.query?.currency);
         return res.json(state);
     } catch (error) {
         return sendDatabaseFailure(res, 'Auto Roulette State Error', error);
@@ -2084,7 +2360,8 @@ router.post('/casino/auto-roulette/bet', async (req, res) => {
         const result = await autoRouletteService.placeBet(req.user.id, {
             amount: req.body?.amount,
             pick: req.body?.pick,
-            value: req.body?.value
+            value: req.body?.value,
+            currency: req.body?.currency
         });
         if (result.error) {
             return res.status(result.code === 'betting_closed' ? 409 : 400).json({ error: result.error, code: result.code });
@@ -2105,13 +2382,36 @@ registerMethod(/^\/api\/user\/casino\/auto-roulette\/bet\/?$/, ['POST']);
 
 router.get('/rewards', async (req, res) => {
     try {
+        const levelsService = require('../services/levels');
         const data = await rewardsService.getUserRewards(req.user.id);
-        // Include level info
-        const levelInfo = await require('../services/levels').getUserLevelInfo(req.user.id);
+        const levelInfo = await levelsService.getUserLevelInfo(req.user.id);
         if (!levelInfo) return res.status(404).json({ error: 'Account not found.' });
-        return res.json({ ...data, level: levelInfo });
+        return res.json({
+            ...data,
+            level: levelInfo,
+            tiers: levelsService.getVipTiers(),
+            maxLevel: levelsService.MAX_LEVEL,
+            maxWagered: levelsService.MAX_WAGERED
+        });
     } catch (error) {
         return sendDatabaseFailure(res, 'Rewards Error', error);
+    }
+});
+
+// Tier metadata on its own. The rewards screen loads this in parallel with the balances,
+// so a failure in one cannot leave the Level Benefits panel reading "Loading tiers…"
+// forever: the strip has its own request and its own error/retry state.
+router.get(['/rewards/tiers', '/rewards/tiers/'], async (req, res) => {
+    try {
+        const levelsService = require('../services/levels');
+        res.set('Cache-Control', 'no-store');
+        return res.json({
+            tiers: levelsService.getVipTiers(),
+            maxLevel: levelsService.MAX_LEVEL,
+            maxWagered: levelsService.MAX_WAGERED
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Reward Tiers Error', error);
     }
 });
 
@@ -2122,6 +2422,24 @@ router.post('/rewards/claim', financialMutationLimit, async (req, res) => {
         return res.json(result);
     } catch (error) {
         return sendDatabaseFailure(res, 'Reward Claim Error', error);
+    }
+});
+
+// The weekly race board, with the reader's own place on it.
+//
+// The public board cannot tell who is asking, so it cannot highlight a row. This one is the
+// same board plus `me`, which is the only thing a signed-in reader gets that a visitor does
+// not: their rank, their points, and the prize their current place is worth.
+router.get('/leaderboard', async (req, res) => {
+    try {
+        const weeklyRace = require('../services/weeklyRace');
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 100));
+        const data = await weeklyRace.getLeaderboard({ userId: req.user.id, limit });
+        res.set('Cache-Control', 'no-store');
+        res.json(data);
+        weeklyRace.settleDue().catch(() => {});
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Leaderboard Error', error);
     }
 });
 
@@ -2155,7 +2473,7 @@ router.get('/stats', async (req, res) => {
 
         // Get user join date
         const userRes = await pool.query(
-            'SELECT created_at, username, display_name FROM users WHERE id = $1',
+            'SELECT created_at, username, display_name, total_wagered FROM users WHERE id = $1',
             [userId]
         );
         if (!userRes.rows.length) {
@@ -2191,11 +2509,16 @@ router.get('/stats', async (req, res) => {
             [userId]
         );
 
-        // Get rakeback earned (from rewards/level system)
-        // Rakeback is calculated from wagered amount * 1% * tier multiplier
+        // Lifetime wagering is the account-level counter the VIP level is derived from. The
+        // bet table can be pruned independently of that counter, so using its SUM here made
+        // the profile's "Total wagered" and its VIP progress disagree by whatever history had
+        // been removed. The counter is the number the player is actually levelling on.
+        const lifetimeWagered = Math.max(0, Number(user.total_wagered) || 0);
+
+        // Rakeback estimate = wager volume × house edge × current VIP Rewards Share.
         const levelInfo = await require('../services/levels').getUserLevelInfo(userId);
-        const rakebackMultiplier = levelInfo?.tierConfig?.rakebackMultiplier || 1.0;
-        const rakebackEarned = (Number(stats.total_wagered) || 0) * 0.01 * rakebackMultiplier;
+        const rewardsShare = Number(levelInfo?.rewardsShare) || 10;
+        const rakebackEarned = lifetimeWagered * 0.01 * (rewardsShare / 100);
 
         // Format by-game data
         const byGame = gameStatsRes.rows.map(row => ({
@@ -2204,7 +2527,7 @@ router.get('/stats', async (req, res) => {
             wagered: Number(row.wagered) || 0,
             highestWin: Number(row.highest_win) || 0,
             profit: Number(row.profit) || 0,
-            share: stats.total_wagered ? ((Number(row.wagered) || 0) / Number(stats.total_wagered)) * 100 : 0
+            share: lifetimeWagered ? ((Number(row.wagered) || 0) / lifetimeWagered) * 100 : 0
         }));
 
         return res.json({
@@ -2212,7 +2535,7 @@ router.get('/stats', async (req, res) => {
             displayName: user.display_name,
             joinedAt: user.created_at,
             totalBets: parseInt(stats.total_bets) || 0,
-            totalWagered: Number(stats.total_wagered) || 0,
+            totalWagered: lifetimeWagered,
             highestWin: Number(stats.highest_win) || 0,
             totalProfit: Number(stats.total_profit) || 0,
             wins: parseInt(stats.wins) || 0,
@@ -2225,140 +2548,279 @@ router.get('/stats', async (req, res) => {
     }
 });
 
-// User transactions endpoint - unified history with sub-tabs
+// Unified activity history. One list feeds the All/Deposits/Withdrawals/Bets/Rewards
+// filters, so a row can never appear on one screen and be missing from another. The SQL
+// fragments share one column shape; counts are computed from the same union as the page.
 router.get('/transactions', async (req, res) => {
     try {
-        const pool = require('../config/db');
         const userId = req.user.id;
-        const tab = String(req.query?.tab || 'all').toLowerCase(); // all, bets, trades, deposits, withdrawals, tips
-        const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit) || 20));
-        const offset = Math.max(0, parseInt(req.query?.offset) || 0);
+        const tab = String(req.query?.tab || 'all').toLowerCase();
+        const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 20));
+        const offset = Math.max(0, parseInt(req.query?.offset, 10) || 0);
 
-        // Build queries per tab
-        let countQuery = '';
-        let dataQuery = '';
-        const params = [userId];
+        const bets = `
+            SELECT 'bet' AS type,
+                   cb.bet_number::text AS record_id,
+                   COALESCE(cb.game, 'Casino') AS title,
+                   'Stake ' || to_char(cb.bet, 'FM999999990.00') || ' at '
+                       || to_char(COALESCE(cb.multiplier, 0), 'FM999990.00') || 'x' AS detail,
+                   COALESCE(cb.payout, 0) AS amount,
+                   COALESCE(cb.currency, 'USD') AS currency,
+                   CASE WHEN cb.win THEN 'won' ELSE 'lost' END AS status,
+                   cb.bet_number::text AS reference,
+                   NULL::text AS network,
+                   NULL::text AS address,
+                   cb.created_at
+              FROM casino_bets cb
+             WHERE cb.user_id = $1`;
 
-        switch (tab) {
-            case 'deposits':
-                countQuery = `SELECT COUNT(*) FROM deposits WHERE user_id = $1`;
-                dataQuery = `
-                    SELECT id, 'deposit' as type, amount, asset_code as currency, network, status, 
-                           provider_payment_id as tx_hash, deposit_address as address, 
-                           '' as description, created_at
-                    FROM deposits
-                    WHERE user_id = $1
-                    ORDER BY created_at DESC
-                    LIMIT $2 OFFSET $3
-                `;
-                break;
-            case 'withdrawals':
-                countQuery = `SELECT COUNT(*) FROM withdrawals WHERE user_id = $1`;
-                dataQuery = `
-                    SELECT id, 'withdrawal' as type, amount, asset_code as currency, network, status,
-                           provider_reference as tx_hash, payment_address as address,
-                           failure_reason as description, created_at
-                    FROM withdrawals
-                    WHERE user_id = $1
-                    ORDER BY created_at DESC
-                    LIMIT $2 OFFSET $3
-                `;
-                break;
-            case 'tips':
-                countQuery = `SELECT COUNT(*) FROM balance_transactions WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')`;
-                dataQuery = `
-                    SELECT id, transaction_type as type, amount, 'USD' as currency, 
-                           'completed' as status, source_id as tx_hash, '' as address,
-                           description, created_at
-                    FROM balance_transactions
-                    WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')
-                    ORDER BY created_at DESC
-                    LIMIT $2 OFFSET $3
-                `;
-                break;
-            case 'bets':
-            case 'trades':
-                // These are casino bets - handled separately via /api/user/casino/history
-                return res.json({ transactions: [], total: 0, tab, limit, offset });
-            default: // all
-                countQuery = `
-                    SELECT (
-                        (SELECT COUNT(*) FROM deposits WHERE user_id = $1) +
-                        (SELECT COUNT(*) FROM withdrawals WHERE user_id = $1) +
-                        (SELECT COUNT(*) FROM balance_transactions WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received'))
-                    ) as total
-                `;
-                dataQuery = `
-                    (
-                        SELECT id, 'deposit' as type, amount, asset_code as currency, network, status,
-                               provider_payment_id as tx_hash, deposit_address as address,
-                               '' as description, created_at
-                        FROM deposits
-                        WHERE user_id = $1
-                    )
-                    UNION ALL
-                    (
-                        SELECT id, 'withdrawal' as type, amount, asset_code as currency, network, status,
-                               provider_reference as tx_hash, payment_address as address,
-                               failure_reason as description, created_at
-                        FROM withdrawals
-                        WHERE user_id = $1
-                    )
-                    UNION ALL
-                    (
-                        SELECT id, transaction_type as type, amount, 'USD' as currency, NULL as network,
-                               'completed' as status, source_id as tx_hash, '' as address,
-                               description, created_at
-                        FROM balance_transactions
-                        WHERE user_id = $1 AND transaction_type IN ('tip', 'tip_received')
-                    )
-                    ORDER BY created_at DESC
-                    LIMIT $2 OFFSET $3
-                `;
-                break;
-        }
+        const deposits = `
+            SELECT 'deposit' AS type,
+                   d.id::text AS record_id,
+                   'Deposit' AS title,
+                   COALESCE(d.network, d.asset_code, 'Crypto') AS detail,
+                   d.amount AS amount,
+                   COALESCE(d.asset_code, d.currency_code, 'USD') AS currency,
+                   COALESCE(d.status, 'pending') AS status,
+                   COALESCE(d.tx_hash, d.provider_payment_id) AS reference,
+                   d.network,
+                   d.deposit_address AS address,
+                   d.created_at
+              FROM deposits d
+             WHERE d.user_id = $1`;
 
-        // Get total count
-        const countRes = await pool.query(countQuery, params);
-        const total = parseInt(countRes.rows[0].total || countRes.rows[0].count || '0');
+        const withdrawals = `
+            SELECT 'withdrawal' AS type,
+                   w.id::text AS record_id,
+                   'Withdrawal' AS title,
+                   COALESCE(w.network, w.asset_code, 'Crypto') AS detail,
+                   w.amount AS amount,
+                   COALESCE(w.asset_code, 'USD') AS currency,
+                   COALESCE(w.status, 'pending') AS status,
+                   w.provider_reference AS reference,
+                   w.network,
+                   w.payment_address AS address,
+                   w.created_at
+              FROM withdrawals w
+             WHERE w.user_id = $1`;
 
-        // Get transactions
-        params.push(limit, offset);
-        const result = await pool.query(dataQuery, params);
+        // Tips have their own filter, so they are deliberately not repeated in `rewards`;
+        // otherwise a received tip would appear twice under All.
+        const rewards = `
+            SELECT 'reward' AS type,
+                   bt.id::text AS record_id,
+                   CASE
+                       WHEN bt.transaction_type = 'adjustment' THEN 'Reward'
+                       ELSE 'Reward'
+                   END AS title,
+                   COALESCE(NULLIF(bt.description, ''), 'Account credit') AS detail,
+                   bt.amount AS amount,
+                   'USD' AS currency,
+                   'confirmed' AS status,
+                   bt.source_id AS reference,
+                   NULL::text AS network,
+                   NULL::text AS address,
+                   bt.created_at
+              FROM balance_transactions bt
+             WHERE bt.user_id = $1
+               AND bt.transaction_type IN ('adjustment', 'conversion')`;
 
-        const transactions = result.rows.map(row => ({
-            id: row.id,
+        const tips = `
+            SELECT 'tip' AS type,
+                   bt.id::text AS record_id,
+                   CASE
+                       WHEN bt.transaction_type = 'tip_sent' THEN 'Tip sent'
+                       ELSE 'Tip received'
+                   END AS title,
+                   COALESCE(NULLIF(bt.description, ''), 'Peer tip') AS detail,
+                   bt.amount AS amount,
+                   'USD' AS currency,
+                   CASE
+                       WHEN bt.transaction_type = 'tip_sent' THEN 'sent'
+                       ELSE 'confirmed'
+                   END AS status,
+                   bt.source_id AS reference,
+                   NULL::text AS network,
+                   NULL::text AS address,
+                   bt.created_at
+              FROM balance_transactions bt
+             WHERE bt.user_id = $1
+               AND bt.transaction_type IN ('tip_sent', 'tip_received')`;
+
+        const byTab = {
+            all: [bets, deposits, withdrawals, rewards, tips],
+            bets: [bets],
+            deposits: [deposits],
+            withdrawals: [withdrawals],
+            rewards: [rewards],
+            tips: [tips]
+        };
+        const fragments = byTab[tab] || byTab.all;
+        const union = fragments.map((fragment) => `(${fragment})`).join('\nUNION ALL\n');
+
+        const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM (${union}) activity`, [userId]);
+        const total = Number(countRes.rows[0]?.total || 0);
+
+        const result = await pool.query(
+            `SELECT * FROM (${union}) activity
+              ORDER BY created_at DESC, record_id DESC
+              LIMIT $2 OFFSET $3`,
+            [userId, limit, offset]
+        );
+
+        const transactions = result.rows.map((row) => ({
+            id: `${row.type}:${row.record_id}`,
+            recordId: row.record_id,
             type: row.type,
-            amount: Number(row.amount),
+            title: row.title,
+            detail: row.detail,
+            amount: Number(row.amount) || 0,
             currency: row.currency,
-            network: row.network || null,
             status: row.status,
-            txHash: row.tx_hash,
-            address: row.address,
-            description: row.description,
+            reference: row.reference || null,
             createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
-            // The same explorer object the receipt endpoints return, built by the same service.
-            // The list has a transaction hash but no way to know which chain a multi-chain ticker
-            // (USDT, USDC) is on; the row's network is what resolves it.
             explorer: explorerLinks({
                 assetCode: row.currency,
                 network: row.network,
-                transactionReference: row.tx_hash,
+                transactionReference: row.reference,
                 address: row.address
             })
         }));
 
-        return res.json({ transactions, total, tab, limit, offset });
+        return res.json({ transactions, total, tab: byTab[tab] ? tab : 'all', limit, offset });
     } catch (error) {
         return sendDatabaseFailure(res, 'Transactions Error', error);
     }
 });
 
+// ---------------------------------------------------------------------------
+// Crypto bonus hub
+// ---------------------------------------------------------------------------
+//
+// One read for every lobby tile, then one endpoint per claim. The claims are all guarded by
+// unique keys inside `bonusHub`, so the rate limiter here is a throttle on abuse, not the
+// thing that makes a claim single-use.
+
+router.get('/bonus/hub', async (req, res) => {
+    try {
+        const hub = await require('../services/bonusHub').getHub(req.user.id);
+        if (!hub) return res.status(404).json({ error: 'Account not found.' });
+        res.set('Cache-Control', 'no-store');
+        return res.json(hub);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Bonus Hub Error', error);
+    }
+});
+
+function sendClaimResult(res, result, label) {
+    if (!result?.ok) {
+        return res.status(result?.status || 400).json({ error: result?.error || `${label} could not be claimed.` });
+    }
+    return res.json(result);
+}
+
+router.post('/bonus/daily', financialMutationLimit, async (req, res) => {
+    try {
+        return sendClaimResult(res, await require('../services/bonusHub').claimDaily(req.user.id), 'Daily bonus');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Daily Bonus Error', error);
+    }
+});
+
+router.post('/bonus/spin', financialMutationLimit, async (req, res) => {
+    try {
+        return sendClaimResult(res, await require('../services/bonusHub').claimSpin(req.user.id), 'Free spin');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Free Spin Error', error);
+    }
+});
+
+router.post('/bonus/rain', financialMutationLimit, async (req, res) => {
+    try {
+        return sendClaimResult(res, await require('../services/bonusHub').claimRain(req.user.id), 'Rain');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Rain Claim Error', error);
+    }
+});
+
+router.post('/bonus/lottery', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await require('../services/bonusHub').claimLottery(req.user.id, req.body?.number);
+        return sendClaimResult(res, result, 'Lottery ticket');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Lottery Error', error);
+    }
+});
+
+router.post('/bonus/missions/:code', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await require('../services/bonusHub').claimMission(req.user.id, req.params.code);
+        return sendClaimResult(res, result, 'Mission reward');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Mission Claim Error', error);
+    }
+});
+
+router.post('/bonus/cashback', financialMutationLimit, async (req, res) => {
+    try {
+        return sendClaimResult(res, await require('../services/bonusHub').claimCashback(req.user.id), 'Cashback');
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Cashback Claim Error', error);
+    }
+});
+
+// Personal casino statistics, used by the stats panel and the RTP tile.
+router.get('/casino/stats', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        return res.json(await require('../services/bonusHub').getStats(req.user.id));
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Casino Stats Error', error);
+    }
+});
+
+// A player's own bet history as a spreadsheet. Bounded at 5,000 rows and streamed as text so
+// it does not hold the pool connection while the client downloads it.
+router.get('/casino/export', async (req, res) => {
+    try {
+        const csv = await require('../services/bonusHub').exportBetsCsv(req.user.id);
+        res.set('Content-Type', 'text/csv; charset=utf-8');
+        res.set('Content-Disposition', 'attachment; filename="hoodbits-bets.csv"');
+        res.set('Cache-Control', 'no-store');
+        return res.send(csv);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Casino Export Error', error);
+    }
+});
+
+registerMethod(/^\/api\/user\/bonus\/hub\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/bonus\/daily\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/bonus\/spin\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/bonus\/rain\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/bonus\/lottery\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/bonus\/missions\/[a-z0-9_-]+\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/bonus\/cashback\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/casino\/stats\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/casino\/export\/?$/, ['GET']);
+
+registerMethod(/^\/api\/user\/leaderboard\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/rewards\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/rewards\/tiers\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/rewards\/claim\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/level\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/xp\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/stats\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/transactions\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/account-settings\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/account-settings\/preferences\/?$/, ['PATCH']);
+registerMethod(/^\/api\/user\/account-settings\/2fa\/setup\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/2fa\/enable\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/2fa\/disable\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/oauth\/[a-z]+\/start\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/oauth\/[a-z]+\/callback\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/account-settings\/linked-accounts\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/linked-accounts\/[a-z]+\/?$/, ['DELETE']);
+registerMethod(/^\/api\/user\/account-settings\/blocked\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/account-settings\/blocked\/\d{1,19}\/?$/, ['DELETE']);
 
 module.exports = router;

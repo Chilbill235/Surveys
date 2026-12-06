@@ -23,17 +23,18 @@
     const shared = window.HoodbitsPasskeys;
     const API = '/api/auth/passkeys';
 
-    const card = document.getElementById('passkey-card');
-    const addButton = document.getElementById('passkey-add');
-    const list = document.getElementById('passkey-list');
-    const status = document.getElementById('passkey-status');
+    const dialog = document.getElementById('passkeys-dialog');
+    const addButton = document.getElementById('passkeys-add');
+    const list = document.getElementById('passkeys-list');
+    const status = document.getElementById('passkeys-message');
     const notice = document.getElementById('passkey-notice');
     const noticeTitle = document.getElementById('passkey-notice-title');
     const noticeBody = document.getElementById('passkey-notice-body');
 
-    // Nothing to do on a browser with no WebAuthn at all. The card stays `hidden` from the
-    // markup, so this is also the guard that keeps it off the page.
-    if (!card || !addButton || !list || !status || !shared) return;
+    // Nothing to do on a browser with no WebAuthn at all. The dialog's own trigger is hidden
+    // from the markup by the settings card that owns it, so this is the guard that keeps the
+    // controls inert on a browser that cannot use them.
+    if (!dialog || !addButton || !list || !status || !shared) return;
     if (typeof PublicKeyCredential === 'undefined') return;
 
     function setStatus(text, isError) {
@@ -93,6 +94,11 @@
      *    answer, and it is worth naming because the button is not the only way in.
      */
     function explainUnavailable(available) {
+        // The probe is a hint, not a refusal: a desktop with a USB key attached reports no
+        // platform authenticator while still being able to create one. Leave the button live
+        // and explain the limitation above it when the dialog has somewhere to put that.
+        addButton.disabled = false;
+        addButton.dataset.passkeyUnavailable = 'true';
         if (!notice || !noticeTitle || !noticeBody) return;
 
         const ua = navigator.userAgent || '';
@@ -131,12 +137,6 @@
         }
 
         notice.hidden = false;
-        // The button is not removed. The probe is allowed to be wrong -- it is a browser hint,
-        // and a desktop browser with a security key attached reports no platform authenticator
-        // while still being perfectly able to create one. Leaving it live with an explanation
-        // above it is more useful than a control the user is told they may not have.
-        addButton.disabled = false;
-        addButton.dataset.passkeyUnavailable = 'true';
 
         // Open the steps. This is the one case where the reader certainly needs them, and
         // making them click a summary labelled "How to set up Face ID" after being told Face ID
@@ -459,18 +459,18 @@
     // --- Start --------------------------------------------------------------
 
     async function start() {
-        // The card is revealed as soon as the script knows there is a WebAuthn API, which is
-        // before any network call. It used to wait for a successful list request instead, and
-        // that is what made the whole card disappear on iPhones: a signed-out visitor, a slow
-        // connection or a flaky one all produced the same silent absence as "this device
-        // cannot use passkeys", and the majority of real iPhones were in that group.
-        //
-        // Capability and authentication are now separate questions with separate answers. The
-        // card is shown for anyone with a WebAuthn API; the list underneath is empty until the
-        // session is confirmed, and the capability notice above it is filled in from the
-        // device, not from the session.
-        card.hidden = false;
+        // Capability and authentication are separate questions with separate answers. The
+        // list is empty until the session is confirmed, and the capability notice above it is
+        // filled in from the device, not from the session.
         addButton.addEventListener('click', addPasskey);
+
+        // The settings card's "Manage passkeys" button opens the dialog this script owns, and
+        // re-reads the list on the way in: a session that arrived after the initial page load
+        // would otherwise leave a stale empty list on screen.
+        document.getElementById('passkeys-manage-btn')?.addEventListener('click', () => {
+            if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+            refresh().catch(() => render([]));
+        });
 
         const capability = await checkPlatformAuthenticator();
         if (capability.checked && capability.available === false) {

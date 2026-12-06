@@ -134,7 +134,7 @@
 
             // Stored through the shared helper, in the same session slot every other page
             // reads. This used to write to `localStorage` under a key of its own, which the
-            // rest of the app never looked at: the visitor arrived at /offers holding a
+            // rest of the app never looked at: the visitor arrived at the sign-in page holding a
             // perfectly good token that the site considered them not signed in with. A
             // session belongs in `sessionStorage`, which is also what the sign-out and the
             // "sign out everywhere" controls act on.

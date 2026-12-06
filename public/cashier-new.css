@@ -1349,3 +1349,381 @@
 /* ==========================================================================
    End Cashier Dialog
    ========================================================================== */
+
+/* ------------------------------------------------------------------ DEPOSIT METHOD + BROWSER WALLET */
+.cashier-deposit-methods {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 4px;
+    border: 1px solid var(--cashier-line);
+    border-radius: var(--cashier-r-md);
+    background: var(--cashier-surface-2);
+}
+.cashier-deposit-method {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 11px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--cashier-muted);
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease);
+}
+.cashier-deposit-method svg {
+    flex: 0 0 auto;
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.cashier-deposit-method span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.cashier-deposit-method strong { color: var(--cashier-text-soft); font-size: 12px; font-weight: 750; line-height: 1.2; }
+.cashier-deposit-method small { overflow: hidden; font-size: 9.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.cashier-deposit-method:hover:not(:disabled) { color: var(--cashier-text); background: var(--cashier-surface-3); }
+.cashier-deposit-method.is-active {
+    border-color: var(--cashier-emerald-line);
+    background: var(--cashier-emerald-bg);
+    color: var(--cashier-emerald);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cashier-emerald) 12%, transparent);
+}
+.cashier-deposit-method.is-active strong { color: var(--cashier-text); }
+.cashier-deposit-method:disabled,
+.cashier-deposit-method.is-disabled { opacity: .42; cursor: not-allowed; }
+
+.cashier-wallet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 15px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: var(--cashier-r-lg);
+    background:
+        radial-gradient(120% 110% at 0% 0%, rgb(34 197 94 / .11), transparent 55%),
+        linear-gradient(150deg, var(--cashier-surface-3), var(--cashier-surface-2));
+}
+.cashier-wallet-panel[hidden] { display: none; }
+.cashier-wallet-hero { display: flex; align-items: flex-start; gap: 11px; }
+.cashier-wallet-mark {
+    display: grid;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    border: 1px solid var(--cashier-emerald-line);
+    border-radius: 11px;
+    background: var(--cashier-emerald-bg);
+    color: var(--cashier-emerald);
+}
+.cashier-wallet-mark svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.cashier-wallet-hero-copy { min-width: 0; flex: 1 1 auto; }
+.cashier-wallet-hero-copy strong { display: block; color: var(--cashier-text); font-size: 14px; font-weight: 800; letter-spacing: -.01em; }
+.cashier-wallet-hero-copy p { margin: 3px 0 0; color: var(--cashier-muted); font-size: 11px; line-height: 1.45; }
+.cashier-wallet-chain {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 999px;
+    background: var(--cashier-surface);
+    color: var(--cashier-text-soft);
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+.cashier-wallet-unsupported {
+    padding: 11px 12px;
+    border: 1px dashed var(--cashier-line-strong);
+    border-radius: 9px;
+    color: var(--cashier-muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+.cashier-wallet-unsupported[hidden] { display: none; }
+#cashier-wallet-body { display: flex; flex-direction: column; gap: 12px; }
+#cashier-wallet-body[hidden] { display: none; }
+.cashier-wallet-connect {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 46px;
+    border: 1px solid var(--cashier-emerald-line);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #1f9d55, #167a42);
+    color: #fff;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 8px 18px rgb(22 163 74 / .18);
+    transition: filter .15s var(--ease), transform .15s var(--ease);
+}
+.cashier-wallet-connect svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.cashier-wallet-connect:hover { filter: brightness(1.07); }
+.cashier-wallet-connect:active { transform: translateY(1px); }
+.cashier-wallet-connect[hidden],
+#cashier-wallet-connected[hidden] { display: none; }
+.cashier-wallet-account {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 11px;
+    border: 1px solid var(--cashier-line);
+    border-radius: 10px;
+    background: rgb(11 15 20 / .6);
+}
+.cashier-wallet-avatar {
+    display: grid;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 9px;
+    background: linear-gradient(145deg, #1d2a24, #111a16);
+    color: var(--cashier-emerald);
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: -.02em;
+}
+.cashier-wallet-account div { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 2px; }
+.cashier-wallet-account strong { color: var(--cashier-text); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; font-weight: 650; }
+.cashier-wallet-account small { color: var(--cashier-muted); font-size: 10px; }
+.cashier-wallet-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--cashier-emerald);
+    font-size: 9.5px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+.cashier-wallet-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--cashier-emerald); box-shadow: 0 0 0 3px rgb(34 197 94 / .14); }
+.cashier-wallet-field { display: flex; flex-direction: column; gap: 6px; }
+.cashier-wallet-field label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--cashier-text-soft);
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+.cashier-wallet-field label span { color: var(--cashier-muted); font-size: 9px; }
+.cashier-wallet-amount {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 10px;
+    background: var(--cashier-surface);
+    transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.cashier-wallet-amount:focus-within { border-color: var(--cashier-emerald); box-shadow: 0 0 0 3px rgb(34 197 94 / .14); }
+.cashier-wallet-amount > span { color: var(--cashier-muted); font-size: 18px; font-weight: 700; }
+.cashier-wallet-amount input {
+    min-width: 0;
+    flex: 1 1 auto;
+    height: 46px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--cashier-text);
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.cashier-wallet-amount input::placeholder { color: #55637a; }
+.cashier-wallet-amount input::-webkit-outer-spin-button,
+.cashier-wallet-amount input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+.cashier-wallet-amount input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.cashier-wallet-amount button {
+    padding: 5px 8px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 6px;
+    background: var(--cashier-surface-2);
+    color: var(--cashier-emerald);
+    font: inherit;
+    font-size: 9.5px;
+    font-weight: 800;
+    cursor: pointer;
+    text-transform: uppercase;
+}
+.cashier-wallet-amount button:hover { border-color: var(--cashier-emerald-line); background: var(--cashier-emerald-bg); }
+.cashier-wallet-quote {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 10px 11px;
+    border: 1px solid var(--cashier-line);
+    border-radius: 9px;
+    background: rgb(11 15 20 / .52);
+}
+.cashier-wallet-quote span { color: var(--cashier-muted); font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.cashier-wallet-quote strong { color: var(--cashier-text); font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cashier-wallet-quote small { grid-column: 1 / -1; color: var(--cashier-muted); font-size: 10px; line-height: 1.4; }
+.cashier-wallet-send {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--cashier-emerald-line);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #22c55e, #16a34a);
+    color: #04130a;
+    box-shadow: 0 8px 18px rgb(22 163 74 / .16);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background .15s var(--ease), color .15s var(--ease), opacity .15s var(--ease);
+}
+.cashier-wallet-send:hover:not(:disabled) { filter: brightness(1.06); }
+.cashier-wallet-send:disabled { opacity: .45; cursor: not-allowed; }
+.cashier-wallet-status {
+    margin: 0;
+    padding: 9px 10px;
+    border: 1px solid var(--cashier-line);
+    border-radius: 8px;
+    background: var(--cashier-surface);
+    color: var(--cashier-muted);
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+.cashier-wallet-status[hidden] { display: none; }
+.cashier-wallet-status.is-error { border-color: #7f2b2b; background: #2a1010; color: #fca5a5; }
+.cashier-wallet-status.is-success { border-color: var(--cashier-emerald-line); background: var(--cashier-emerald-bg); color: #86efac; }
+.cashier-wallet-status a { color: inherit; font-weight: 750; text-decoration: underline; text-underline-offset: 2px; }
+#cashier-wallet-idle {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 10.5px;
+}
+.cashier-wallet-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cashier-wallet-actions span { max-width: 48%; color: var(--cashier-muted); font-size: 9px; line-height: 1.4; text-align: right; }
+.cashier-wallet-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cashier-text-soft);
+    font: inherit;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.cashier-wallet-link:hover { color: var(--cashier-emerald); }
+.cashier-wallet-link:disabled { color: var(--cashier-emerald); cursor: default; text-decoration: none; }
+.cashier-wallet-steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 11px 0 0;
+    border-top: 1px solid var(--cashier-line);
+    list-style: none;
+}
+.cashier-wallet-steps li { display: flex; align-items: center; gap: 6px; color: #5f6f86; font-size: 8.5px; font-weight: 650; line-height: 1.25; }
+.cashier-wallet-steps i {
+    display: grid;
+    flex: 0 0 auto;
+    width: 17px;
+    height: 17px;
+    place-items: center;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 50%;
+    font-size: 8px;
+    font-style: normal;
+    font-weight: 800;
+}
+.cashier-wallet-steps li.is-active { color: var(--cashier-text-soft); }
+.cashier-wallet-steps li.is-active i { border-color: var(--cashier-emerald-line); color: var(--cashier-emerald); }
+.cashier-wallet-steps li.is-done { color: var(--cashier-emerald); }
+.cashier-wallet-steps li.is-done i { border-color: var(--cashier-emerald); background: var(--cashier-emerald); color: #06120b; }
+
+@media (max-width: 560px) {
+    .cashier-deposit-methods { grid-template-columns: 1fr; }
+    .cashier-deposit-method small { white-space: normal; }
+    .cashier-wallet-panel { padding: 12px; }
+    .cashier-wallet-hero { flex-wrap: wrap; }
+    .cashier-wallet-chain { margin-left: 51px; }
+    .cashier-wallet-actions { align-items: flex-start; flex-direction: column; }
+    .cashier-wallet-actions span { max-width: 100%; text-align: left; }
+    .cashier-wallet-steps li { align-items: flex-start; font-size: 8px; }
+}
+/* Wallet install fallback, fee review, and withdrawal autofill. */
+.cashier-wallet-install {
+    padding: 11px 12px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 9px;
+    background: rgb(11 15 20 / .55);
+}
+.cashier-wallet-install[hidden] { display: none; }
+.cashier-wallet-install p { margin: 0 0 8px; color: var(--cashier-text-soft); font-size: 10.5px; line-height: 1.5; }
+.cashier-wallet-install-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.cashier-wallet-install-link {
+    padding: 5px 8px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 6px;
+    background: var(--cashier-surface-2);
+    color: var(--cashier-emerald);
+    font-size: 9.5px;
+    font-weight: 750;
+    text-decoration: none;
+}
+.cashier-wallet-install-link:hover { border-color: var(--cashier-emerald-line); background: var(--cashier-emerald-bg); }
+
+.cashier-wallet-fee {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 3px 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--cashier-emerald-line);
+    border-radius: 9px;
+    background: var(--cashier-emerald-bg);
+}
+.cashier-wallet-fee[hidden] { display: none; }
+.cashier-wallet-fee-label { color: #86efac; font-size: 9.5px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.cashier-wallet-fee-value { color: var(--cashier-text); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cashier-wallet-fee-note { grid-column: 1 / -1; color: #78a98a; font-size: 9px; line-height: 1.4; }
+
+.cashier-withdraw-wallet { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.cashier-withdraw-wallet-btn {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 7px;
+    min-height: 31px;
+    padding: 5px 9px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 7px;
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text-soft);
+    font: inherit;
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.cashier-withdraw-wallet-btn svg { width: 15px; height: 15px; fill: none; stroke: var(--cashier-emerald); stroke-width: 1.7; }
+.cashier-withdraw-wallet-btn:hover:not(:disabled) { border-color: var(--cashier-emerald-line); background: var(--cashier-emerald-bg); color: var(--cashier-text); }
+.cashier-withdraw-wallet-btn:disabled { opacity: .55; cursor: not-allowed; }
+.cashier-withdraw-wallet-btn[hidden] { display: none; }
+.cashier-withdraw-wallet-status { margin: 0; color: var(--cashier-muted); font-size: 9.5px; line-height: 1.45; }
+.cashier-withdraw-wallet-status[hidden] { display: none; }
+.cashier-withdraw-wallet-status.is-error { color: #fca5a5; }
+.cashier-withdraw-wallet-status.is-success { color: #86efac; }
+.cashier-withdraw-wallet-status a { color: inherit; font-weight: 750; text-decoration: underline; text-underline-offset: 2px; }

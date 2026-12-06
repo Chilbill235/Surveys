@@ -525,3 +525,504 @@
     .casino-baccarat { gap: 12px; }
     .casino-baccarat-hand { min-width: 130px; }
 }
+
+/* Idle state for a game stage before the first round. */
+.casino-idle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    width: 100%;
+    padding: clamp(16px, 3vw, 28px);
+    text-align: center;
+}
+.casino-idle-art {
+    width: min(46%, 150px);
+    aspect-ratio: 1;
+    filter: drop-shadow(0 18px 32px rgba(0, 0, 0, 0.45));
+}
+.casino-idle-art svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.casino-idle-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 34ch;
+}
+.casino-idle-copy strong {
+    color: var(--heading);
+    font-size: var(--step-0);
+    font-weight: 800;
+}
+.casino-idle-copy span {
+    color: var(--muted);
+    font-size: var(--step--1);
+    line-height: 1.5;
+}
+.casino-idle-copy b {
+    color: var(--accent);
+}
+
+/* ============================================================
+   Provably fair page
+   ============================================================ */
+
+.fairness-shell {
+    width: min(1120px, calc(100% - 40px));
+    margin-inline: auto;
+    padding: clamp(20px, 3vw, 34px) 0 clamp(56px, 7vw, 88px);
+    display: flex;
+    flex-direction: column;
+    gap: clamp(28px, 4vw, 46px);
+}
+
+.fairness-hero {
+    position: relative;
+    align-items: center;
+    gap: clamp(24px, 4vw, 48px);
+    padding: clamp(26px, 4vw, 52px);
+    border-radius: 22px;
+    overflow: hidden;
+}
+
+.fairness-hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    background-size: 46px 46px;
+    mask-image: radial-gradient(70% 90% at 80% 20%, #000 0%, transparent 75%);
+}
+
+.fairness-hero-content { position: relative; z-index: 1; }
+.fairness-hero .eyebrow { display: inline-flex; align-items: center; gap: 8px; }
+
+.fairness-hero h1 {
+    font-size: clamp(2.1rem, 4.4vw, 3.5rem);
+    line-height: 1.02;
+}
+
+.fairness-hero-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+}
+
+.fairness-hero-points span {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 7px 13px;
+    border: 1px solid rgb(52 211 153 / 0.26);
+    border-radius: 999px;
+    background: rgb(52 211 153 / 0.08);
+    color: #94a3b8;
+    font-size: var(--step--1, 0.85rem);
+}
+
+.fairness-hero-points strong {
+    color: #34d399;
+    font-size: 1rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+}
+
+.fairness-hero-visual { position: relative; z-index: 1; }
+
+.fairness-workbench {
+    padding: clamp(18px, 3vw, 30px);
+    border: 1px solid color-mix(in srgb, #34d399 20%, var(--border, #263244));
+    border-radius: 20px;
+    background:
+        radial-gradient(40rem 16rem at 0% 0%, rgb(52 211 153 / 0.09), transparent 70%),
+        var(--surface, #0f172a);
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.32);
+}
+
+.fairness-workbench-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 20px;
+}
+
+.fairness-workbench-head h2 {
+    margin: 4px 0 8px;
+    font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+    letter-spacing: -0.02em;
+}
+
+.fairness-workbench-lead {
+    max-width: 62ch;
+    margin: 0;
+    color: var(--muted, #94a3b8);
+    font-size: var(--step--1, 0.85rem);
+    line-height: 1.6;
+}
+
+.fairness-workbench-link {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 15px;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    border-radius: 999px;
+    color: #e2e8f0;
+    background: rgb(255 255 255 / 0.04);
+    font-size: var(--step--1, 0.85rem);
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.fairness-workbench-link:hover {
+    border-color: #34d399;
+    color: #34d399;
+}
+
+#fairness-verifier-mount {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+#fairness-verifier-mount .fairness-panel { padding: 0; }
+
+.fairness-section-head { margin-bottom: 22px; }
+
+.fairness-section-head h2 {
+    margin: 0 0 10px;
+    font-size: clamp(1.3rem, 2.2vw, 1.7rem);
+}
+
+.fairness-section-head .fairness-section-lead { margin: 0; }
+
+.fairness-cta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: clamp(26px, 4vw, 44px);
+    text-align: center;
+    border: 1px solid var(--line, #263244);
+    border-radius: 20px;
+    background:
+        radial-gradient(30rem 14rem at 50% 0%, rgb(52 211 153 / 0.12), transparent 70%),
+        var(--surface, #0f172a);
+}
+
+.fairness-cta h2 { margin: 0 0 8px; }
+.fairness-cta .fairness-section-lead { max-width: 60ch; margin: 0 0 20px; }
+.fairness-cta .button { width: min(300px, 100%); }
+
+.fairness-games-grid {
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+    margin-top: 0;
+}
+
+.fairness-game-card {
+    gap: 8px;
+    padding: 20px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 60%), var(--surface, #0f172a);
+}
+
+.fairness-game-card h3 { font-size: var(--step-0, 1rem); }
+
+.fairness-game-card code {
+    margin-top: 4px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 0.72rem;
+}
+
+/* The proof sheet: a right-hand sheet on desktop, a bottom sheet on a phone.
+   Centred, the old dialog floated in the middle of the page with a band of the
+   game visible above and below it, which made a proof read as a pop-up thrown
+   over the game rather than as a panel that belongs to it. */
+@media (min-width: 900px) {
+    .fairness-dialog {
+        width: min(560px, 44vw);
+        max-width: 560px;
+        height: 100dvh;
+        max-height: 100dvh;
+        margin: 0 0 0 auto;
+        border-right: 0;
+        border-radius: 22px 0 0 22px;
+        animation: fairness-slide .22s var(--ease, ease);
+    }
+
+    .fairness-modal { height: 100dvh; max-height: 100dvh; }
+    .fairness-modal-body { flex: 1 1 auto; }
+}
+
+@keyframes fairness-slide {
+    from { opacity: 0; transform: translateX(28px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 640px) {
+    .fairness-dialog {
+        width: 100%;
+        max-width: 100%;
+        max-height: 92dvh;
+        margin: auto 0 0;
+        border-radius: 22px 22px 0 0;
+    }
+
+    .fairness-modal { max-height: 92dvh; }
+    .fairness-panel { padding: 14px 14px 20px; }
+    .fairness-modal-head { padding: 14px 16px; }
+    .fairness-workbench-head { flex-direction: column; }
+    .fairness-workbench-link { align-self: flex-start; }
+
+    /* Three equal columns instead of three equal shares of one row: the labels are
+       longer than one third of a phone's card, and "Recent rounds" ran past the
+       card's right edge. Wrapped onto two lines, all three stay inside it. */
+    .fairness-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 3px;
+        padding: 3px;
+    }
+
+    .fairness-tabs button {
+        padding: 8px 4px;
+        font-size: 0.7rem;
+        line-height: 1.2;
+        white-space: normal;
+    }
+    .fairness-shell { width: calc(100% - 24px); }
+    .fairness-hero { padding: 22px 18px; }
+    .fairness-hero-visual { display: none; }
+}
+
+.fairness-modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background:
+        radial-gradient(24rem 10rem at 0% 0%, rgb(52 211 153 / 0.18), transparent 65%),
+        color-mix(in srgb, var(--surface, #0f172a) 94%, #000);
+    backdrop-filter: blur(10px);
+}
+
+.fairness-tabs button { white-space: nowrap; }
+
+/* Rounds: each row is a proof and a pair of actions, so opening one and
+   copying its number are both one tap away instead of a modal trip. */
+.fairness-rounds-hint {
+    margin: 0 0 12px;
+    color: var(--muted, #94a3b8);
+    font-size: var(--step--2, 0.72rem);
+    line-height: 1.5;
+}
+
+.fairness-round-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 6px 6px 4px;
+    border: 1px solid var(--border, #263244);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.022), transparent 70%), var(--surface-2, #0b1220);
+    transition: border-color .14s var(--ease, ease);
+}
+
+.fairness-round-row:focus-within,
+.fairness-round-row:hover {
+    border-color: color-mix(in srgb, #34d399 45%, var(--border, #263244));
+}
+
+.fairness-round-row .fairness-round {
+    flex: 1 1 220px;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    background: transparent;
+}
+
+.fairness-round-row .fairness-round:hover,
+.fairness-round-row .fairness-round:focus-visible {
+    transform: none;
+    border: 0;
+    outline: 0;
+    background: transparent;
+}
+
+.fairness-round-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fairness-round-open,
+.fairness-round-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 0 11px;
+    border: 1px solid var(--border, #263244);
+    border-radius: 9px;
+    color: #cbd5e1;
+    background: var(--surface, #0f172a);
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.fairness-round-open:hover,
+.fairness-round-copy:hover {
+    border-color: #34d399;
+    color: #34d399;
+}
+
+.fairness-round-open:focus-visible,
+.fairness-round-copy:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
+
+.fairness-panel-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 13px 15px;
+    border: 1px solid rgb(52 211 153 / 0.3);
+    border-radius: 12px;
+    background: rgb(52 211 153 / 0.07);
+    color: #34d399;
+    font-size: var(--step--1, 0.85rem);
+    font-weight: 800;
+    text-decoration: none;
+}
+
+.fairness-panel-link:hover { background: rgb(52 211 153 / 0.12); }
+.fairness-panel-link span:last-child { color: var(--heading, #e2e8f0); font-weight: 700; }
+
+@media (max-width: 560px) {
+    .fairness-round-row { align-items: stretch; }
+    .fairness-round-actions { flex: 1 1 100%; justify-content: flex-end; }
+    .fairness-round-open,
+    .fairness-round-copy { flex: 1 1 0; }
+}
+
+.fairness-toast { font-size: var(--step--1, 0.85rem); }
+
+/* --------------------------------------------------------------------------
+   The verify path, above the workbench panel
+   Three things a reader does: load a round, read the recomputed proof, share it.
+   The stylesheet had the sections but no statement of the order, so the page read
+   as a stack of forms. This is a numbered strip that says the order once.
+   -------------------------------------------------------------------------- */
+.fairness-path {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+}
+
+.fairness-path li {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid rgb(148 163 184 / 0.14);
+    border-radius: 16px;
+    background: rgb(11 16 23 / 0.55);
+}
+
+.fairness-path-num {
+    display: grid;
+    flex: 0 0 30px;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: rgb(16 185 129 / 0.14);
+    color: #34d399;
+    font-size: 0.86rem;
+    font-weight: 900;
+}
+
+.fairness-path strong {
+    display: block;
+    color: #eef4ff;
+    font-size: 0.92rem;
+    line-height: 1.3;
+}
+
+.fairness-path p {
+    margin: 4px 0 0;
+    color: #9fb0c4;
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+/* The workbench: a wider, calmer reading column for the verify form, and larger
+   controls, because fetching a round by its number is the first thing most readers
+   do and the field was the smallest thing on the page. */
+.fairness-workbench {
+    padding: 26px;
+    border-radius: 24px;
+}
+
+.fairness-workbench-lead {
+    max-width: 64ch;
+    line-height: 1.65;
+}
+
+.fairness-field input,
+.fairness-field select {
+    min-height: 46px;
+    font-size: 0.95rem;
+}
+
+.fairness-actions .button {
+    min-height: 46px;
+}
+
+/* Recent rounds read as rows of a list, not as a wall of hashes: the hash is
+   small and wraps, and the badge stays on the right of every row. */
+.fairness-round-row {
+    align-items: center;
+}
+
+.fairness-round-badge {
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+@media (max-width: 760px) {
+    .fairness-path {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fairness-path li {
+        padding: 13px;
+    }
+
+    .fairness-workbench {
+        padding: 18px;
+    }
+}

@@ -2,43 +2,62 @@ const pool = require('../config/db');
 const { formatUsd } = require('./money');
 const {
     getUserLevelInfo,
-    getTierConfig,
-    calculateRakeback,
+    getLevelReward,
     ensureTables: ensureLevelTables
 } = require('./levels');
 
+// Each rakeback product is a slice of the level's Rewards Share. The four slices add up to
+// 100%, so a wager contributes its full rewards share across the products rather than four
+// independent copies of it. Each product also looks at its own time window instead of the
+// whole account history, which is what keeps the daily, weekly and monthly figures distinct:
+// a daily card can only ever see the last 24 hours, a weekly card the last 7 days, and a
+// monthly card the last 30 days. A first-time claim is therefore based on that window, not
+// on every bet the account has ever placed.
 const REWARD_CONFIG = {
     daily_reload: {
         label: 'Daily Reload',
-        cooldownMs: 24 * 3600 * 1000,
-        baseAmount: 0.05
+        subtitle: 'Every day, from your level.',
+        cooldownMs: 24 * 3600 * 1000
     },
     level_rewards: {
         label: 'Level Rewards',
-        cooldownMs: 0,
-        rate: 0.01
+        subtitle: 'Every level you reach pays.',
+        cooldownMs: 0
     },
     instant_rakeback: {
         label: 'Instant Rakeback',
+        subtitle: 'Claim it any time.',
         cooldownMs: 0,
-        rate: 0.02
+        share: 0.20,
+        windowMs: 30 * 24 * 3600 * 1000,
+        windowLabel: 'Last 30 days'
     },
     daily_rakeback: {
         label: 'Daily Rakeback',
+        subtitle: 'Claim once every 24 hours.',
         cooldownMs: 24 * 3600 * 1000,
-        rate: 0.015
+        share: 0.30,
+        windowMs: 24 * 3600 * 1000,
+        windowLabel: 'Last 24 hours'
     },
     weekly_rakeback: {
         label: 'Weekly Rakeback',
+        subtitle: 'Claim once every 7 days.',
         cooldownMs: 7 * 24 * 3600 * 1000,
-        rate: 0.02
+        share: 0.25,
+        windowMs: 7 * 24 * 3600 * 1000,
+        windowLabel: 'Last 7 days'
     },
     monthly_rakeback: {
         label: 'Monthly Rakeback',
+        subtitle: 'Claim once every 30 days.',
         cooldownMs: 30 * 24 * 3600 * 1000,
-        rate: 0.025
+        share: 0.25,
+        windowMs: 30 * 24 * 3600 * 1000,
+        windowLabel: 'Last 30 days'
     }
 };
+const MIN_RAKEBACK_CLAIM = 0.01;
 
 const RAKEBACK_TYPES = ['instant_rakeback', 'daily_rakeback', 'weekly_rakeback', 'monthly_rakeback'];
 
@@ -54,10 +73,15 @@ async function ensureTables() {
                     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
                     reward_type VARCHAR(32) NOT NULL,
                     amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+                    level INTEGER,
                     claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
+                ALTER TABLE reward_claims ADD COLUMN IF NOT EXISTS level INTEGER;
                 CREATE INDEX IF NOT EXISTS reward_claims_user_type_idx
                     ON reward_claims (user_id, reward_type, claimed_at DESC);
+                CREATE UNIQUE INDEX IF NOT EXISTS reward_claims_user_level_idx
+                    ON reward_claims (user_id, level)
+                    WHERE level IS NOT NULL;
 
                 CREATE TABLE IF NOT EXISTS rakeback_schedules (
                     id BIGSERIAL PRIMARY KEY,
@@ -149,13 +173,16 @@ async function getOrCreateRakebackSchedule(client, userId, rewardType, now = new
     return res.rows[0];
 }
 
+// Rakeback is a share of what a player *wagered*, not of withdrawals, tips or
+// conversions. It used to read balance_transactions, so a player who never withdrew
+// accrued nothing no matter how much they played (and a big withdrawal paid rakeback).
+// Every settled game writes to casino_bets -- including blackjack and auto roulette -- so
+// that table is the single source of truth for wager volume.
 async function calculateWageredVolume(client, userId, since) {
     const res = await client.query(
-        `SELECT COALESCE(SUM(amount), 0) AS total
-           FROM balance_transactions
+        `SELECT COALESCE(SUM(bet), 0) AS total
+           FROM casino_bets
           WHERE user_id = $1
-            AND amount < 0
-            AND transaction_type IN ('conversion', 'withdrawal', 'tip_sent', 'adjustment')
             AND created_at > $2`,
         [userId, since]
     );
@@ -188,133 +215,86 @@ async function computeRewardsState(client, userId) {
     }
 
     const userInfo = await getUserLevelInfo(userId);
+    if (!userInfo) return [];
+
+    // Level Rewards pay every level reached since the last level claim. Recording the
+    // highest claimed level is what prevents a replay, while summing the skipped levels
+    // means a player who jumps several levels still receives all of them.
+    const claimedRes = await client.query(
+        `SELECT COALESCE(MAX(level), 0) AS claimed_level
+           FROM reward_claims
+          WHERE user_id = $1 AND level IS NOT NULL`,
+        [userId]
+    );
+    const claimedLevel = Number(claimedRes.rows[0]?.claimed_level || 0);
+
     const now = Date.now();
     const items = [];
 
     for (const [type, cfg] of Object.entries(REWARD_CONFIG)) {
         const lastClaimed = lastClaims.get(type) || null;
         const lastMs = lastClaimed ? lastClaimed.getTime() : 0;
+        const elapsedMs = lastMs > 0 ? Math.max(0, now - lastMs) : Infinity;
+        const remainingMs = cfg.cooldownMs > 0 && Number.isFinite(elapsedMs)
+            ? Math.max(0, cfg.cooldownMs - elapsedMs)
+            : 0;
 
-        let nextClaimMs = 0;
-        let remainingMs = 0;
         let pending = 0;
         let claimable = false;
-        let nextClaimAt = null;
-        let schedule = null;
-        let periodEnd = null;
+        let itemWindow = null;
 
         if (type === 'daily_reload') {
-            // Daily reload: available once per 24h. `nextClaimAt` is always derived from
-            // the same value as `remainingMs`, so the API can never say "20 hours to go"
-            // while also saying there is no next claim time.
-            nextClaimMs = cfg.cooldownMs > 0 && lastMs > 0 ? lastMs + cfg.cooldownMs : 0;
-            remainingMs = Math.max(0, nextClaimMs - now);
-            pending = remainingMs === 0 ? cfg.baseAmount : 0;
-            claimable = pending > 0;
-            if (remainingMs > 0) {
-                nextClaimAt = new Date(nextClaimMs).toISOString();
-                periodEnd = nextClaimAt;
-            }
+            // The card always shows what the next claim is worth. A countdown replaces the
+            // button, not the amount, so a reload never reads as $0.00 while cooling down.
+            pending = toMoney(userInfo.dailyReload || 0);
+            claimable = pending > 0 && remainingMs === 0;
         } else if (type === 'level_rewards') {
-            // Level rewards accrue from the XP earned since the previous level-reward claim,
-            // not from lifetime XP. Reading lifetime XP here made the same amount claimable
-            // over and over: the claim row was written but the next calculation still saw
-            // the full lifetime total. Level-up bonus rows are excluded so the bonus cannot
-            // generate more bonus XP.
-            if (userInfo) {
-                const since = lastClaimed || new Date(0);
-                const xpRes = await client.query(
-                    `SELECT COALESCE(SUM(amount), 0) AS total
-                       FROM xp_transactions
-                      WHERE user_id = $1
-                        AND created_at > $2
-                        AND source <> 'level_up_bonus'`,
-                    [userId, since]
-                );
-                const earnedXp = Math.max(0, Number(xpRes.rows[0]?.total || 0));
-                const tierMultiplier = userInfo.tierConfig?.rakebackMultiplier || 1.0;
-                pending = toMoney(earnedXp * cfg.rate * tierMultiplier / 100000);
-            }
-            claimable = pending > 0;
-        } else if (type === 'instant_rakeback') {
-            // Instant rakeback is the one rakeback type with no schedule row: it accrues
-            // from wagers since the previous instant claim and is always claimable as soon
-            // as it is worth anything. It used to fall into the schedule branch below,
-            // which returned no schedule for this type and therefore reported zero forever.
-            const since = lastClaimed || new Date(0);
-            const volume = await calculateWageredVolume(client, userId, since);
-            pending = toMoney(await calculateRakeback(userId, type, volume));
-            claimable = pending > 0;
-        } else if (RAKEBACK_TYPES.includes(type)) {
-            // Rakeback rewards: based on wagered volume during period
-            schedule = await getOrCreateRakebackSchedule(client, userId, type);
-            if (schedule) {
-                const endMs = new Date(schedule.period_end).getTime();
-                periodEnd = toIsoOrNull(schedule.period_end);
-
-                if (schedule.status === 'claimed') {
-                    // Already claimed this period. The next chance is when the period ends.
-                    pending = toMoney(schedule.claimed_amount);
-                    claimable = false;
-                    remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - now) : 0;
-                    nextClaimAt = remainingMs > 0 ? periodEnd : null;
-                } else if (schedule.status === 'calculated') {
-                    // Calculated and waiting for the user. This is claimable now; the period
-                    // end is informational only, and showing a countdown instead would hide
-                    // the button for money the API already says can be claimed.
-                    pending = toMoney(schedule.calculated_amount);
-                    claimable = pending > 0;
-                } else {
-                    // Need to calculate
-                    const since = new Date(schedule.period_start);
-                    const volume = await calculateWageredVolume(client, userId, since);
-                    pending = toMoney(await calculateRakeback(userId, type, volume));
-                    claimable = false;
-                    remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - now) : 0;
-                    nextClaimAt = remainingMs > 0 ? periodEnd : null;
-
-                    // Update schedule with calculated amount
-                    await client.query(
-                        `UPDATE rakeback_schedules
-                            SET wagered_volume = $1, calculated_amount = $2, status = 'calculated'
-                          WHERE id = $3`,
-                        [volume, pending, schedule.id]
-                    );
+            if (userInfo.level > claimedLevel) {
+                for (let level = Math.max(1, claimedLevel + 1); level <= userInfo.level; level += 1) {
+                    pending += getLevelReward(level);
                 }
+                pending = toMoney(pending);
+                claimable = pending > 0;
             }
-        } else {
-            // Fallback for any other types
-            const since = lastClaimed ? lastClaimed : new Date(0);
-            const volRes = await client.query(
-                `SELECT COALESCE(SUM(amount), 0) AS total
-                   FROM balance_transactions
-                  WHERE user_id = $1
-                    AND amount > 0
-                    AND transaction_type IN ('conversion', 'deposit')
-                    AND created_at > $2`,
-                [userId, since]
-            );
-            const volume = Number(volRes.rows[0]?.total || 0);
-            pending = toMoney(volume * cfg.rate);
-            claimable = pending > 0;
+        } else if (RAKEBACK_TYPES.includes(type)) {
+            // Each product accrues over its own window, capped by the previous claim of the
+            // same product. Using the same lifetime volume for every card was why daily,
+            // weekly and monthly could display an identical figure; the window is the part
+            // that makes the cadence real.
+            const dayMs = 24 * 3600 * 1000;
+            const windowMs = Number(cfg.windowMs) || 30 * dayMs;
+            const windowStart = Math.max(lastMs || 0, now - windowMs);
+            const since = new Date(windowStart);
+            const volume = await calculateWageredVolume(client, userId, since);
+            const share = Math.max(0, Number(userInfo.rewardsShare) || 0) / 100;
+            const rate = 0.01 * share * Number(cfg.share || 0);
+            pending = toMoney(volume * rate);
+            claimable = pending >= MIN_RAKEBACK_CLAIM && remainingMs === 0;
+            itemWindow = {
+                windowStart: since.toISOString(),
+                windowEnd: new Date(now).toISOString(),
+                windowLabel: cfg.windowLabel || '',
+                wageredVolume: toMoney(volume),
+                ratePercent: toMoney(rate * 100)
+            };
         }
 
-        // Only include optional fields when they actually apply. A `null` nextClaimAt or
-        // scheduleId is not information -- it is a missing value -- and returning it made
-        // the payload look broken for rewards that have no cooldown or no schedule row.
         const item = {
             type,
             label: cfg.label,
+            subtitle: cfg.subtitle,
             pending,
-            claimable,
-            remainingMs
+            amount: pending,
+            claimable: claimable && pending > 0,
+            remainingMs,
+            cooldownMs: cfg.cooldownMs
         };
-        if (nextClaimAt) item.nextClaimAt = nextClaimAt;
-        if (periodEnd) item.periodEnd = periodEnd;
-        if (schedule) {
-            item.scheduleId = schedule.id;
-            item.scheduleStatus = schedule.status;
+        if (lastClaimed) item.lastClaimedAt = lastClaimed.toISOString();
+        if (remainingMs > 0 && lastMs > 0) {
+            item.nextClaimAt = new Date(lastMs + cfg.cooldownMs).toISOString();
         }
+        if (type === 'level_rewards') item.level = userInfo.level;
+        if (itemWindow) Object.assign(item, itemWindow);
         items.push(item);
     }
 
@@ -375,9 +355,11 @@ async function claimUserReward(userId, rewardType) {
             [target.pending, userId]
         );
 
+        const claimLevel = rewardType === 'level_rewards' ? Number(target.level) || null : null;
         await client.query(
-            'INSERT INTO reward_claims (user_id, reward_type, amount) VALUES ($1, $2, $3)',
-            [userId, rewardType, target.pending]
+            `INSERT INTO reward_claims (user_id, reward_type, amount, level)
+             VALUES ($1, $2, $3, $4)`,
+            [userId, rewardType, target.pending, claimLevel]
         );
 
         await client.query(

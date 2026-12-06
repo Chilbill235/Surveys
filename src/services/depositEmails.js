@@ -48,9 +48,9 @@ function historyUrl() {
     return root ? `${root}/history` : null;
 }
 
-function offersUrl() {
+function accountUrl() {
     const root = siteUrl();
-    return root ? `${root}/offers` : null;
+    return root ? `${root}/account` : null;
 }
 
 /**
@@ -63,7 +63,7 @@ function offersUrl() {
  */
 function depositLinkBlocks() {
     return [
-        ...(offersUrl() ? [{ type: 'link', label: 'Open your deposit page:', url: offersUrl() }] : []),
+        ...(accountUrl() ? [{ type: 'link', label: 'Open your account:', url: accountUrl() }] : []),
         ...(historyUrl() ? [{ type: 'link', label: 'Or your deposit history:', url: historyUrl() }] : [])
     ];
 }
@@ -208,7 +208,6 @@ async function sendDepositInstructionsEmail({
     ];
 
     const history = historyUrl();
-    const offers = offersUrl();
 
     return sendEmail({
         to: addressee,
@@ -255,7 +254,7 @@ async function sendDepositConfirmedEmail({
     if (balanceLine) items.push({ label: 'New balance', value: balanceLine });
     if (reference) items.push({ label: 'Reference', value: String(reference) });
 
-    const offers = offersUrl();
+    const account = accountUrl();
     const history = historyUrl();
     // Built once and passed to both renderers, rather than written out twice as inline
     // arrays. A receipt is the document a user is most likely to come back to, so the two
@@ -273,7 +272,7 @@ async function sendDepositConfirmedEmail({
         text: renderEmailText({
             intro: `Your deposit of ${money || 'an unknown amount'} has arrived and has been added to your balance.`,
             blocks,
-            action: offers ? { label: 'Complete an offer', url: offers } : null,
+            action: account ? { label: 'Play now', url: account } : null,
             footnote: 'Funds are available to withdraw immediately. If this deposit is not one you recognise, contact support.'
         }),
         html: renderEmail({
@@ -281,7 +280,7 @@ async function sendDepositConfirmedEmail({
             heading: 'Deposit received',
             intro: `Your deposit of ${money || 'an unknown amount'} has arrived and is now part of your balance.`,
             blocks,
-            action: offers ? { label: 'Complete an offer', url: offers } : null,
+            action: account ? { label: 'Play now', url: account } : null,
             footnote: 'Funds are available to withdraw immediately. If this deposit is not one you recognise, contact support.'
         })
     });
@@ -318,7 +317,7 @@ async function sendDepositFailedEmail({ to, amount, method, reason, expired }) {
     const items = [{ label: 'Amount', value: money || 'Unknown' }];
     if (method) items.push({ label: 'Method', value: method });
 
-    const offers = offersUrl();
+    const account = accountUrl();
     // One `blocks` for both renderers. The money line is the only part of this message that
     // is about the user rather than the fault, and it is the part a user who thinks the
     // platform took their money will look for first.
@@ -328,7 +327,7 @@ async function sendDepositFailedEmail({ to, amount, method, reason, expired }) {
         { type: 'callout', tone: 'neutral', text:
             'If you sent funds for this deposit, they were not credited to your account. Check your wallet or ' +
             'contact support with the transaction hash and we will help you recover them.' },
-        ...(offers ? [{ type: 'link', label: 'Start a new deposit:', url: offers }] : [])
+        ...(account ? [{ type: 'link', label: 'Return to your account:', url: account }] : [])
     ];
 
     return sendEmail({
@@ -339,7 +338,7 @@ async function sendDepositFailedEmail({ to, amount, method, reason, expired }) {
         text: renderEmailText({
             intro: `Your deposit of ${money || 'an unknown amount'} could not be completed, so nothing was added to your balance.`,
             blocks,
-            action: offers ? { label: 'Start a new deposit', url: offers } : null,
+            action: account ? { label: 'Return to your account', url: account } : null,
             footnote: 'If you did not attempt this deposit, no action is needed and nothing was taken from your account.'
         }),
         html: renderEmail({
@@ -347,7 +346,7 @@ async function sendDepositFailedEmail({ to, amount, method, reason, expired }) {
             heading: 'Deposit did not complete',
             intro: `Your deposit of ${money || 'an unknown amount'} could not be completed, so nothing was added to your balance.`,
             blocks,
-            action: offers ? { label: 'Start a new deposit', url: offers } : null,
+            action: account ? { label: 'Return to your account', url: account } : null,
             footnote: 'If you did not attempt this deposit, no action is needed and nothing was taken from your account.'
         })
     });

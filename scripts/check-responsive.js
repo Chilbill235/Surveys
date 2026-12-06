@@ -213,6 +213,9 @@ function competingRules(rules, selector, property, environment, target) {
     const found = [];
     for (const rule of rules) {
         if (rule.selector === selector) continue;
+        if (rule.selector.includes('::')) continue;
+        const conditions = rule.selector.match(/(\[[^\]]+\]|:(?!:)[a-z-]+(?:\([^)]*\))?)/g) || [];
+        if (conditions.some((condition) => !selector.includes(condition))) continue;
         if (!rule.media.every((condition) => matchesCondition(condition, environment))) continue;
         if (rule.specificity < target.specificity) continue;
 
@@ -304,7 +307,6 @@ const expectations = [
     ['phone', '.offer-card', 'grid-template-areas', { 'phone 430 (large)': "'top top' 'title title' 'blurb blurb' 'reward start'", 'laptop 1280': undefined }],
     // The blurb must be given its own area on mobile too, or it lands in that implicit row.
     ['phone', '.offer-blurb', 'grid-area', { 'phone 390 (modern)': 'blurb', 'laptop 1280': undefined }],
-    ['phone', '.offer-grid', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr)', 'laptop 1280': 'repeat(3, minmax(0, 1fr))', 'wide 1920': 'repeat(4, minmax(0, 1fr))' }],
     // The base .dialog must state inset/margin explicitly. The `* { margin: 0 }` reset
     // overrides the UA's `dialog:modal` centring, which is what left dialogs pinned to
     // the top-left corner. So `auto` / `0` here are load-bearing, not a restatement of
@@ -361,10 +363,8 @@ const expectations = [
     // reads as a mistake, and 30px at 320px, which reads as a different rule. The flexible track
     // first puts the pair in one right-weighted group, and the gap between the wordmark and the
     // controls is then the header's own column gap at every phone width.
-    ['phone', '.topbar', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr) auto', 'laptop 1280': 'minmax(0, 1fr) auto' }],
-    ['phone', '.topbar', 'grid-template-rows', { 'phone 390 (modern)': 'auto auto', 'laptop 1280': 'auto auto' }],
-    ['phone', '.topbar > .account-tools', 'grid-column', { 'phone 390 (modern)': '2', 'laptop 1280': '2' }],
-    ['phone', '.topbar > .live-indicator', 'grid-row', { 'laptop 1280': '1' }],
+    ['header', '.topbar', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'flex' }],
+    ['header', '.account-tools', 'margin-left', { 'phone 390 (modern)': 'auto', 'laptop 1280': 'auto' }],
 
     // The navigation sat 8px left of true centre on every width and every page that has both a
     // nav and an account cluster. `justify-self: center` centres the *margin box*, and the nav
@@ -372,7 +372,38 @@ const expectations = [
     // the last thing before the buttons. Half of it went back as a visible offset. It looked
     // centred, which is what made it survive: nothing overflows, nothing clips, and only a
     // measurement against the header's own midpoint shows it.
-    ['phone', '.header-nav', 'margin-right', { 'phone 390 (modern)': undefined, 'laptop 1280': undefined }],
+    ['header', '.topbar > .live-indicator', 'position', { 'phone 390 (modern)': 'absolute', 'laptop 1280': 'absolute' }],
+    ['header', '.topbar > .live-indicator', 'display', {
+        'phone 390 (modern)': 'none',
+        'laptop 1280': 'none'
+    }],
+    ['header', '.live-indicator', 'display', { 'wide 1920': 'inline-flex' }],
+    // The header is a single flex row now, on every page and every width.
+    //
+    // It used to be asserted as a grid here -- `minmax(0, 1fr) auto` on phones and
+    // `minmax(0, 1fr) auto auto` on laptops -- where the wallet sat in the middle column,
+    // centred. At 390px three columns stopped fitting, so the grid wrapped the Cashier
+    // button onto a second row and the bar measured 113px tall with the wordmark and the
+    // account controls on one row and a lone, centred Cashier on another. The two
+    // columns of the old assertion were the bug written down. What has to be true is that
+    // the bar never wraps: one flex row, `nowrap`, and no leftover grid template.
+    ['root header', 'body[data-page="casino"] .casino-topbar', 'display', {
+        'phone 390 (modern)': 'flex',
+        'laptop 1280': 'flex'
+    }],
+    ['root header', 'body[data-page="casino"] .casino-topbar', 'flex-wrap', {
+        'phone 390 (modern)': 'nowrap',
+        'laptop 1280': 'nowrap'
+    }],
+    ['root header', 'body[data-page="casino"] .casino-topbar', 'grid-template-columns', {
+        'phone 390 (modern)': 'none',
+        'laptop 1280': 'none'
+    }],
+    ['casino game', '.casino-stage-inner', 'grid-template-columns', {
+        'phone 390 (modern)': 'minmax(0, 1fr)',
+        'laptop 1280': 'minmax(0, 1.35fr) minmax(300px, 0.95fr)'
+    }],
+    ['casino game', '.casino-rb-cell.is-red', 'color', { 'laptop 1280': '#f8fafc' }],
 
 // The clock and the wordmark are flex siblings in `.topbar-lead`, and that container had no
   // `gap` at all: measured 0px between "09:12:55 Wed, Sep 30, 2026" and "rewardzone" at 721,
@@ -387,8 +418,12 @@ const expectations = [
   // column, which means the gap stops being load-bearing exactly where it used to be: the
   // brand is no longer a flex sibling of anything.
   // The desktop value is asserted as `flex` rather than left undefined because that is what
-  ['phone', '.topbar-lead', 'gap', { 'laptop 1280': '22px' }],
-    ['phone', '.topbar-lead', 'display', { 'phone 390 (modern)': 'contents', 'laptop 1280': 'flex' }],
+  ['header', '.topbar-lead', 'gap', {
+      'phone 390 (modern)': '7px',
+      'phone 430 (large)': '9px',
+      'laptop 1280': 'clamp(10px, 1.2vw, 18px)'
+  }],
+  ['header', '.topbar-lead', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'flex' }],
 
     // `.topbar-lead .brand`, NOT `.topbar > .brand` -- and that is now asserted rather than merely
     // written. `display: contents` dissolves the wrapper's *box*, which puts its children into the
@@ -399,8 +434,6 @@ const expectations = [
     // It was invisible because a stretched flex container still lays its children from the left,
     // and the wordmark was wanted on the left anyway. It stops being invisible the moment the
     // wordmark has to be anywhere else, and then it also has to not be stretched.
-    ['phone', '.topbar-lead .brand', 'grid-column', { 'phone 390 (modern)': '1', 'laptop 1280': undefined }],
-    ['phone', '.topbar-lead .brand', 'justify-self', { 'phone 390 (modern)': 'start', 'laptop 1280': undefined }],
 
     // The wordmark scales to the room the row has rather than switching between two sizes.
     //
@@ -421,21 +454,19 @@ const expectations = [
     // is what the cascade reports: a `clamp()` does not survive to a used value here, and pinning
     // the resolved length instead would make this line a tripwire on the `5.68` ratio for no
     // extra coverage.
-    ['phone', '.brand', 'font-size', {
-        'phone 430 (large)': 'clamp(0.69rem, calc((100vw - 359px) / 6), var(--step-1))',
-        'phone 390 (modern)': 'var(--step-0)',
-        'laptop 1280': 'var(--step-1)'
+    ['header', '.brand', 'font-size', {
+        'phone 430 (large)': '1.02rem',
+        'phone 390 (modern)': '1.02rem',
+        'laptop 1280': '1.02rem'
     }],
 
 // The clock keeps its own full-width row on a phone rather than a column of its own. It used to
 // be hidden here, and before that stacked in column 2 beside the wordmark -- measured at 320px,
 // the wordmark ran x=12..141 and the clock x=77..153, overlapping it by 64px. Nothing overflowed
 // the viewport, so no width assertion in this file caught it: overlap does not scroll.
-['phone', '.topbar-clock', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'flex' }],
+['header', '.topbar-clock', 'display', { 'phone 390 (modern)': 'none', 'laptop 1280': 'flex' }],
 // And that row has to span both columns, which is what buys it the width to hold the time and the
 // day count on one line at 320px.
-['phone', '.topbar-clock', 'grid-column', { 'phone 390 (modern)': '1 / -1', 'laptop 1280': undefined }],
-
 // Flush left inside that row, directly under the wordmark.
   //
   // This was `flex-end`, chosen so the clock's row and the account controls would share a right
@@ -455,7 +486,6 @@ const expectations = [
   // 390px, which is a different object from the compact control at the left of the desktop bar.
   // Shrink-wrapping keeps it a box and leaves the full-width track available to it, so the 320px
   // case where the two parts genuinely need the room is unaffected.
-  ['phone', '.topbar-clock', 'justify-self', { 'phone 390 (modern)': 'start', 'laptop 1280': undefined }],
 
 // The date comes BACK on a phone, and this is the assertion that says so. It was hidden here in
 // favour of a month countdown, so the phone header read `12:13 AM | 29 days left this month` where
@@ -474,8 +504,6 @@ const expectations = [
 // The status indicator moves to row 3 because the clock took row 2. It is normally absent -- a
 // signed-out visitor has nothing to be live about -- so it costs the header a row only when it is
 // actually showing.
-['phone', '.topbar > .live-indicator', 'grid-row', { 'phone 390 (modern)': '3', 'laptop 1280': '1' }],
-
     // There is no header nav on any page any more -- the links it held are in the account menu --
     // so there is nothing to hide at 720px. Asserted as absent rather than as `display: none`
     // because a rule that would hide it is a rule waiting for an element to come back.
@@ -541,11 +569,9 @@ const expectations = [
     ['phone', '.balance-block', 'text-align', { 'phone 390 (modern)': 'right', 'laptop 1280': undefined }],
     ['phone', '.home-stats', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr)', 'tablet 768': 'repeat(2, minmax(0, 1fr))' }],
     ['phone', '.catalog-heading', 'grid-template-columns', { 'tablet 768': 'minmax(0, 1fr)', 'laptop 1280': 'minmax(0, 1fr) auto' }],
-    ['phone', '.demo-panel', 'padding', { 'phone 390 (modern)': 'clamp(24px, 4vw, 36px)', 'laptop 1280': 'clamp(24px, 4vw, 36px)' }],
     ['phone', '.offer-card', 'padding', { 'phone 430 (large)': '16px', 'laptop 1280': '20px' }],
     // A narrow window on a desktop still gets the stacked layout, but keeps a cursor,
     // so it is not treated as a touch device for the touch-target rules.
-    ['narrow desktop', '.offer-grid', 'grid-template-columns', { 'narrow desktop window 700 (mouse)': 'minmax(0, 1fr)', 'laptop 1280': 'repeat(3, minmax(0, 1fr))' }],
 
     // A full-width button is the only place a label is allowed to wrap. The base button is
     // `nowrap` so a short inline button never breaks mid-word, but the primary actions carry
