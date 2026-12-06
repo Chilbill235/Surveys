@@ -491,3 +491,62 @@ body.has-action-bar {
         bottom: calc(12px + env(safe-area-inset-bottom));
     }
 }
+
+/* ==========================================================================
+   Home page on a phone
+
+   The page is inside a 12px gutter (set in ui-refresh.css), so the pieces below
+   only have to stop fighting it.
+   ========================================================================== */
+@media (max-width: 900px) {
+    /* The live-bets table carried a 420px minimum, so the Payout column sat
+       outside the card and its header was clipped to "PAY". Four columns fit. */
+    body[data-casino-home="true"] .casino-live-bets-table { min-width: 0; }
+    body[data-casino-home="true"] .casino-live-bets-table th,
+    body[data-casino-home="true"] .casino-live-bets-table td {
+        padding: 9px 6px;
+        font-size: 0.64rem;
+    }
+    body[data-casino-home="true"] .casino-live-bets-table th:last-child,
+    body[data-casino-home="true"] .casino-live-bets-table td:last-child { text-align: right; }
+
+    /* The wallet row is a full-width balance bar with the Cashier button beside it, which
+       is the right shape for a phone; only the balance needs room to truncate. */
+    body[data-casino-home="true"] .casino-topbar > .topbar-wallet .balance-cluster { min-width: 0; }
+    body[data-casino-home="true"] .casino-topbar > .topbar-wallet .balance-trigger-amount {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+/* ==========================================================================
+   Home page on a tablet
+
+   Between 601 and 900 the page was using the phone rules: both reward cards
+   stacked into 744px-wide slabs, the fairness block centred its text while the
+   icon and button sat either side of it, and the footer brand centred itself
+   while every link below stayed left.
+   ========================================================================== */
+@media (min-width: 601px) and (max-width: 900px) {
+    body[data-casino-home="true"] .casino-promos {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    body[data-casino-home="true"] .casino-fair-home-text { text-align: left; }
+    body[data-casino-home="true"] .site-footer-brand {
+        justify-items: start;
+        text-align: left;
+    }
+}
+
+/* On a tablet the fairness block stayed a row, squeezing the copy into a ~200px column
+   between the icon and the button. Below 720 it already stacks; it stacks here too. */
+@media (min-width: 721px) and (max-width: 900px) {
+    body[data-casino-home="true"] .casino-fair-home-content {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        gap: 16px;
+    }
+}

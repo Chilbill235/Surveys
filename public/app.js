@@ -2377,9 +2377,11 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     // Magic link returned from the email: read the token from the URL fragment
     // and exchange it for a session silently.
     checkMagicLinkReturn();
-    checkOAuthReturn();
-    checkOAuthError();
-    initOAuthButtons();
+    if (!checkOAuthChallenge()) {
+        checkOAuthReturn();
+        checkOAuthError();
+        initOAuthButtons();
+    }
 
     initLegalModal();
 
@@ -3282,7 +3284,14 @@ function paintDepositStatus() {
 
     const rows = lastKnownDeposits;
     if (!rows.length) return;
-    const deposit = activeDeposit.id ? rows.find((item) => item.id === activeDeposit.id) : rows[0];
+    // A permanent address shows the newest arrival that is still in flight. Falling back to
+    // `rows[0]` there would announce an old, already-credited deposit under a fresh address --
+    // and when nothing has arrived yet, the note correctly stays on "waiting".
+    const deposit = activeDeposit.id
+        ? rows.find((item) => item.id === activeDeposit.id)
+        : activeDeposit.permanent
+            ? rows.find((item) => item.status === 'pending' || item.status === 'confirming')
+            : rows[0];
     if (!deposit) return;
 
     const status = String(deposit.status || '').toLowerCase();
@@ -5996,6 +6005,150 @@ async function exchangeMagicLink(token) {
  * history. The `next` path travels beside it, and is applied through `ReturnUrl` because
  * that is what `session-gate` already reads when `completeSignIn` decides where to go.
  */
+let oauthChallengeToken = '';
+
+/** Carries a post-sign-in destination through as `ReturnUrl`, which `completeSignIn` reads. */
+function applyOAuthNext(next) {
+    if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('ReturnUrl', next);
+    window.history.replaceState(null, '', url.toString());
+}
+
+/**
+ * Shows the authenticator step when a provider sign-in came back with a challenge.
+ *
+ * The provider has already proved who the visitor is; what the callback withheld is the
+ * session. Everything else in the card is hidden rather than disabled -- a password form
+ * next to a code prompt invites a second, competing sign-in -- and the challenge itself is
+ * stripped from the URL exactly like the session token is.
+ */
+function checkOAuthChallenge() {
+    const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    if (!hash) return false;
+    const params = new URLSearchParams(hash);
+    const challenge = params.get('twofactor');
+    if (!challenge) return false;
+    const provider = params.get('provider') || '';
+    const next = params.get('next');
+
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    oauthChallengeToken = challenge;
+    applyOAuthNext(next);
+
+    const panel = document.getElementById('oauth-2fa-panel');
+    const form = document.getElementById('account-form');
+    if (!panel || !form) return false;
+
+    form.classList.add('is-oauth-2fa');
+    panel.hidden = false;
+
+    const providerName = document.getElementById('oauth-2fa-provider');
+    if (providerName) {
+        providerName.textContent = provider === 'x' ? 'X' : provider === 'google' ? 'Google' : 'your provider';
+    }
+
+    const input = document.getElementById('oauth-2fa-code');
+    const submit = document.getElementById('oauth-2fa-submit');
+    const cancel = document.getElementById('oauth-2fa-cancel');
+
+    if (submit && submit.dataset.oauthBound !== '1') {
+        submit.dataset.oauthBound = '1';
+        submit.addEventListener('click', submitOAuthChallenge);
+    }
+    if (cancel && cancel.dataset.oauthBound !== '1') {
+        cancel.dataset.oauthBound = '1';
+        cancel.addEventListener('click', cancelOAuthChallenge);
+    }
+    if (input && input.dataset.oauthBound !== '1') {
+        input.dataset.oauthBound = '1';
+        input.addEventListener('input', () => {
+            input.value = input.value.replace(/\D/g, '').slice(0, 6);
+        });
+        input.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            submitOAuthChallenge();
+        });
+    }
+
+    window.setTimeout(() => input?.focus(), 60);
+    return true;
+}
+
+/** Exchanges the code for the session the provider sign-in withheld. */
+async function submitOAuthChallenge() {
+    const input = document.getElementById('oauth-2fa-code');
+    const submit = document.getElementById('oauth-2fa-submit');
+    const code = String(input?.value || '').replace(/\D/g, '');
+
+    if (!oauthChallengeToken) {
+        setFormMessage('oauth-2fa-message', 'This sign-in expired. Start again.', 'error');
+        return;
+    }
+    if (code.length !== 6) {
+        setFormMessage('oauth-2fa-message', 'Enter the six-digit code from your authenticator app.', 'error');
+        input?.focus();
+        return;
+    }
+
+    if (submit) {
+        submit.disabled = true;
+        submit.textContent = 'Checking…';
+    }
+    setFormMessage('oauth-2fa-message', '');
+
+    try {
+        const data = await requestJson('/api/auth/oauth/2fa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: oauthChallengeToken, code })
+        });
+        oauthChallengeToken = '';
+        applyOAuthNext(data.nextPath);
+        completeSignIn({ token: data.token, user: data.user });
+    } catch (error) {
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+        setFormMessage('oauth-2fa-message', error.message || 'That code could not be verified.', 'error');
+        // A challenge that expired or ran out of attempts cannot recover; the only way
+        // forward is a fresh provider sign-in, so the cancel button says what it does.
+        if (!error.payload?.requiresTwoFactor) {
+            const cancel = document.getElementById('oauth-2fa-cancel');
+            if (cancel) cancel.textContent = 'Back to sign in';
+        }
+    } finally {
+        if (submit) {
+            submit.disabled = false;
+            submit.textContent = 'Verify and sign in';
+        }
+    }
+}
+
+/**
+ * Abandons the challenge and returns to the sign-in form with no session.
+ *
+ * `replace`, not a history push: Back should not land on the step that was just given up.
+ * The server-side row is deleted as well, so the challenge cannot be finished later from
+ * another tab.
+ */
+async function cancelOAuthChallenge() {
+    const challenge = oauthChallengeToken;
+    oauthChallengeToken = '';
+    if (challenge) {
+        try {
+            await fetch('/api/auth/oauth/2fa/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: challenge })
+            });
+        } catch { /* the row expires in ten minutes either way */ }
+    }
+    window.location.replace('/identity/u/login');
+}
+
 function checkOAuthReturn() {
     const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     if (!hash) return false;
@@ -10104,75 +10257,95 @@ function renderLiveActivity(deposits, withdrawals) {
  * account page and the lobby, and not on the home page or the sign-in card. Early rather
  * than throwing, because its absence is a fact about the page rather than a fault.
  */
+function walletSettingsToggle(id, label, note, icon) {
+    return [
+        '        <label class="wallet-toggle-row">',
+        '            <span class="wallet-toggle-icon" aria-hidden="true">' + icon + '</span>',
+        '            <span class="wallet-toggle-copy">',
+        '                <span class="wallet-toggle-name">' + label + '</span>',
+        '                <span class="wallet-toggle-note">' + note + '</span>',
+        '            </span>',
+        '            <span class="toggle-switch wallet-toggle-control">',
+        '                <input type="checkbox" id="' + id + '" aria-label="' + label + '">',
+        '                <span class="toggle-slider" aria-hidden="true"></span>',
+        '            </span>',
+        '        </label>'
+    ].join('\n');
+}
+
+/**
+ * One dialog, rebuilt for every page that has money on it.
+ *
+ * Three groups instead of one flat list: the cashier's defaults, how balances are drawn, and
+ * the two switches that change what a withdrawal costs you. The actions are pinned to the
+ * bottom of the panel rather than trailing the content, so on a phone they are reachable
+ * without scrolling past every setting first.
+ */
 const WALLET_SETTINGS_MARKUP = [
-    '<form class="dialog-panel" id="wallet-settings" novalidate>',
-    '    <div class="dialog-heading">',
-    '        <div>',
-    '            <p class="eyebrow">Wallet</p>',
+    '<form class="dialog-panel wallet-settings-panel" id="wallet-settings" novalidate>',
+    '    <header class="wallet-settings-head">',
+    '        <span class="wallet-settings-mark" aria-hidden="true">',
+    '            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M16.5 14.5h1.5"/></svg>',
+    '        </span>',
+    '        <div class="wallet-settings-heading">',
+    '            <p class="wallet-settings-eyebrow">Wallet</p>',
     '            <h2 id="wallet-settings-title">Wallet settings</h2>',
     '        </div>',
-    '        <button type="button" class="icon-button" id="wallet-settings-close" data-close="wallet-settings-dialog" aria-label="Close wallet settings">&times;</button>',
+    '        <button type="button" class="icon-button wallet-settings-close" id="wallet-settings-close" data-close="wallet-settings-dialog" aria-label="Close wallet settings">',
+    '            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    '        </button>',
+    '    </header>',
+    '    <p class="wallet-settings-lead">What the cashier opens on, and how your balances read. Nothing here moves money.</p>',
+    '    <div class="wallet-settings-body">',
+    '        <section class="wallet-settings-section" aria-labelledby="wallet-settings-defaults-title">',
+    '            <div class="wallet-settings-section-head">',
+    '                <h3 class="wallet-settings-section-title" id="wallet-settings-defaults-title">Cashier defaults</h3>',
+    '                <span class="wallet-settings-section-note">Pre-filled when you deposit or withdraw</span>',
+    '            </div>',
+    '            <div class="wallet-settings-grid">',
+    '                <div class="wallet-field">',
+    '                    <label class="wallet-field-label" for="wallet-default-deposit-coin">Deposit coin</label>',
+    '                    <dark-select id="wallet-default-deposit-coin" placeholder="Select coin"></dark-select>',
+    '                </div>',
+    '                <div class="wallet-field">',
+    '                    <label class="wallet-field-label" for="wallet-default-withdraw-coin">Withdrawal coin</label>',
+    '                    <dark-select id="wallet-default-withdraw-coin" placeholder="Select coin"></dark-select>',
+    '                </div>',
+    '                <div class="wallet-field">',
+    '                    <label class="wallet-field-label" for="wallet-default-network">Network</label>',
+    '                    <dark-select id="wallet-default-network" placeholder="Select coin first" disabled></dark-select>',
+    '                </div>',
+    '            </div>',
+    '            <div class="wallet-settings-rows">',
+    walletSettingsToggle('wallet-auto-copy', 'Auto-copy deposit address', 'Put the address on your clipboard as soon as it loads.', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H5.5A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15"/></svg>'),
+    '            </div>',
+    '        </section>',
+    '        <section class="wallet-settings-section" aria-labelledby="wallet-settings-display-title">',
+    '            <div class="wallet-settings-section-head">',
+    '                <h3 class="wallet-settings-section-title" id="wallet-settings-display-title">Your balance</h3>',
+    '            </div>',
+    '            <div class="wallet-settings-rows">',
+    walletSettingsToggle('wallet-hide-zero', 'Hide empty balances', 'Only list coins you actually hold.', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><path d="M4 4l16 16"/></svg>'),
+    walletSettingsToggle('wallet-show-fiat', 'Show USD value', 'Read balances in dollars instead of coin units.', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 6.5c0-2-2.2-3.5-5-3.5S7 4.5 7 6.5 9.2 10 12 10s5 1.5 5 3.5S14.8 17 12 17s-5-1.5-5-3.5"/></svg>'),
+    '            </div>',
+    '        </section>',
+    '        <section class="wallet-settings-section" aria-labelledby="wallet-settings-safety-title">',
+    '            <div class="wallet-settings-section-head">',
+    '                <h3 class="wallet-settings-section-title" id="wallet-settings-safety-title">Sound &amp; safety</h3>',
+    '            </div>',
+    '            <div class="wallet-settings-rows">',
+    walletSettingsToggle('wallet-sounds', 'Sounds', 'Play a tone when money arrives or leaves.', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>'),
+    walletSettingsToggle('wallet-require-withdrawal-code', 'Require a withdrawal code', 'Ask for a 6-digit email code before every withdrawal.', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'),
+    '            </div>',
+    '        </section>',
     '    </div>',
-    '    <p class="wallet-setting-note wallet-defaults-hint">The cashier opens on these. Nothing here moves any money.</p>',
-    '    <div class="wallet-settings-grid">',
-    '        <div class="wallet-setting-card">',
-    '            <h3>Default deposit coin</h3>',
-    '            <dark-select id="wallet-default-deposit-coin" placeholder="Select coin"></dark-select>',
+    '    <footer class="wallet-settings-foot">',
+    '        <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>',
+    '        <div class="wallet-settings-actions">',
+    '            <button type="button" class="button button-light" data-close="wallet-settings-dialog">Cancel</button>',
+    '            <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>',
     '        </div>',
-    '        <div class="wallet-setting-card">',
-    '            <h3>Default withdrawal coin</h3>',
-    '            <dark-select id="wallet-default-withdraw-coin" placeholder="Select coin"></dark-select>',
-    '        </div>',
-    '        <div class="wallet-setting-card">',
-    '            <h3>Default network</h3>',
-    '            <dark-select id="wallet-default-network" placeholder="Select coin first" disabled></dark-select>',
-    '        </div>',
-    '        <div class="wallet-setting-card wallet-setting-card-switch">',
-    '            <span class="wallet-setting-card-copy">',
-    '                <h3>Auto-copy address</h3>',
-    '                <span class="wallet-setting-note">Copy a deposit address to the clipboard as soon as it loads.</span>',
-    '            </span>',
-    '            <label class="toggle-switch">',
-    '                <input type="checkbox" id="wallet-auto-copy" aria-label="Auto-copy deposit address">',
-    '                <span class="toggle-slider" aria-hidden="true"></span>',
-    '            </label>',
-    '        </div>',
-    '    </div>',
-    '    <div class="wallet-setting-list">',
-    '        <label class="wallet-setting">',
-    '            <span class="wallet-setting-text">',
-    '                <span class="wallet-setting-name">Hide empty balances</span>',
-    '                <span class="wallet-setting-note">Only show coins you hold something of.</span>',
-    '            </span>',
-    '            <input type="checkbox" class="wallet-switch" id="wallet-hide-zero">',
-    '        </label>',
-    '        <label class="wallet-setting">',
-    '            <span class="wallet-setting-text">',
-    '                <span class="wallet-setting-name">Show USD value</span>',
-    '                <span class="wallet-setting-note">Read each crypto balance in dollars instead of its own units.</span>',
-    '            </span>',
-    '            <input type="checkbox" class="wallet-switch" id="wallet-show-fiat">',
-    '        </label>',
-    '        <label class="wallet-setting">',
-    '            <span class="wallet-setting-text">',
-    '                <span class="wallet-setting-name">Sounds</span>',
-    '                <span class="wallet-setting-note">Play a tone when money arrives or leaves.</span>',
-    '            </span>',
-    '            <input type="checkbox" class="wallet-switch" id="wallet-sounds">',
-    '        </label>',
-    '        <label class="wallet-setting">',
-    '            <span class="wallet-setting-text">',
-    '                <span class="wallet-setting-name">Require withdrawal code</span>',
-    '                <span class="wallet-setting-note">Require a 6-digit email code for every withdrawal.</span>',
-    '            </span>',
-    '            <input type="checkbox" class="wallet-switch" id="wallet-require-withdrawal-code">',
-    '        </label>',
-    '    </div>',
-    '    <p class="wallet-setting-status" id="wallet-settings-status" role="status" aria-live="polite"></p>',
-    '    <div class="dialog-actions">',
-    '        <button type="button" class="button button-light" data-close="wallet-settings-dialog">Close</button>',
-    '        <button class="button button-accent" type="submit" id="wallet-settings-save">Save settings</button>',
-    '    </div>',
+    '    </footer>',
     '</form>'
 ].join('\n');
 
@@ -10184,7 +10357,18 @@ const WALLET_SETTINGS_MARKUP = [
  * button pointing at a dialog that did not exist. Writing it once here means a page cannot offer a
  * control it does not have, and a new page gets the whole dialog by including app.js.
  */
+function walletUiAllowed() {
+    const body = document.body;
+    if (!body) return false;
+    // Money lives on the account page, the casino and the landing page. A legal document, a
+    // receipt or the sign-in card has no balance to show, so it has no balance controls and
+    // no wallet dialog either -- the dialog used to be injected on any page with an account
+    // menu, which meant Terms offered a wallet that the page could not act on.
+    return body.dataset.page === 'casino' || body.classList.contains('account-page');
+}
+
 function ensureWalletSettingsDialog() {
+    if (!walletUiAllowed()) return null;
     const existing = document.getElementById('wallet-settings-dialog');
     if (existing?.dataset.walletSettingsReady === '1') return existing;
     let dialog = existing;
@@ -10218,6 +10402,7 @@ function openWalletSettingsDialog() {
 }
 
 function initWalletSettings() {
+    if (!walletUiAllowed()) return;
     const dialog = ensureWalletSettingsDialog();
     if (getSessionToken()) loadWalletSettingsFromServer();
 
@@ -11252,10 +11437,47 @@ const cashierWalletState = {
     // The address saved in Account → Settings. It is shown in the cashier immediately
     // after linking, independently of whether a browser extension is connected in this tab.
     linkedAddress: '',
-    listenersBound: false
+    // The extension this dialog is actually talking to. `window.ethereum` is whichever wallet
+    // won the injection race, which is not necessarily the one the player connected on the
+    // Settings page; resolving once and remembering it keeps every later call -- chain id,
+    // sending, account and chain events -- on the same wallet.
+    provider: null,
+    listenersBound: false,
+    listenerProvider: null
 };
 
 const EVM_ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
+
+/**
+ * The browser wallet the deposit dialog should talk to.
+ *
+ * Settings discovers wallets through EIP-6963, and a wallet can be connected there without
+ * owning `window.ethereum` at all (or with a different extension owning it). The cashier used
+ * to test `window.ethereum` alone, so a wallet that was connected on the account page read as
+ * disconnected here and the wallet deposit UI never opened. This resolves the same set of
+ * providers Settings uses, preferring an explicit choice, then the legacy global, then the
+ * first announced wallet.
+ */
+function cashierWalletProvider() {
+    const remembered = cashierWalletState.provider;
+    if (remembered && typeof remembered.request === 'function') return remembered;
+    const legacy = window.ethereum;
+    if (legacy && typeof legacy.request === 'function') return legacy;
+    const announced = evmWalletProviders();
+    return announced.length > 0 ? announced[0].provider : null;
+}
+
+/**
+ * The linked wallet address, but only when an EVM wallet can actually sign for it.
+ *
+ * Account → Settings accepts Solana addresses too, and one linked there is a perfectly valid
+ * account link. It is not a signer for this panel, which builds EVM transactions; treating it
+ * as a connected wallet promised a flow that could never complete.
+ */
+function linkedEvmWalletAddress() {
+    const address = String(cashierWalletState.linkedAddress || '');
+    return EVM_ADDRESS_PATTERN.test(address) ? address : '';
+}
 
 function ensureWalletDepositUI() {
     const form = document.getElementById('cashier-deposit-form');
@@ -11454,7 +11676,7 @@ function syncWithdrawalWalletShortcut() {
         return;
     }
     const label = button.querySelector('[data-wallet-shortcut-label]');
-    const hasProvider = Boolean(window.ethereum && typeof window.ethereum.request === 'function');
+    const hasProvider = Boolean(cashierWalletProvider());
     if (!hasProvider) {
         button.disabled = true;
         if (label) label.textContent = 'No browser wallet detected';
@@ -11472,7 +11694,8 @@ function syncWithdrawalWalletShortcut() {
 }
 
 async function useConnectedWalletForWithdrawal() {
-    if (!window.ethereum || typeof window.ethereum.request !== 'function') {
+    const provider = cashierWalletProvider();
+    if (!provider) {
         setWithdrawalWalletStatus('No browser wallet detected. Install MetaMask, Rabby, or Coinbase Wallet, then refresh.', 'error');
         return;
     }
@@ -11486,12 +11709,13 @@ async function useConnectedWalletForWithdrawal() {
     try {
         let address = cashierWalletState.address;
         if (!address) {
-            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            const accounts = await provider.request({ method: 'eth_requestAccounts' });
             address = Array.isArray(accounts) ? accounts[0] : '';
         }
         if (!address) throw new Error('The wallet did not return an account.');
+        cashierWalletState.provider = provider;
         cashierWalletState.address = address;
-        cashierWalletState.chainId = await window.ethereum.request({ method: 'eth_chainId' }).catch(() => cashierWalletState.chainId);
+        cashierWalletState.chainId = await provider.request({ method: 'eth_chainId' }).catch(() => cashierWalletState.chainId);
         bindWalletListeners();
         paintWalletAccount();
         input.value = address;
@@ -11576,6 +11800,24 @@ function syncWalletDepositUi() {
     const walletButton = document.querySelector('[data-deposit-method="wallet"]');
     const available = !target.error;
 
+    // The reason the wallet tab is unavailable used to live only in the button's `title` and in
+    // a block inside the panel -- and the panel cannot be opened while the button is disabled,
+    // so the explanation was unreachable. It is shown next to the methods instead, where the
+    // disabled button is.
+    let methodNote = document.getElementById('cashier-deposit-method-note');
+    if (!methodNote) {
+        methodNote = document.createElement('p');
+        methodNote.id = 'cashier-deposit-method-note';
+        methodNote.className = 'cashier-wallet-unsupported';
+        document.getElementById('cashier-deposit-methods')?.after(methodNote);
+    }
+    methodNote.hidden = available;
+    methodNote.textContent = available
+        ? ''
+        : `${target.error}${cashierWalletState.linkedAddress && !linkedEvmWalletAddress()
+            ? ' Your account is linked to a Solana wallet, which this panel cannot sign for.'
+            : ''}`;
+
     if (walletButton) {
         walletButton.disabled = !available;
         walletButton.classList.toggle('is-disabled', !available);
@@ -11596,9 +11838,9 @@ function syncWalletDepositUi() {
         if (cashierWalletState.method === 'wallet') setWalletDepositMethod('address');
         return;
     }
-    const activeAddress = cashierWalletState.address || cashierWalletState.linkedAddress;
+    const activeAddress = cashierWalletState.address || linkedEvmWalletAddress();
     const isConnected = Boolean(activeAddress);
-    const hasProvider = Boolean(window.ethereum && typeof window.ethereum.request === 'function');
+    const hasProvider = Boolean(cashierWalletProvider());
     if (connectBtn) {
         // A linked address shows the amount UI, but the extension still has to be connected
         // before a transaction can be signed. Hide the button only when there is a live
@@ -11617,7 +11859,16 @@ function syncWalletDepositUi() {
     const install = document.getElementById('cashier-wallet-install');
     if (install) install.hidden = hasProvider;
     const idle = document.getElementById('cashier-wallet-idle');
-    if (idle) idle.hidden = isConnected || !hasProvider;
+    if (idle) {
+        idle.hidden = isConnected || !hasProvider;
+        // A Solana address linked on the account is real, but it cannot sign here. Saying so
+        // is the difference between "this wallet is connected" and "this wallet is the wrong
+        // kind of wallet for this panel": the first is what the old copy implied and the second
+        // is what the player needs to know.
+        idle.textContent = cashierWalletState.linkedAddress && !linkedEvmWalletAddress()
+            ? `Your account is linked to a Solana wallet (${walletAddressLabel(cashierWalletState.linkedAddress)}). This panel signs EVM coins, so connect MetaMask, Rabby, or Coinbase Wallet to deposit here — or use the Address or QR tab.`
+            : 'Connect MetaMask, Rabby, Coinbase Wallet, or any browser wallet that supports Ethereum-style networks.';
+    }
     if (isConnected) {
         paintWalletAccount();
         refreshWalletBalance();
@@ -11630,12 +11881,15 @@ function walletAddressLabel(address) {
 }
 
 function paintWalletAccount() {
-    const activeAddress = cashierWalletState.address || cashierWalletState.linkedAddress;
+    const linkedEvm = linkedEvmWalletAddress();
+    const activeAddress = cashierWalletState.address || linkedEvm;
     const addressEl = document.getElementById('cashier-wallet-address');
     if (addressEl) addressEl.textContent = activeAddress ? walletAddressLabel(activeAddress) : '—';
     const balanceEl = document.getElementById('cashier-wallet-balance');
-    if (balanceEl && !cashierWalletState.address && cashierWalletState.linkedAddress) {
+    if (balanceEl && !cashierWalletState.address && linkedEvm) {
         balanceEl.textContent = 'Linked on your account — connect it to sign';
+    } else if (balanceEl && !cashierWalletState.address && cashierWalletState.linkedAddress) {
+        balanceEl.textContent = 'Linked Solana wallet — this panel signs EVM coins';
     }
     const connectBtn = document.getElementById('cashier-wallet-connect');
     if (connectBtn && cashierWalletState.address) connectBtn.hidden = true;
@@ -11655,7 +11909,7 @@ function paintWalletSteps() {
     const connectStep = document.querySelector('[data-wallet-step="connect"]');
     const signStep = document.querySelector('[data-wallet-step="sign"]');
     const creditStep = document.querySelector('[data-wallet-step="credit"]');
-    if (connectStep) connectStep.classList.toggle('is-done', Boolean(cashierWalletState.address || cashierWalletState.linkedAddress));
+    if (connectStep) connectStep.classList.toggle('is-done', Boolean(cashierWalletState.address || linkedEvmWalletAddress()));
     if (signStep) signStep.classList.toggle('is-active', Boolean(cashierWalletState.address));
     if (creditStep) creditStep.classList.toggle('is-done', Boolean(cashierWalletState.lastTxHash));
     if (creditStep) creditStep.classList.toggle('is-active', Boolean(cashierWalletState.lastTxHash));
@@ -11664,6 +11918,20 @@ function paintWalletSteps() {
 function setWalletStatus(text, tone = '', link = null) {
     const status = document.getElementById('cashier-wallet-status');
     if (!status) return;
+    // Before a wallet is connected, this line is inside the hidden connected block, so a
+    // refused connection, a missing extension, or an unsupported coin produced no message a
+    // player could see. The idle line is visible in exactly that state, so it takes the text.
+    const connectedBlock = document.getElementById('cashier-wallet-connected');
+    if (text && connectedBlock?.hidden) {
+        const idle = document.getElementById('cashier-wallet-idle');
+        if (idle) {
+            idle.hidden = false;
+            idle.classList.toggle('is-error', tone === 'error');
+            idle.classList.toggle('is-success', tone === 'success');
+            idle.textContent = text;
+            return;
+        }
+    }
     status.hidden = !text;
     status.classList.toggle('is-error', tone === 'error');
     status.classList.toggle('is-success', tone === 'success');
@@ -11681,24 +11949,45 @@ function setWalletStatus(text, tone = '', link = null) {
 }
 
 async function maybeRestoreWalletConnection() {
-    if (!window.ethereum || typeof window.ethereum.request !== 'function' || cashierWalletState.address) return;
-    try {
-        const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-        const address = Array.isArray(accounts) ? accounts[0] : '';
-        if (!address) return;
-        cashierWalletState.address = address;
-        cashierWalletState.chainId = await window.ethereum.request({ method: 'eth_chainId' });
-        bindWalletListeners();
-        paintWalletAccount();
-        await refreshWalletBalance();
-        updateWalletQuote();
-    } catch { /* A wallet that refuses eth_accounts simply stays disconnected. */ }
+    if (cashierWalletState.address) return;
+
+    // Every installed EVM wallet is asked, not just `window.ethereum`. A wallet that is
+    // already authorised for this site answers `eth_accounts` without a prompt, and a wallet
+    // that announced itself through EIP-6963 but does not own the global is exactly the one
+    // that used to look disconnected here while Settings showed it connected.
+    const candidates = [];
+    const resolved = cashierWalletProvider();
+    if (resolved) candidates.push(resolved);
+    for (const entry of evmWalletProviders()) {
+        if (!candidates.includes(entry.provider)) candidates.push(entry.provider);
+    }
+
+    for (const provider of candidates) {
+        try {
+            const accounts = await provider.request({ method: 'eth_accounts' });
+            const address = Array.isArray(accounts) ? accounts[0] : '';
+            if (!address) continue;
+            cashierWalletState.provider = provider;
+            cashierWalletState.address = address;
+            cashierWalletState.chainId = await provider.request({ method: 'eth_chainId' }).catch(() => '');
+            bindWalletListeners();
+            paintWalletAccount();
+            await refreshWalletBalance();
+            updateWalletQuote();
+            return;
+        } catch { /* A wallet that refuses eth_accounts is simply not the one connected. */ }
+    }
 }
 
 function bindWalletListeners() {
-    if (cashierWalletState.listenersBound || !window.ethereum?.on) return;
+    const provider = cashierWalletProvider();
+    if (!provider || typeof provider.on !== 'function') return;
+    // Bound per provider, not once per page: switching to another extension and keeping the
+    // old listeners would leave the panel updating from the wallet it is no longer using.
+    if (cashierWalletState.listenersBound && cashierWalletState.listenerProvider === provider) return;
     cashierWalletState.listenersBound = true;
-    window.ethereum.on('accountsChanged', (accounts) => {
+    cashierWalletState.listenerProvider = provider;
+    provider.on('accountsChanged', (accounts) => {
         const address = Array.isArray(accounts) ? accounts[0] : '';
         cashierWalletState.address = address || '';
         cashierWalletState.balanceRaw = 0n;
@@ -11720,7 +12009,7 @@ function bindWalletListeners() {
         updateWalletQuote();
         syncWithdrawalWalletShortcut();
     });
-    window.ethereum.on('chainChanged', (chainId) => {
+    provider.on('chainChanged', (chainId) => {
         cashierWalletState.chainId = chainId;
         resetWalletReview();
         syncWithdrawalWalletShortcut();
@@ -11738,7 +12027,10 @@ function bindWalletListeners() {
 }
 
 async function connectCashierWallet() {
-    if (!window.ethereum || typeof window.ethereum.request !== 'function') {
+    // The same discovery Settings uses. `window.ethereum` alone missed every wallet that
+    // injects through EIP-6963, and when several are installed it is whichever won the race.
+    const providers = evmWalletProviders();
+    if (providers.length === 0) {
         setWalletStatus('No browser wallet found. Install MetaMask, Rabby, or Coinbase Wallet, then try again.', 'error');
         return;
     }
@@ -11747,6 +12039,9 @@ async function connectCashierWallet() {
         setWalletStatus(target.error, 'error');
         return;
     }
+    const picked = providers.length === 1 ? providers[0] : await pickWalletProvider(providers);
+    if (!picked) return;
+    const provider = picked.provider;
     const connectBtn = document.getElementById('cashier-wallet-connect');
     // The label is a child span, not the whole button: writing `textContent` on the button
     // deleted the wallet glyph, so a second attempt showed a bare sentence where the icon had
@@ -11757,11 +12052,12 @@ async function connectCashierWallet() {
     if (connectLabel) connectLabel.textContent = 'Opening wallet…';
     setWalletStatus('Approve the connection in your wallet.', '');
     try {
-        const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+        const accounts = await provider.request({ method: 'eth_requestAccounts' });
         const address = Array.isArray(accounts) ? accounts[0] : '';
         if (!address) throw new Error('The wallet did not return an account.');
+        cashierWalletState.provider = provider;
         cashierWalletState.address = address;
-        cashierWalletState.chainId = await window.ethereum.request({ method: 'eth_chainId' });
+        cashierWalletState.chainId = await provider.request({ method: 'eth_chainId' });
         cashierWalletState.linked = Boolean(cashierWalletState.linkedAddress)
             && address.toLowerCase() === cashierWalletState.linkedAddress.toLowerCase();
         bindWalletListeners();
@@ -11780,18 +12076,19 @@ async function connectCashierWallet() {
 }
 
 async function ensureWalletChain(chain) {
-    if (!window.ethereum) throw new Error('No browser wallet found.');
-    const current = await window.ethereum.request({ method: 'eth_chainId' });
+    const provider = cashierWalletProvider();
+    if (!provider) throw new Error('No browser wallet found.');
+    const current = await provider.request({ method: 'eth_chainId' });
     cashierWalletState.chainId = current;
     if (Number.parseInt(current, 16) === Number.parseInt(chain.chainId, 16)) return;
     try {
-        await window.ethereum.request({
+        await provider.request({
             method: 'wallet_switchEthereumChain',
             params: [{ chainId: chain.chainId }]
         });
     } catch (error) {
         if (error?.code !== 4902 && error?.code !== -32603) throw new Error(`Switch your wallet to ${chain.name} and try again.`);
-        await window.ethereum.request({
+        await provider.request({
             method: 'wallet_addEthereumChain',
             params: [{
                 chainId: chain.chainId,
@@ -11802,7 +12099,7 @@ async function ensureWalletChain(chain) {
             }]
         });
     }
-    const confirmed = await window.ethereum.request({ method: 'eth_chainId' });
+    const confirmed = await provider.request({ method: 'eth_chainId' });
     cashierWalletState.chainId = confirmed;
     if (Number.parseInt(confirmed, 16) !== Number.parseInt(chain.chainId, 16)) {
         throw new Error(`Your wallet is still on the wrong network. Switch to ${chain.name} and try again.`);
@@ -11819,13 +12116,14 @@ function formatWalletUnits(raw, decimals) {
 
 async function refreshWalletBalance() {
     const target = walletChainForSelection();
-    if (target.error || !cashierWalletState.address || !window.ethereum) return;
+    const provider = cashierWalletProvider();
+    if (target.error || !cashierWalletState.address || !provider) return;
     const balanceEl = document.getElementById('cashier-wallet-balance');
     try {
         let raw;
         if (target.token) {
             const data = '0x70a08231' + cashierWalletState.address.replace(/^0x/, '').padStart(64, '0');
-            const result = await window.ethereum.request({
+            const result = await provider.request({
                 method: 'eth_call',
                 params: [{ to: target.token.address, data }, 'latest']
             });
@@ -11834,7 +12132,7 @@ async function refreshWalletBalance() {
             cashierWalletState.balanceRaw = raw;
             if (balanceEl) balanceEl.textContent = `${formatted} ${target.coin} available`;
         } else {
-            const result = await window.ethereum.request({
+            const result = await provider.request({
                 method: 'eth_getBalance',
                 params: [cashierWalletState.address, 'latest']
             });
@@ -11958,10 +12256,12 @@ function buildWalletTransaction(target, address, units) {
 }
 
 async function estimateWalletFee(tx, target) {
+    const provider = cashierWalletProvider();
+    if (!provider) return 'Unavailable';
     try {
         const [gasHex, gasPriceHex] = await Promise.all([
-            window.ethereum.request({ method: 'eth_estimateGas', params: [tx] }),
-            window.ethereum.request({ method: 'eth_gasPrice' })
+            provider.request({ method: 'eth_estimateGas', params: [tx] }),
+            provider.request({ method: 'eth_gasPrice' })
         ]);
         const fee = BigInt(gasHex || 0) * BigInt(gasPriceHex || 0);
         return `${formatWalletUnits(fee, 18)} ${target.chain.nativeCurrency.symbol}`;
@@ -12021,12 +12321,14 @@ async function submitWalletReview(target) {
     if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Waiting for wallet…'; }
     setWalletStatus('Confirm the transaction in your wallet.', '');
     try {
-        const currentChain = await window.ethereum.request({ method: 'eth_chainId' });
+        const provider = cashierWalletProvider();
+        if (!provider) throw new Error('No browser wallet found. Connect one and try again.');
+        const currentChain = await provider.request({ method: 'eth_chainId' });
         if (Number.parseInt(currentChain, 16) !== Number.parseInt(target.chain.chainId, 16)) {
             resetWalletReview();
             throw new Error(`Your wallet switched networks. Switch to ${target.chain.name} and review the deposit again.`);
         }
-        const txHash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [review.tx] });
+        const txHash = await provider.request({ method: 'eth_sendTransaction', params: [review.tx] });
         if (!txHash) throw new Error('The wallet did not return a transaction hash.');
         cashierWalletState.lastTxHash = txHash;
         cashierWalletState.review = null;
@@ -12058,13 +12360,16 @@ async function submitWalletReview(target) {
 async function sendWalletDeposit() {
     const target = walletChainForSelection();
     if (target.error) { setWalletStatus(target.error, 'error'); return; }
-    if (!window.ethereum || !cashierWalletState.address) {
-        if (cashierWalletState.linkedAddress && window.ethereum) {
-            setWalletStatus('Connect the wallet linked to your account to sign this deposit.', '');
-            await connectCashierWallet();
+    if (!cashierWalletState.address) {
+        const provider = cashierWalletProvider();
+        if (!provider) {
+            setWalletStatus(cashierWalletState.linkedAddress
+                ? 'Your wallet is linked to your account, but no browser wallet is available in this browser to sign. Open this page in the browser where that wallet is installed.'
+                : 'Connect a wallet first.', 'error');
             return;
         }
-        setWalletStatus('Connect a wallet first.', 'error');
+        setWalletStatus('Connect the wallet linked to your account to sign this deposit.', '');
+        await connectCashierWallet();
         return;
     }
     if (cashierWalletState.sending || cashierWalletState.preparing) return;
@@ -14300,10 +14605,12 @@ function renderDepositInstructions(result) {
     if (result.permanent || result.resumed || !result.expiresAt) {
         const banner = document.createElement('p');
         banner.className = 'deposit-permanent';
+        // "No minimum" used to be in this sentence and it was not true: the provider enforces a
+        // per-coin minimum and this app does not credit anything worth under a dollar. Promising
+        // no minimum and then not crediting the send is the worst version of the copy.
         banner.textContent =
             'This address is yours permanently. Send to it whenever you like, as many times as you '
-            + 'like, in any amount -- there is no minimum and no countdown, and each deposit is '
-            + 'credited separately.';
+            + 'like, and each deposit is credited separately. There is no countdown.';
         stage.append(banner);
     }
 
@@ -14435,8 +14742,13 @@ function renderDepositInstructions(result) {
 
     instructions.append(heading, lead, stage, note, again);
     // Tracked so the live sync can find this panel's note without another id lookup, and so
-    // it knows which deposit the status belongs to.
-    activeDeposit = { id: result.depositId || null, note };
+    // it knows which deposit the status belongs to. A permanent address has no deposit row until
+    // money arrives, so it carries no id and the sync watches for an arrival instead.
+    activeDeposit = {
+        id: result.depositId || null,
+        note,
+        permanent: Boolean(result.permanent || result.isPermanent),
+    };
     instructions.hidden = false;
 
     if (countdown) startCountdown();

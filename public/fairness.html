@@ -9,7 +9,7 @@
     <title>Provably Fair | Hoodbits</title>
     <link rel="stylesheet" href="/style.css?v=20261206-55">
     <link rel="stylesheet" href="/fairness-ui.css?v=20261205-07">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-06">
     <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -23,7 +23,7 @@
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261207-04" defer></script>
+    <script src="/app.js?v=20261207-06" defer></script>
     <script src="/site-sidebar.js?v=20261206-49" defer></script>
     <script src="/fairness-core.js?v=20261207-04" defer></script>
     <script src="/helpdesk.js" defer></script>
@@ -39,43 +39,6 @@
 
         <div class="account-tools">
             <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true"><defs><linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
-            <div class="balance-cluster" id="balance-cluster" hidden>
-                <div class="balance-popover" id="balance-popover">
-                    <button type="button" class="balance-trigger" id="balance-trigger"
-                            aria-haspopup="dialog" aria-expanded="false" aria-controls="balance-panel">
-                        <span class="visually-hidden">Cash balance</span>
-                        <span class="balance-trigger-mark" id="balance-trigger-mark" aria-hidden="true">$</span>
-                        <strong class="balance-trigger-amount" id="balance-trigger-amount">--</strong>
-                        <span class="account-menu-caret" aria-hidden="true"></span>
-                    </button>
-                    <div class="balance-panel" id="balance-panel" role="dialog" aria-labelledby="balance-panel-title" hidden>
-                        <div class="balance-panel-head">
-                            <p class="balance-panel-eyebrow" id="balance-panel-title">Cash Balance</p>
-                            <strong class="balance-panel-cash" id="balance-panel-cash">--</strong>
-                            <span class="balance-panel-sub" id="balance-panel-sub">Available cash</span>
-                            <p class="account-freshness" id="account-freshness" aria-live="polite">
-                                <span class="account-freshness-dot" aria-hidden="true"></span>
-                                <span id="account-freshness-text">Checking your balance</span>
-                            </p>
-                        </div>
-                        <h3 class="balance-panel-title" id="coin-list-title">Coins</h3>
-                        <dl class="coin-list" id="coin-list" aria-labelledby="coin-list-title">
-                            <div class="coin-list-empty" id="coin-list-empty">Loading&hellip;</div>
-                        </dl>
-                        <button type="button" class="balance-panel-settings" id="wallet-settings-open"
-                                aria-haspopup="dialog" aria-controls="wallet-settings-dialog">
-                            <span class="balance-panel-settings-icon" aria-hidden="true">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <circle cx="12" cy="12" r="3"></circle>
-                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                                </svg>
-                            </span>
-                            <span>Wallet settings</span>
-                        </button>
-                    </div>
-                </div>
-                <button type="button" class="button button-accent header-wallet" id="header-wallet-btn" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M16 13h2"/></svg><span>Cashier</span></button>
-            </div>
             <div class="account-menu" id="account-menu" hidden>
                 <button type="button" class="account-menu-trigger" id="account-menu-trigger"
                         aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
@@ -334,14 +297,6 @@
     </footer>
 
     <nav class="action-bar" aria-label="Payment and notification actions">
-        <button class="action-bar-item" id="mobile-wallet-button" type="button" data-mirror="header-wallet-btn" data-cashier-tab="deposit" disabled>
-            <span class="action-bar-icon action-bar-icon-wallet" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 12V7H5V7M21 17V7M21 17H5M21 17V12H5"/>
-                </svg>
-            </span>
-            <span class="action-bar-label">Wallet</span>
-        </button>
         <button type="button" class="action-bar-item notification-bell"
                 id="notification-bell-mobile" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
             <span class="notification-icon" aria-hidden="true"></span>

@@ -1049,3 +1049,94 @@
         animation: none;
     }
 }
+
+/* ==========================================================================
+   Second factor for a provider sign-in
+
+   The card keeps its width and its shape, and every other control steps out of
+   the way: this is the only thing that can be done until the code is entered,
+   and leaving the password form visible next to it invites a second, competing
+   sign-in attempt.
+   ========================================================================== */
+
+#account-form.is-oauth-2fa > *:not(#oauth-2fa-panel) { display: none !important; }
+
+/* The code card is a fraction of the height of the sign-in form it replaces, so the shell
+   would otherwise keep the form's height and leave a screenful of empty panel below two
+   buttons. Hug the content instead. */
+.login-page:has(#account-form.is-oauth-2fa) .login-shell {
+    flex: 0 0 auto;
+    align-self: center;
+    min-height: 0;
+}
+
+.oauth-2fa-hint {
+    margin: 2px 0 0;
+    color: #8ea39b;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.oauth-2fa-panel { display: grid; gap: 16px; }
+
+.oauth-2fa-panel[hidden] { display: none; }
+
+.oauth-2fa-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid rgb(52 211 153 / 0.26);
+    border-radius: 16px;
+    background:
+        radial-gradient(22rem 10rem at 0% 0%, rgb(52 211 153 / 0.14), transparent 70%),
+        rgb(255 255 255 / 0.03);
+}
+
+.oauth-2fa-icon {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border: 1px solid rgb(110 231 183 / 0.34);
+    border-radius: 14px;
+    background: linear-gradient(145deg, rgb(52 211 153 / 0.22), rgb(16 185 129 / 0.06));
+    color: #6ee7b7;
+    box-shadow: 0 8px 22px rgb(16 185 129 / 0.16);
+}
+
+.oauth-2fa-icon svg { width: 24px; height: 24px; }
+
+.oauth-2fa-title {
+    margin: 0 0 4px;
+    color: #f4f8f6;
+    font-size: 1.12rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+
+.oauth-2fa-copy {
+    margin: 0;
+    color: #a9b8b3;
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.oauth-2fa-copy strong { color: #d7f7ea; font-weight: 700; }
+
+.oauth-2fa-code {
+    min-height: 54px;
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 0.34em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    text-indent: 0.34em;
+}
+
+@media (max-width: 480px) {
+    .oauth-2fa-head { padding: 14px; gap: 12px; }
+    .oauth-2fa-icon { width: 40px; height: 40px; }
+}

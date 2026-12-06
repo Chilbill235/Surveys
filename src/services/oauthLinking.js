@@ -26,10 +26,10 @@ const PROVIDERS = {
         label: 'X.com',
         clientIdEnv: 'X_CLIENT_ID',
         clientSecretEnv: 'X_CLIENT_SECRET',
-        authorizeUrl: 'https://twitter.com/i/oauth2/authorize',
-        tokenUrl: 'https://api.twitter.com/2/oauth2/token',
-        userUrl: 'https://api.twitter.com/2/users/me?user.fields=username,name',
-        scope: 'users.read'
+        authorizeUrl: 'https://x.com/i/oauth2/authorize',
+        tokenUrl: 'https://api.x.com/2/oauth2/token',
+        userUrl: 'https://api.x.com/2/users/me?user.fields=username,name',
+        scope: 'tweet.read users.read'
     }
 };
 

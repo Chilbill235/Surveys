@@ -10,7 +10,7 @@
     <title>Sign in | Hoodbits</title>
     <link rel="stylesheet" href="/style.css?v=20261206-56">
     <link rel="stylesheet" href="/auth-ui.css">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261207-06">
     <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png">
@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <script src="/session-gate.js" defer></script>
-    <script src="/app.js?v=20261207-05" defer></script>
+    <script src="/app.js?v=20261207-06" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/passkey-shared.js" defer></script>
@@ -128,6 +128,30 @@
                 </div>
                 <p class="oauth-note" id="oauth-note" hidden>Provider sign-in uses the email on the account. Sign in first if you want to link a provider.</p>
                 <div class="oauth-divider" id="oauth-divider" hidden><span>or use email</span></div>
+
+                <!-- Second factor for a provider sign-in. Google or X proved the first factor;
+                     this is the code that turns that proof into a session. Cancel leaves with no
+                     session at all. -->
+                <section class="oauth-2fa-panel" id="oauth-2fa-panel" hidden aria-labelledby="oauth-2fa-title">
+                    <div class="oauth-2fa-head">
+                        <span class="oauth-2fa-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V6l-8-3-8 3v6c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+                        </span>
+                        <div>
+                            <h2 class="oauth-2fa-title" id="oauth-2fa-title">One more step</h2>
+                            <p class="oauth-2fa-copy">Enter the 6-digit code from your authenticator app to finish signing in with <strong id="oauth-2fa-provider">your provider</strong>.</p>
+                        </div>
+                    </div>
+                    <div class="auth-row">
+                        <label class="form-label" for="oauth-2fa-code">Authenticator code</label>
+                        <input class="form-control oauth-2fa-code" id="oauth-2fa-code" type="text" inputmode="numeric"
+                               autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" spellcheck="false">
+                    </div>
+                    <p class="form-message" id="oauth-2fa-message" role="status" aria-live="polite"></p>
+                    <button class="button button-accent button-wide button-lg" id="oauth-2fa-submit" type="button">Verify and sign in</button>
+                    <button class="button button-ghost button-wide" id="oauth-2fa-cancel" type="button">Cancel</button>
+                    <p class="oauth-2fa-hint">Cancel returns to the sign-in form. Nothing is signed in until the code is verified.</p>
+                </section>
 
                 <!-- Registration-only fields -->
                 <div class="auth-row" id="account-username-row" hidden>

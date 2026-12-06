@@ -1,5 +1,8 @@
 const pool = require('../config/db');
 const { PAYMENT_STATUSES, PAYOUT_STATUSES } = require('./nowPayments');
+// One definition of the floor, shared with the code that opens a repeat deposit, so the amount
+// that is refused a row and the amount that is refused a credit cannot drift apart.
+const { MIN_CREDITABLE_DEPOSIT_USD } = require('./depositAddresses');
 const { awardXp, XP_SOURCES, calculateDepositXp } = require('./levels');
 const { formatUsd } = require('./money');
 
@@ -129,7 +132,9 @@ function depositLifecycleStage(providerStatus, payload) {
     const paid = Number(payload?.actually_paid);
     if (!Number.isFinite(paid) || paid <= 0) return null;
     if (status === 'confirming' || status === 'partially_paid' || status === 'waiting') return 'detected';
-    if (status === 'confirmed' || status === 'sending') return 'chain_confirmed';
+    // `spending` is the provider's own stage between a confirmed payment and one it has finished
+    // settling, so it belongs with `sending` rather than falling through to no stage at all.
+    if (status === 'confirmed' || status === 'sending' || status === 'spending') return 'chain_confirmed';
     return null;
 }
 
@@ -325,6 +330,187 @@ async function recordPartialPayment(depositId, { actuallyPaid, payCurrency, payA
 }
 
 /**
+ * The part of a total that has not been credited yet, in USD.
+ *
+ * A permanent address has no agreed amount: the customer may send any figure, and the provider
+ * may report it in stages -- a first `partially_paid` callback, then `finished` once a second
+ * send brings the payment up. Each callback carries the *cumulative* `actually_paid`, so the
+ * amount still owed to the customer is the difference between that value and what this app has
+ * already paid out, never the value itself.
+ *
+ * Rounded to cents before the comparison so a conversion that lands one floating-point ulp above
+ * a previous total does not produce a one-cent credit, and floored at zero so a provider that
+ * reports less than before cannot claw a balance back. Deliberately pure and exported: an
+ * off-by-one here is a wrong balance, so it is tested without a database.
+ */
+function incrementalCreditAmount(usdTotal, previouslyCredited) {
+    const total = Number(usdTotal);
+    if (!Number.isFinite(total) || total <= 0) return 0;
+    const previously = Number(previouslyCredited);
+    const base = Number.isFinite(previously) && previously > 0 ? previously : 0;
+    return Math.max(0, Math.round((total - base) * 100) / 100);
+}
+
+/**
+ * Credits the part of an arrival at a permanent address that has not been paid out yet.
+ *
+ * ## Why this is not `creditConfirmedDeposit`
+ *
+ * That function credits a quoted deposit exactly once and closes it. That is right for a payment
+ * the customer was told to fund to a specific figure: a shortfall is a shortfall, and the row
+ * stays open for a top-up. A permanent address is the opposite situation. There is no figure the
+ * customer agreed to -- the amount used to mint the address is an internal provider detail -- so
+ * a send that comes in under it is not an underpayment to refuse, it is simply the deposit. And
+ * because the provider reports the running total on every callback, "credit once" would silently
+ * keep a later top-up. This function credits the delta and moves the row's recorded total to the
+ * provider's latest figure, so a payment that arrives in two parts is paid out in two parts.
+ *
+ * ## Idempotency
+ *
+ * The ledger insert comes before the balance write and is the claim. Its `source_id` is the
+ * provider payment id for the first credit and the payment id plus the already-credited total for
+ * later ones, so a redelivered callback computes a zero delta and writes nothing, while a genuine
+ * top-up gets a source id that has not been used. If the insert conflicts, this returns without
+ * touching the balance -- which is what makes a duplicate delivery harmless rather than a reason
+ * to hope it does not happen.
+ *
+ * Must be called with a client that already has an open transaction. Returns:
+ * `{ credited, duplicate, delta, total, userId, creditedAt }`.
+ */
+async function creditArrivedValue(client, {
+    depositId,
+    paymentId,
+    usdTotal,
+    coinTotal = null,
+    coinAsset = null,
+    description = 'Crypto deposit'
+} = {}) {
+    const id = Number(depositId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('creditArrivedValue needs a deposit id.');
+
+    const locked = await client.query(
+        `SELECT id, user_id, amount, usd_credited, credited_at, actually_paid, asset_code
+           FROM deposits WHERE id = $1 FOR UPDATE`,
+        [id]
+    );
+    if (locked.rows.length === 0) throw new Error(`Deposit ${id} does not exist.`);
+    const row = locked.rows[0];
+
+    // A row that was never credited has nothing paid out against it, whatever provisional figure
+    // a detection stage stored in `usd_credited` for display.
+    const previouslyCredited = row.credited_at
+        ? Number(row.usd_credited ?? row.amount) || 0
+        : 0;
+    const total = Math.round(Number(usdTotal) * 100) / 100;
+    const delta = incrementalCreditAmount(total, previouslyCredited);
+
+    const coin = Number(coinTotal);
+    const previousCoin = Number(row.actually_paid) || 0;
+    const coinDelta = Number.isFinite(coin) && coin > previousCoin ? coin - previousCoin : 0;
+
+    const recordArrival = async () => {
+        if (!Number.isFinite(coin) || coin <= previousCoin) return;
+        await client.query(
+            `UPDATE deposits SET actually_paid = $2, updated_at = NOW()
+              WHERE id = $1`,
+            [id, coin]
+        );
+    };
+
+    if (delta < MIN_CREDITABLE_DEPOSIT_USD) {
+        await recordArrival();
+        return {
+            credited: false,
+            duplicate: delta === 0,
+            delta: 0,
+            total: previouslyCredited,
+            userId: row.user_id,
+            creditedAt: row.credited_at || null,
+        };
+    }
+
+    const ledgerSourceId = previouslyCredited > 0
+        ? `nowpayments:${paymentId}:${previouslyCredited.toFixed(2)}`
+        : `nowpayments:${paymentId}`;
+
+    const ledger = await client.query(
+        `INSERT INTO balance_transactions (user_id, amount, transaction_type, source_id, description, deposit_id)
+         VALUES ($1, $2, 'deposit', $3, $4, $5)
+         ON CONFLICT (transaction_type, source_id) DO NOTHING
+         RETURNING id`,
+        [row.user_id, delta, ledgerSourceId, description, id]
+    );
+    if (ledger.rowCount !== 1) {
+        await recordArrival();
+        return {
+            credited: false,
+            duplicate: true,
+            delta: 0,
+            total: previouslyCredited,
+            userId: row.user_id,
+            creditedAt: row.credited_at || null,
+        };
+    }
+
+    const balanceUpdate = await client.query(
+        'UPDATE users SET balance = balance + $1 WHERE id = $2',
+        [delta, row.user_id]
+    );
+    if (balanceUpdate.rowCount !== 1) {
+        throw new Error(`Deposit ${id} was claimed but user ${row.user_id} could not be credited.`);
+    }
+
+    // Only the coin the address is for counts as a holding. A wrong-asset send is still credited
+    // for its USD value -- that is what arrived -- but it must not be recorded as a balance of the
+    // coin the user meant to send, which is what would happen if the address's asset code were
+    // used for the quantity.
+    const normalizedAsset = String(coinAsset || '').trim().toUpperCase();
+    if (coinDelta > 0 && normalizedAsset && normalizedAsset !== 'USD' &&
+        normalizedAsset === String(row.asset_code || '').trim().toUpperCase()) {
+        await client.query(
+            `INSERT INTO user_coin_balances (user_id, asset_code, amount, fiat_amount, updated_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (user_id, asset_code) DO UPDATE
+             SET amount = user_coin_balances.amount + EXCLUDED.amount,
+                 fiat_amount = COALESCE(user_coin_balances.fiat_amount, 0) + EXCLUDED.fiat_amount,
+                 updated_at = NOW()`,
+            [row.user_id, normalizedAsset, coinDelta, delta]
+        );
+    }
+
+    try {
+        const xpAmount = await calculateDepositXp(delta);
+        if (xpAmount > 0) {
+            await awardXp(row.user_id, XP_SOURCES.DEPOSIT, xpAmount, id, `Deposit of ${formatUsd(delta)}`, client);
+        }
+    } catch (xpError) {
+        console.error('Failed to award XP for deposit:', xpError.message);
+    }
+
+    const updated = await client.query(
+        `UPDATE deposits
+            SET amount = $2,
+                usd_credited = $2,
+                actually_paid = GREATEST(COALESCE(actually_paid, 0), $3),
+                status = 'confirmed',
+                credited_at = COALESCE(credited_at, NOW()),
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING credited_at`,
+        [id, total, Number.isFinite(coin) ? coin : null]
+    );
+
+    return {
+        credited: true,
+        duplicate: false,
+        delta,
+        total,
+        userId: row.user_id,
+        creditedAt: updated.rows[0]?.credited_at || null,
+    };
+}
+
+/**
  * Whether a provider answer means money arrived that this app has not credited.
  *
  * The provider reports `failed` or `expired` for a payment that was abandoned part-way, and the
@@ -344,6 +530,8 @@ function hasUncreditedArrival(payload) {
 
 module.exports = {
     creditConfirmedDeposit,
+    creditArrivedValue,
+    incrementalCreditAmount,
     applyDepositStatus,
     recordPartialPayment,
     hasUncreditedArrival,
@@ -355,5 +543,6 @@ module.exports = {
     knownProviderStatuses,
     isPaymentFullyPaid,
     PAYOUT_STATUSES,
+    MIN_CREDITABLE_DEPOSIT_USD,
     pool
 };

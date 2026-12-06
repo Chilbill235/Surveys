@@ -6,6 +6,7 @@ const oauthLinking = require('../services/oauthLinking');
 const oauthAuth = require('../services/oauthAuth');
 const cryptoTicker = require('../services/cryptoTicker');
 const bonusHub = require('../services/bonusHub');
+const { rateLimitByIp } = require('../services/security');
 const { register: registerMethod } = require('./methodRegistry');
 
 // Public, unauthenticated routes. The casino lobby, account area and payment webhooks are
@@ -324,10 +325,56 @@ router.get('/api/auth/oauth/:provider/callback', async (req, res) => {
         target.searchParams.set('oauth_error', result.error || 'Sign-in failed.');
         return res.redirect(302, target.toString());
     }
+    // The provider proved the first factor; the account also wants an authenticator code. No
+    // session token is issued here -- the challenge goes into the fragment and the sign-in
+    // page asks for the six digits before `completeSignIn` is ever called on the client.
+    if (result.pending2fa) {
+        const pending = new URLSearchParams({ twofactor: result.challenge });
+        if (result.provider) pending.set('provider', result.provider);
+        if (result.nextPath) pending.set('next', result.nextPath);
+        return res.redirect(302, `${target.pathname}#${pending.toString()}`);
+    }
     const fragment = new URLSearchParams({ oauth: result.token });
     if (result.nextPath) fragment.set('next', result.nextPath);
     return res.redirect(302, `${target.pathname}#${fragment.toString()}`);
 });
+
+/**
+ * The second step of a provider sign-in.
+ *
+ * Same shape as the password form's 2FA: a code is posted, and only a matching code produces
+ * a token. The challenge is single use and expires in ten minutes, so a dismissed dialog leaves
+ * nothing that can be exchanged later. Limited per address because this is the one endpoint an
+ * unauthenticated caller can use to guess six digits.
+ */
+const oauth2faLimit = rateLimitByIp({ name: 'oauth-2fa', maxAttempts: 20, windowSeconds: 15 * 60 });
+
+router.post(['/api/auth/oauth/2fa', '/api/auth/oauth/2fa/'], oauth2faLimit, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const result = await oauthAuth.verifySignInChallenge(
+        req.body?.token,
+        req.body?.code
+    ).catch((error) => {
+        console.error('OAuth 2FA error:', error.message);
+        return { ok: false, error: 'Could not check that code. Please try again.' };
+    });
+    if (!result.ok) {
+        return res.status(result.requiresTwoFactor ? 401 : 400).json({
+            error: result.error || 'That code could not be verified.',
+            requiresTwoFactor: Boolean(result.requiresTwoFactor)
+        });
+    }
+    return res.json({ token: result.token, user: result.user, nextPath: result.nextPath || null });
+});
+
+router.post(['/api/auth/oauth/2fa/cancel', '/api/auth/oauth/2fa/cancel/'], async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    await oauthAuth.cancelSignInChallenge(req.body?.token);
+    return res.json({ ok: true });
+});
+
+registerMethod(/^\/api\/auth\/oauth\/2fa\/?$/, ['POST']);
+registerMethod(/^\/api\/auth\/oauth\/2fa\/cancel\/?$/, ['POST']);
 
 // ---------------------------------------------------------------------------
 // Crypto market strip, hot games and the big-win feed

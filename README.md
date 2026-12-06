@@ -33,7 +33,8 @@ The full, commented template is `.env.example`. The important variables are:
 | `DATABASE_SSL`, `DATABASE_CA_CERT` | no | TLS for managed PostgreSQL. |
 | `CRON_SECRET` | recommended | Protects scheduled deposit reconciliation. |
 | `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET` | for crypto | Enables crypto deposits and the IPN credit path. |
-| `NOWPAYMENTS_EMAIL`, `NOWPAYMENTS_PASSWORD`, `NOWPAYMENTS_2FA_SECRET` | for payouts | Credentials for automatic crypto withdrawals. |
+| `NOWPAYMENTS_EMAIL`, `NOWPAYMENTS_PASSWORD`, `NOWPAYMENTS_2FA_SECRET` | for payouts | Credentials for automatic crypto withdrawals, and for the provider customer sync. |
+| `NOWPAYMENTS_CUSTOMERS` | no | Set to `true` to create a NOWPayments custody sub-partner for each depositor. Needs Extended Custody on the merchant account; the local customer record is written either way. |
 | `BREVO_API_KEY`, `EMAIL_FROM` | for email | Verification, password reset and receipts. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google | Enables Google sign-in and account linking. |
 | `X_CLIENT_ID`, `X_CLIENT_SECRET` | for X | Enables X.com sign-in and account linking. |
@@ -109,6 +110,64 @@ panel asks for that at the moment of payment instead of hiding the amount UI.
 Deposits are credited only after the provider confirms them, and the credit is
 idempotent. The address/QR path and the wallet path both end in the same
 confirmed-deposit ledger.
+
+### Permanent crypto deposit addresses
+
+Each account gets one address per coin, stored in `user_wallets` and reused for
+every later deposit of that coin. `POST /v1/payment` is still what mints it -- the
+provider has no "create address" call -- so the first request for a coin creates
+one payment and every request after it returns the saved address without calling
+the provider again.
+
+A permanent address has no agreed amount. The figure used to mint it is only the
+provider's own per-coin minimum, and the panel shows no amount for the user to
+match. What is credited is the fiat value of `actually_paid` at the moment it
+arrives, never `price_amount`, and both `finished` and `partially_paid` are
+credited: the vendor assigns `partially_paid` to repeat sends and to sends that
+come in under the mint figure, and dropping those meant money reached the
+provider's wallet and never reached a balance. If a payment is topped up later,
+only the increase is credited, using the running total in `actually_paid`.
+
+Because the address outlives the payment that minted it, an arrival can have no
+callback at all -- the provider documents that "no callbacks are sent after a
+payment expires". The reconciliation sweep therefore also lists recent payments
+with `GET /v1/payment/` and credits any that resolve to a saved address, which is
+the only path that can see money the IPN never announced.
+
+Payments are tagged for the provider's dashboard with `order_id`, which is
+`perm_<userId>_<currency>` for a permanent address and the local deposit id for a
+quoted one. That is the tracking the Payment API offers: there is no customer
+object on a payment, and the vendor's Customer Management API is a separate
+Custody/sub-partner product with its own onboarding rather than a field here.
+
+A send of the wrong asset is credited for its USD value but is not added to the
+holdings of the coin the address is for, since the quantity belongs to a
+different asset.
+
+The address itself never expires. The provider's payment object behind it does
+(lapsed after seven days), which is why the reconciliation sweep exists and why
+an expiry sweep is explicitly forbidden from closing a wallet-backed row: the
+customer can still pay an address they were told was permanent.
+
+### Customer records
+
+`POST /v1/payment` has no customer field, so a payment on its own does not say
+who paid. The first time an account's deposit is credited, a row is written to
+`nowpayments_customers` with their email, username and display name as they were
+at that moment, plus the customer name used for the provider (`hb-<userId>`).
+That record is kept even when the provider side is switched off, because it is
+the identity a support question is answered from.
+
+Provider-side customers are a separate product: a Custody sub-partner created
+with `POST /v1/sub-partner/balance`, whose only identity field is a unique name
+(30 characters, and explicitly not an email). Deposits made through
+`/v1/sub-partner/payment` would settle into that sub-account's own balance
+rather than the master balance this app credits, so this build creates the
+customer for tracking and keeps taking payments through the ordinary payment
+API. Creation is off unless `NOWPAYMENTS_CUSTOMERS=true`, needs the payout JWT
+credentials, and never blocks or fails a deposit. `GET
+/api/user/owner/nowpayments-customers` lists the registry and says why provider
+ids may be absent.
 
 ## Rewards and rakeback
 

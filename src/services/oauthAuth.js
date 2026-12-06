@@ -70,6 +70,21 @@ function ensureTables() {
                 );
                 CREATE INDEX IF NOT EXISTS oauth_identities_user_idx
                     ON oauth_identities (user_id);
+
+                -- A provider sign-in that stopped at the authenticator step. The row holds
+                -- no session: it is the promise that this browser already proved the first
+                -- factor, and it is exchanged for a token only when the six digits match.
+                CREATE TABLE IF NOT EXISTS oauth_login_challenges (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                    provider VARCHAR(16) NOT NULL,
+                    next_path TEXT,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    expires_at TIMESTAMPTZ NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS oauth_login_challenges_expiry_idx
+                    ON oauth_login_challenges (expires_at);
             `);
             ready = true;
         })().finally(() => {
@@ -105,12 +120,28 @@ function safeNextPath(value) {
     return candidate;
 }
 
+function isLocalHost(host) {
+    return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(String(host || '').trim());
+}
+
+/**
+ * Where the provider sends the browser back.
+ *
+ * The env override wins, with one exception: a request served from localhost always comes back
+ * to localhost. A shared `.env` (or a copied production value) that points at the deployed site
+ * otherwise sends a local browser to production mid-flow, so the local server never sees the
+ * callback and the operator is left debugging a callback that ran on somebody else's host.
+ */
 function callbackUrlFor(req, provider) {
+    const host = req.get('host') || '';
     const override = String(process.env[`${provider.toUpperCase()}_LOGIN_REDIRECT_URI`] || '').trim();
     if (override) {
         try {
             const parsed = new URL(override);
-            if (['http:', 'https:'].includes(parsed.protocol)) return parsed.toString();
+            if (['http:', 'https:'].includes(parsed.protocol)) {
+                const localOverride = isLocalHost(parsed.host);
+                if (!isLocalHost(host) || localOverride) return parsed.toString();
+            }
         } catch { /* fall through to the derived origin */ }
     }
     const publicBase = resolvePublicBaseUrl();
@@ -166,7 +197,13 @@ async function beginSignIn(provider, req, options = {}) {
     } else {
         // Email is not part of X's scope. The typed address from the create-account form is
         // used for sign-up, and never for linking an existing account.
-        url.searchParams.set('scope', 'users.read');
+        //
+        // `tweet.read` is requested alongside `users.read` because X's developer portal treats
+        // the pair as the baseline for an app that calls /2/users/me: with `users.read` alone
+        // the profile lookup comes back 403 Forbidden after a successful authorisation. The
+        // linking flow has always sent both; this one did not, which is why "Continue with X"
+        // failed at the last step while Settings' connect button worked.
+        url.searchParams.set('scope', credentials.config.scope || 'tweet.read users.read');
         url.searchParams.set('code_challenge', challengeFor(verifier));
         url.searchParams.set('code_challenge_method', 'S256');
     }
@@ -234,6 +271,12 @@ async function exchangeProfile(provider, credentials, code, redirectUri, verifie
     });
     const payload = await profileResponse.json().catch(() => ({}));
     if (!profileResponse.ok || !payload.data?.id) {
+        if (profileResponse.status === 403) {
+            // The authorisation succeeded and the token is good, so a 403 here is about what
+            // the app is allowed to read, not about the visitor's account. Saying "X refused"
+            // without saying why sent people looking for a bug in their own login.
+            throw new Error('X refused the profile request (403 Forbidden). The X app needs the tweet.read and users.read scopes, and the callback URL registered must match this deployment.');
+        }
         throw new Error(payload.detail || payload.title || 'X did not return an account.');
     }
     return {
@@ -338,7 +381,7 @@ async function completeSignIn(provider, code, state) {
         let user = null;
         if (existingIdentity.rows.length > 0) {
             const found = await client.query(
-                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled
+                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled, totp_secret
                    FROM users WHERE id = $1`,
                 [existingIdentity.rows[0].user_id]
             );
@@ -352,7 +395,7 @@ async function completeSignIn(provider, code, state) {
             // account registered under it. Any other provider reaching this branch would be an
             // account takeover, which is why `emailVerified` is part of the condition.
             const byEmail = await client.query(
-                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled
+                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled, totp_secret
                    FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
                 [profile.email]
             );
@@ -395,20 +438,6 @@ async function completeSignIn(provider, code, state) {
             user = await createUserForProfile(client, profile, row);
         }
 
-        // An authenticator app is a second factor, and a provider redirect proves only the
-        // first one. Issuing a token here would let "Continue with Google" skip the code that
-        // password sign-in requires -- which makes 2FA optional for exactly the accounts that
-        // connected a provider. The challenge belongs to the password form, so that is where
-        // this sends them, rather than dropping them back on the sign-in screen with no
-        // explanation.
-        if (user?.totp_enabled === true) {
-            await client.query('ROLLBACK');
-            return {
-                ok: false,
-                error: 'Two-factor authentication is on for this account. Sign in with your password and authenticator code.'
-            };
-        }
-
         await client.query(
             `INSERT INTO oauth_identities (provider, provider_user_id, user_id, email, last_used_at)
              VALUES ($1, $2, $3, $4, NOW())
@@ -425,6 +454,24 @@ async function completeSignIn(provider, code, state) {
              DO UPDATE SET account_label = EXCLUDED.account_label, created_at = NOW()`,
             [user.id, provider, provider === 'x' ? profile.label.slice(0, 160) : String(profile.email || profile.label).slice(0, 160)]
         );
+
+        // An authenticator app is a second factor, and a provider redirect proves only the
+        // first one. The provider identity above is a fact and is recorded either way; what is
+        // withheld is the session. A challenge row carries the last step, and the six digits
+        // are exchanged for a token by `verifySignInChallenge` -- so "Continue with Google"
+        // no longer skips the code that password sign-in requires, and it no longer dead-ends
+        // on the sign-in screen either.
+        if (user?.totp_enabled === true && user.totp_secret) {
+            const challenge = base64url(crypto.randomBytes(32));
+            await client.query(`DELETE FROM oauth_login_challenges WHERE expires_at < NOW()`);
+            await client.query(
+                `INSERT INTO oauth_login_challenges (token_hash, user_id, provider, next_path, expires_at)
+                 VALUES ($1, $2, $3, $4, NOW() + interval '10 minutes')`,
+                [hashChallenge(challenge), user.id, provider, row.next_path || null]
+            );
+            await client.query('COMMIT');
+            return { ok: true, pending2fa: true, challenge, provider, nextPath: row.next_path || null };
+        }
 
         await client.query('COMMIT');
 
@@ -455,9 +502,97 @@ async function completeSignIn(provider, code, state) {
     }
 }
 
+function hashChallenge(value) {
+    return crypto.createHash('sha256').update(String(value)).digest('base64url');
+}
+
+function publicUser(user) {
+    return {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        balance: user.balance,
+        demoBalance: user.demo_balance
+    };
+}
+
+/**
+ * Exchanges an authenticator code for the session a provider sign-in withheld.
+ *
+ * The challenge is single use: it is deleted the moment the code matches, so a captured code
+ * cannot be replayed against a row that no longer exists. Wrong codes are counted, and five of
+ * them retire the challenge -- the same policy as the password form, which also cannot be
+ * driven indefinitely.
+ */
+async function verifySignInChallenge(challenge, code) {
+    const value = String(challenge || '').trim();
+    if (!value) return { ok: false, error: 'Start the sign-in again.' };
+    if (!/^[A-Za-z0-9_-]{20,128}$/.test(value)) {
+        return { ok: false, error: 'This sign-in link is not valid. Start again.' };
+    }
+    const digits = String(code || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(digits)) {
+        return { ok: false, requiresTwoFactor: true, error: 'Enter the six-digit code from your authenticator app.' };
+    }
+
+    await ensureTables();
+    const hash = hashChallenge(value);
+    const found = await pool.query(
+        `SELECT c.user_id, c.attempts, c.next_path, u.totp_secret, u.totp_enabled
+           FROM oauth_login_challenges c
+           JOIN users u ON u.id = c.user_id
+          WHERE c.token_hash = $1 AND c.expires_at > NOW()`,
+        [hash]
+    );
+    if (found.rows.length === 0) {
+        return { ok: false, error: 'This sign-in expired. Start again.' };
+    }
+    const row = found.rows[0];
+    if (row.totp_enabled !== true || !row.totp_secret) {
+        await pool.query('DELETE FROM oauth_login_challenges WHERE token_hash = $1', [hash]);
+        return { ok: false, error: 'Two-factor authentication is no longer on for this account. Sign in again.' };
+    }
+    if (row.attempts >= 5) {
+        await pool.query('DELETE FROM oauth_login_challenges WHERE token_hash = $1', [hash]);
+        return { ok: false, error: 'Too many codes were tried. Start the sign-in again.' };
+    }
+    if (!accountSettings.verifyTotp(row.totp_secret, digits)) {
+        await pool.query('UPDATE oauth_login_challenges SET attempts = attempts + 1 WHERE token_hash = $1', [hash]);
+        return { ok: false, requiresTwoFactor: true, error: 'That authenticator code is not valid. Try the next code.' };
+    }
+
+    await pool.query('DELETE FROM oauth_login_challenges WHERE token_hash = $1', [hash]);
+    const userRes = await pool.query(
+        `SELECT id, username, email, balance, demo_balance, token_version
+           FROM users WHERE id = $1`,
+        [row.user_id]
+    );
+    const user = userRes.rows[0];
+    if (!user) return { ok: false, error: 'That account no longer exists.' };
+    const { issueToken } = require('../controllers/authController');
+    const token = issueToken(user);
+    if (!token) return { ok: false, error: 'Sign-in is not configured on this deployment.' };
+    return { ok: true, token, user: publicUser(user), nextPath: row.next_path || null };
+}
+
+/** Abandons a pending challenge. Used by the cancel button, so it cannot sit around either. */
+async function cancelSignInChallenge(challenge) {
+    const value = String(challenge || '').trim();
+    if (!/^[A-Za-z0-9_-]{20,128}$/.test(value)) return { ok: true };
+    try {
+        await ensureTables();
+        await pool.query('DELETE FROM oauth_login_challenges WHERE token_hash = $1', [hashChallenge(value)]);
+    } catch (error) {
+        console.error('OAuth challenge cancel error:', error.message);
+    }
+    return { ok: true };
+}
+
 module.exports = {
     ensureTables,
     availability,
     beginSignIn,
-    completeSignIn
+    completeSignIn,
+    verifySignInChallenge,
+    cancelSignInChallenge
 };

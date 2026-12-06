@@ -62,6 +62,13 @@ const PAYMENT_STATUSES = Object.freeze({
     CONFIRMING: 'confirming',
     CONFIRMED: 'confirmed',
     SENDING: 'sending',
+    // `spending` is in the provider's published status vocabulary (it appears in the payment
+    // status response and in the JavaScript package's status list) but not in the create-payment
+    // prose, which is why it was missing here. The IPN handler refuses a status it does not
+    // recognise with a 400, and the provider treats a 4xx as a failed delivery and retries it on
+    // the recurrent-notification schedule -- so one payment reaching this state would generate
+    // callbacks forever. It is the same stage as `sending`: the customer's funds are on the move.
+    SPENDING: 'spending',
     PARTIALLY_PAID: 'partially_paid',
     FINISHED: 'finished',
     FAILED: 'failed',
@@ -810,6 +817,118 @@ async function createPayment({
 async function getPaymentStatus(paymentId) {
     if (!paymentId) throw new NowPaymentsError('A payment id is required to read payment status.');
     return request('GET', `/v1/payment/${encodeURIComponent(paymentId)}`, { timeoutMs: 12000 });
+}
+
+/**
+ * Lists the account's payments, newest first (`GET /v1/payment/`).
+ *
+ * This is the only way to find a payment this app never heard about. A permanent address that
+ * receives funds after its minting payment expired gets no callback -- the vendor documents that
+ * "no callbacks are sent after a payment expires" -- and there is no deposit row to poll, because
+ * the row is opened by the callback. Without this list, that money is invisible to every other
+ * path in the app.
+ *
+ * `dateFrom`/`dateTo` are the provider's own filters and take `YYYY-MM-DD`. The response is
+ * `{ data: [...] }`; a bare array is accepted too so a future shape change degrades to "no rows"
+ * rather than a crash inside the sweep.
+ */
+async function listPayments({ limit = 100, page = 0, dateFrom = null, dateTo = null } = {}) {
+    const query = {
+        limit: Math.min(Math.max(Number(limit) || 100, 1), 500),
+        page: Math.max(Number(page) || 0, 0),
+    };
+    if (dateFrom) query.dateFrom = String(dateFrom);
+    if (dateTo) query.dateTo = String(dateTo);
+
+    const result = await request('GET', '/v1/payment/', { query, timeoutMs: 15000 });
+    if (Array.isArray(result)) return result;
+    if (result && Array.isArray(result.data)) return result.data;
+    return [];
+}
+
+/**
+ * The USD value of what actually arrived at an address.
+ *
+ * `price_amount` is deliberately not a fallback. On a permanent address it is only the quote
+ * used to mint the address, and the vendor's whole repeated-deposit model is that later sends
+ * need not match it -- crediting the quote when a conversion fails would credit money nobody
+ * sent. `outcome_amount` in USD is the one fallback, because it is the provider's own settlement
+ * figure for the amount received rather than an estimate made before the payment existed.
+ *
+ * Returns null when nothing positive can be established, so callers must decide not to credit
+ * rather than defaulting to a number.
+ */
+/**
+ * Whether provider-side customer creation is enabled for this deployment.
+ *
+ * Off unless explicitly switched on. A sub-partner account is a real account at the provider,
+ * created with their money-movement product, and it is not enabled on every merchant account;
+ * creating them silently on every deposit is not something a deployment should discover it has
+ * been doing. The local customer record does not depend on this flag.
+ */
+function customersEnabled() {
+    return process.env.NOWPAYMENTS_CUSTOMERS === 'true';
+}
+
+/**
+ * Creates a Custody sub-partner account, which is the only customer object the vendor has
+ * (`POST /v1/sub-partner/balance`).
+ *
+ * The endpoint takes a single `name`: unique, 30 characters or fewer, and explicitly not an
+ * email address. It authenticates with the same JWT the payout flow uses, which is why it is
+ * sent through the payout proxy -- the sub-partner endpoints are IP-restricted on most
+ * accounts, and an unwhitelisted IP is refused even with valid credentials.
+ *
+ * The response nests the account under `result` on some deployments and returns it at the top
+ * level on others, so both shapes are read. A response with no id is an error rather than a
+ * customer with an empty id: storing one would mean every later "does this player have a
+ * customer?" answers yes and no provider account exists.
+ */
+async function createSubPartner(name) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) throw new NowPaymentsError('A customer name is required.');
+    if (trimmed.length > 30) throw new NowPaymentsError('A NOWPayments customer name cannot exceed 30 characters.');
+    if (trimmed.includes('@')) throw new NowPaymentsError('A NOWPayments customer name cannot be an email address.');
+
+    const authToken = await getAuthToken();
+    const result = await request('POST', '/v1/sub-partner/balance', {
+        authToken,
+        body: { name: trimmed },
+        timeoutMs: 20000,
+        viaProxy: true,
+    });
+
+    const created = result && typeof result.result === 'object' && result.result !== null
+        ? result.result
+        : result;
+    const id = created?.id ?? created?.sub_partner_id ?? null;
+    if (!id) {
+        throw new NowPaymentsError('NOWPayments did not return a sub-partner id.', {
+            providerResponse: result,
+        });
+    }
+    return {
+        id: String(id),
+        name: created?.name ? String(created.name) : trimmed,
+        raw: created,
+    };
+}
+
+async function arrivalUsdValue(payload) {
+    const paid = Number(payload?.actually_paid);
+    if (!Number.isFinite(paid) || paid <= 0) return null;
+
+    const payCurrency = String(payload.pay_currency || '').trim().toLowerCase();
+    let usd = null;
+    if (payCurrency) {
+        usd = await convertToFiat(paid, payCurrency, 'usd').catch(() => null);
+    }
+    if ((!Number.isFinite(usd) || usd <= 0) &&
+        String(payload.outcome_currency || '').toLowerCase() === 'usd') {
+        const outcome = Number(payload.outcome_amount);
+        if (Number.isFinite(outcome) && outcome > 0) usd = outcome;
+    }
+    return Number.isFinite(usd) && usd > 0 ? Math.round(usd * 100) / 100 : null;
 }
 
 let custodyBalanceCache = null;
@@ -1789,6 +1908,10 @@ module.exports = {
     convertToFiat,
     createPayment,
     getPaymentStatus,
+    listPayments,
+    arrivalUsdValue,
+    customersEnabled,
+    createSubPartner,
     getCustodyBalances,
     fixedRateEnabled,
     feePaidByUserEnabled,

@@ -1,6 +1,6 @@
 const QRCode = require('qrcode');
 const pool = require('../config/db');
-const { creditConfirmedDeposit, applyDepositStatus, recordPartialPayment, hasUncreditedArrival, targetStatusFor, depositLifecycleStage, knownProviderStatuses, isPaymentFullyPaid } = require('../services/depositCredit');
+const { creditConfirmedDeposit, creditArrivedValue, applyDepositStatus, recordPartialPayment, hasUncreditedArrival, targetStatusFor, depositLifecycleStage, knownProviderStatuses, isPaymentFullyPaid } = require('../services/depositCredit');
 const { resolvePublicBaseUrl, isPubliclyReachable } = require('../services/publicBaseUrl');
 const { amountsMatch, formatUsd } = require('../services/money');
 const nowPayments = require('../services/nowPayments');
@@ -8,6 +8,7 @@ const depositAssets = require('../services/depositAssets');
 const { findWallet, findWalletByParentPaymentId, findWalletByPaymentId, findWalletByPayAddress, saveMintedAddress, openRepeatDeposit } = require('../services/depositAddresses');
 const { applyPayoutCallback } = require('../services/autoPayouts');
 const { notifyDepositInstructions, notifyDepositCredited, notifyDepositFailed } = require('../services/depositEmails');
+const nowPaymentsCustomers = require('../services/nowPaymentsCustomers');
 const eventNotifications = require('../services/eventNotifications');
 const ipnLog = require('../services/ipnLog');
 const { realCredential, placeholderProblems } = require('../services/credentials');
@@ -872,7 +873,11 @@ async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, crypt
     const quotedMinimum = Number(liveMinUsd ?? cryptoOptions?.minimums?.[payCurrency]);
     const initialPrice = Math.max(5, Math.ceil((Number.isFinite(quotedMinimum) && quotedMinimum > 0 ? quotedMinimum : 5) * 1.15));
     const ipnCallbackUrl = new URL('/api/payments/nowpayments/ipn', appBaseUrl).toString();
+    // Deterministic, searchable, and unique per player and coin: this is what ties a payment in
+    // the provider dashboard back to an account here. The customer name is repeated in the
+    // description because `order_id` is not shown in every dashboard view.
     const orderId = `perm_${userId}_${payCurrency}`;
+    const orderDescription = `HoodBits permanent deposit address (${nowPaymentsCustomers.customerNameFor(userId)})`;
 
     const attempts = [
         { priceAmount: initialPrice },
@@ -889,7 +894,7 @@ async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, crypt
                 priceCurrency: 'usd',
                 payCurrency,
                 orderId,
-                orderDescription: 'HoodBits permanent deposit address',
+                orderDescription,
                 ipnCallbackUrl,
                 ...(attempt.isFixedRate !== undefined ? { isFixedRate: attempt.isFixedRate } : {}),
                 ...(attempt.isFeePaidByUser !== undefined ? { isFeePaidByUser: attempt.isFeePaidByUser } : {})
@@ -933,7 +938,11 @@ async function mintPermanentAddressOnly({ userId, payCurrency, appBaseUrl, crypt
             isPermanent: true,
             minDepositUsd: 1,
             currency: wallet.currency.toLowerCase(),
-            depositId: wallet.id,
+            // Not a deposit: nothing has been sent yet, so there is no `deposits` row to name. The
+            // wallet id used to be returned here, which is a different table's key -- a client
+            // that looked it up as a deposit would read whatever row happened to share the number.
+            depositId: null,
+            addressId: wallet.id,
             providerPaymentId: wallet.nowpayments_wallet_id,
             payAddress: wallet.deposit_address,
             payAmount: null,
@@ -1290,7 +1299,7 @@ async function createDeposit(req, res) {
             priceCurrency: 'usd',
             payCurrency,
             orderId: deposit.id,
-            orderDescription: `HoodBits deposit ${deposit.id}`,
+            orderDescription: `HoodBits deposit ${deposit.id} (${nowPaymentsCustomers.customerNameFor(req.user.id)})`,
             ipnCallbackUrl: new URL('/api/payments/nowpayments/ipn', appBaseUrl).toString(),
         });
 
@@ -1560,11 +1569,24 @@ async function nowPaymentsIpn(req, res) {
     if (fromPermanentAddress) {
         const owner = fromPermanentAddress;
 
-        // Only `finished` credits. Every other callback is progress, and the only progress worth
-        // a notification is money that has actually arrived: `confirming`/`partially_paid` is the
-        // detection, `confirmed`/`sending` is the blockchain confirmation. A `waiting` callback
-        // carrying zero is the address being ready, not a payment, and stays silent.
-        if (paymentStatus !== 'finished') {
+        // `finished` and `partially_paid` both mean the provider has the money in the address, and
+        // on a permanent address both are credited.
+        //
+        // This used to be `finished` alone, which quietly kept every send below the figure the
+        // address was minted at. That figure is an internal detail -- the deposit panel shows no
+        // amount and the product advertises a $1 minimum -- so a $10 send to an address minted
+        // against a $21 quote is not an underpayment the customer agreed to, it is the deposit.
+        // The provider reports it as `partially_paid` with `actually_paid` carrying the real
+        // figure, and the vendor documents that repeated deposits (every send after the first)
+        // are given `partially_paid` or `finished` depending on account settings. Refusing the
+        // partial case meant the money arrived at the provider and never reached the balance.
+        //
+        // Every other callback is progress, and the only progress worth a notification is money
+        // that has actually arrived: `confirming` is detection, `confirmed`/`sending`/`spending` is
+        // the chain confirmation. A `waiting` callback carrying zero is the address being ready,
+        // not a payment, and stays silent.
+        const creditsArrival = paymentStatus === 'finished' || paymentStatus === 'partially_paid';
+        if (!creditsArrival) {
             const stage = depositLifecycleStage(paymentStatus, ipn);
             const hasArrival = Number(ipn.actually_paid) > 0;
             let progress = null;
@@ -1606,33 +1628,36 @@ async function nowPaymentsIpn(req, res) {
         // Compute USD credit strictly from actually_paid (never price_amount!).
         const actuallyPaid = Number(ipn.actually_paid);
         if (!Number.isFinite(actuallyPaid) || actuallyPaid <= 0) {
-            console.warn(`NOWPayments payment ${paymentId} finished with invalid actually_paid=${ipn.actually_paid}; ignoring.`);
+            console.warn(`NOWPayments payment ${paymentId} reported ${paymentStatus} with invalid actually_paid=${ipn.actually_paid}; ignoring.`);
             ipnLog.record({ outcome: 'refused', detail: `actually_paid <= 0 (${ipn.actually_paid})`, paymentId, status: paymentStatus });
             return res.status(200).send('OK');
         }
 
         const payCurrency = String(ipn.pay_currency || owner.currency || '').toLowerCase();
-        let usdCredited = await nowPayments.convertToFiat(actuallyPaid, payCurrency, 'usd');
-        if ((!Number.isFinite(usdCredited) || usdCredited <= 0) &&
-            String(ipn.outcome_currency || '').toLowerCase() === 'usd') {
-            const outcomeAmt = Number(ipn.outcome_amount);
-            if (Number.isFinite(outcomeAmt) && outcomeAmt > 0) usdCredited = outcomeAmt;
-        }
-        if (!Number.isFinite(usdCredited) || usdCredited <= 0) {
+        // The fiat value of what arrived, never the quote the address was minted against. The
+        // helper also owns the `outcome_amount` fallback, so the sweep and this handler cannot
+        // disagree about what a payment is worth.
+        const usdArrived = await nowPayments.arrivalUsdValue(ipn);
+        if (!usdArrived) {
             console.error(`NOWPayments payment ${paymentId}: could not compute USD credit for ${actuallyPaid} ${payCurrency}.`);
             return refuse(500, 'Could not determine USD credit.');
         }
-        usdCredited = Math.round(usdCredited * 100) / 100;
-        if (usdCredited < 1) {
-            console.warn(`NOWPayments payment ${paymentId} computed usdCredited=${usdCredited} < $1.00; ignoring.`);
-            ipnLog.record({ outcome: 'refused', detail: `usdCredited ${usdCredited} below $1.00 minimum`, paymentId, status: paymentStatus });
+        if (usdArrived < 1) {
+            // Real money that is not worth a ledger entry. Recorded as progress so support can see
+            // it, and left uncredited rather than creating a $0.40 balance out of chain dust.
+            console.warn(`NOWPayments payment ${paymentId} computed usdArrived=${usdArrived} < $1.00; not crediting.`);
+            if (Number(ipn.actually_paid) > 0) {
+                await recordPermanentAddressProgress(owner, ipn).catch((error) => {
+                    console.error(`NOWPayments permanent payment ${paymentId}: dust could not be recorded:`, error.message);
+                });
+            }
+            ipnLog.record({ outcome: 'accepted', detail: `Arrival worth ${usdArrived} USD is below the $1.00 minimum; not credited.`, paymentId, status: paymentStatus });
             return res.status(200).send('OK');
         }
 
         let txClient;
         let creditedResult = null;
         let createdDepositId = null;
-        let alreadyCredited = false;
         try {
             txClient = await pool.connect();
             await txClient.query('BEGIN');
@@ -1652,31 +1677,24 @@ async function nowPaymentsIpn(req, res) {
                 [paymentId]
             );
 
-            if (existing.rows.length > 0 && existing.rows[0].credited_at) {
-                createdDepositId = Number(existing.rows[0].id);
-                alreadyCredited = true;
-                await txClient.query('COMMIT');
-            } else if (existing.rows.length > 0) {
+            if (existing.rows.length > 0) {
                 createdDepositId = Number(existing.rows[0].id);
                 await txClient.query(
                     `UPDATE deposits
-                        SET amount = $2,
-                            usd_credited = $2,
-                            asset_code = COALESCE(NULLIF($3, ''), asset_code),
-                            network = COALESCE($4, network),
-                            deposit_address = COALESCE(deposit_address, $5),
-                            pay_amount = COALESCE(pay_amount, $6::numeric),
-                            actually_paid = $7,
-                            pay_currency = COALESCE($8, pay_currency),
-                            raw_payload = $9::jsonb,
-                            tx_hash = COALESCE(tx_hash, $10),
-                            parent_payment_id = COALESCE(parent_payment_id, $11),
-                            user_wallet_id = COALESCE(user_wallet_id, $12),
-                            status = 'pending',
+                        SET asset_code = COALESCE(NULLIF($2, ''), asset_code),
+                            network = COALESCE($3, network),
+                            deposit_address = COALESCE(deposit_address, $4),
+                            pay_amount = COALESCE(pay_amount, $5::numeric),
+                            actually_paid = GREATEST(COALESCE(actually_paid, 0), $6::numeric),
+                            pay_currency = COALESCE($7, pay_currency),
+                            raw_payload = $8::jsonb,
+                            tx_hash = COALESCE(tx_hash, $9),
+                            parent_payment_id = COALESCE(parent_payment_id, $10),
+                            user_wallet_id = COALESCE(user_wallet_id, $11),
                             updated_at = NOW()
-                      WHERE id = $1 AND credited_at IS NULL`,
+                      WHERE id = $1`,
                     [
-                        createdDepositId, usdCredited, assetCode, network, owner.deposit_address || null,
+                        createdDepositId, assetCode, network, owner.deposit_address || null,
                         Number(ipn.pay_amount) > 0 ? Number(ipn.pay_amount) : null,
                         actuallyPaid, ipn.pay_currency ? String(ipn.pay_currency).toLowerCase() : null,
                         rawPayload, txHash, normalizedParent, owner.id || null
@@ -1686,13 +1704,13 @@ async function nowPaymentsIpn(req, res) {
                 const insertRes = await txClient.query(
                     `INSERT INTO deposits
                          (user_id, provider, provider_payment_id, parent_payment_id, user_wallet_id,
-                          amount, usd_credited, asset_code, network, deposit_address, currency_code,
+                          amount, asset_code, network, deposit_address, currency_code,
                           pay_amount, actually_paid, pay_currency, payin_extra_id, raw_payload, tx_hash, status)
-                     VALUES ($1, 'nowpayments', $2, $3, $4, $5, $5, $6, $7, $8, 'USD', $9, $10, $11, $12, $13, $14, 'pending')
+                     VALUES ($1, 'nowpayments', $2, $3, $4, $5, $6, $7, $8, 'USD', $9, $10, $11, $12, $13, $14, 'pending')
                      ON CONFLICT (provider_payment_id) DO NOTHING
                      RETURNING id`,
                     [
-                        owner.user_id, paymentId, normalizedParent, owner.id || null, usdCredited,
+                        owner.user_id, paymentId, normalizedParent, owner.id || null, usdArrived,
                         assetCode || 'UNKNOWN', network, owner.deposit_address || null,
                         Number(ipn.pay_amount) > 0 ? Number(ipn.pay_amount) : null, actuallyPaid,
                         ipn.pay_currency ? String(ipn.pay_currency).toLowerCase() : null,
@@ -1704,38 +1722,31 @@ async function nowPaymentsIpn(req, res) {
                     // A concurrent delivery won the insert. Resolve it and let this transaction
                     // either credit it or report the duplicate; never write a second deposit.
                     const raced = await txClient.query(
-                        `SELECT id, credited_at FROM deposits WHERE provider_payment_id = $1 FOR UPDATE`,
+                        `SELECT id FROM deposits WHERE provider_payment_id = $1 FOR UPDATE`,
                         [paymentId]
                     );
                     if (raced.rows.length === 0) {
-                        throw new Error(`Finished permanent payment ${paymentId} could not be recorded.`);
+                        throw new Error(`Permanent payment ${paymentId} could not be recorded.`);
                     }
                     createdDepositId = Number(raced.rows[0].id);
-                    if (raced.rows[0].credited_at) {
-                        alreadyCredited = true;
-                        await txClient.query('COMMIT');
-                    } else {
-                        await txClient.query(
-                            `UPDATE deposits
-                                SET amount = $2, usd_credited = $2, actually_paid = $3,
-                                    raw_payload = $4::jsonb, tx_hash = COALESCE(tx_hash, $5),
-                                    status = 'pending', updated_at = NOW()
-                              WHERE id = $1 AND credited_at IS NULL`,
-                            [createdDepositId, usdCredited, actuallyPaid, rawPayload, txHash]
-                        );
-                    }
                 } else {
                     createdDepositId = Number(insertRes.rows[0].id);
                 }
             }
 
-            if (!alreadyCredited) {
-                creditedResult = await creditConfirmedDeposit(txClient, {
-                    id: createdDepositId,
-                    ledger_source_id: `nowpayments:${paymentId}`,
-                }, 'Confirmed NOWPayments permanent-address deposit');
-                await txClient.query('COMMIT');
-            }
+            // Credits only the part of the total that has not been paid out yet. A redelivered
+            // callback, or a later sweep reading the same payment, computes a zero delta and
+            // writes nothing; a top-up that raises `actually_paid` credits the increase.
+            creditedResult = await creditArrivedValue(txClient, {
+                depositId: createdDepositId,
+                paymentId,
+                usdTotal: usdArrived,
+                coinTotal: actuallyPaid,
+                coinAsset: payCurrency,
+                description: 'NOWPayments permanent-address deposit'
+            });
+
+            await txClient.query('COMMIT');
         } catch (err) {
             if (txClient) await txClient.query('ROLLBACK').catch(() => {});
             console.error(`NOWPayments permanent deposit credit failed for ${paymentId}:`, err.message);
@@ -1744,10 +1755,12 @@ async function nowPaymentsIpn(req, res) {
             if (txClient) txClient.release();
         }
 
-        if (alreadyCredited) {
+        if (!creditedResult?.credited) {
             ipnLog.record({
                 outcome: 'accepted',
-                detail: 'Duplicate finished IPN; already credited.',
+                detail: creditedResult?.duplicate
+                    ? 'Duplicate arrival; already credited.'
+                    : 'Arrival recorded; nothing new to credit.',
                 paymentId,
                 orderId: String(createdDepositId),
                 status: paymentStatus,
@@ -1755,23 +1768,29 @@ async function nowPaymentsIpn(req, res) {
             return res.status(200).send('OK');
         }
 
-        if (creditedResult?.credited && createdDepositId) {
+        if (createdDepositId) {
             notifyDepositCredited({ depositId: createdDepositId }).catch((error) => {
                 console.error(`Deposit ${createdDepositId}: receipt email failed:`, error.message);
             });
             eventNotifications.depositCredited({
                 userId: owner.user_id,
                 depositId: createdDepositId,
-                amount: creditedResult.amount ?? usdCredited,
-                creditedAt: creditedResult.credited_at ?? null,
+                // The increment, not the running total: a top-up is a second credit and has to be
+                // announced as the amount that just arrived.
+                amount: creditedResult.delta,
+                creditedAt: creditedResult.creditedAt ?? null,
                 assetCode: String(owner.currency || ipn.pay_currency || ''),
                 actuallyPaid,
                 network: String(ipn.network || owner.network || '')
             });
         }
+        // The payer's customer record, written once and after the credit has committed. Not
+        // awaited: it is bookkeeping, and a provider round-trip must not hold a webhook open.
+        nowPaymentsCustomers.ensureNowPaymentsCustomer(owner.user_id);
         ipnLog.record({
             outcome: 'accepted',
-            detail: `Permanent-address deposit ${createdDepositId} credited ${usdCredited.toFixed(2)}.`,
+            detail: `Permanent-address deposit ${createdDepositId} credited ${creditedResult.delta.toFixed(2)} `
+                + `(total ${creditedResult.total.toFixed(2)}).`,
             paymentId,
             orderId: String(createdDepositId),
             status: paymentStatus,
@@ -2006,6 +2025,7 @@ async function nowPaymentsIpn(req, res) {
                 actuallyPaid: ipn.actually_paid,
                 network: deposit.network
             });
+            nowPaymentsCustomers.ensureNowPaymentsCustomer(deposit.user_id);
         } else if (statusChanged && (targetStatus === 'failed' || targetStatus === 'expired')) {
             // A deposit that expired or was refused is a user who has possibly already sent
             // money and is watching for it to appear. Silence is the worst available answer.

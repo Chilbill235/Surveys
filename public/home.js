@@ -340,7 +340,11 @@ function initHomeLiveBets() {
         activeController = controller;
         const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
         try {
-            const response = await fetch(`/api/casino/live-bets?tab=${encodeURIComponent(activeTab)}&limit=20`, {
+            // Eight rows, not twenty. In a 20-row table the section grew to a thousand pixels and
+            // pushed everything below it off the screen, which on a landing page is most of the
+            // way to a second page of nothing. The feed refreshes every 30s, so a short window
+            // still shows current activity.
+            const response = await fetch(`/api/casino/live-bets?tab=${encodeURIComponent(activeTab)}&limit=8`, {
                 headers: { Accept: 'application/json' },
                 signal: controller.signal,
             });

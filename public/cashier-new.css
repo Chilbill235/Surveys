@@ -1447,6 +1447,9 @@
     line-height: 1.5;
 }
 .cashier-wallet-unsupported[hidden] { display: none; }
+/* Shown next to the method buttons when the wallet tab is disabled, so the reason is visible
+   without opening a panel that cannot be opened. */
+#cashier-deposit-method-note { margin-top: 8px; }
 #cashier-wallet-body { display: flex; flex-direction: column; gap: 12px; }
 #cashier-wallet-body[hidden] { display: none; }
 .cashier-wallet-connect {

@@ -14,6 +14,7 @@ const oauthLinking = require('../services/oauthLinking');
 const tips = require('../services/tips');
 const promoCodes = require('../services/promoCodes');
 const ownerService = require('../services/owner');
+const nowPaymentsCustomers = require('../services/nowPaymentsCustomers');
 const rewardsService = require('../services/rewards');
 const depositCancellation = require('../services/depositCancellation');
 const withdrawalResolution = require('../services/withdrawalResolution');
@@ -2146,6 +2147,25 @@ router.get('/owner/users', ownerService.requireOwner, async (req, res) => {
         return res.json({ users });
     } catch (error) {
         return sendDatabaseFailure(res, 'Owner Users Search Error', error);
+    }
+});
+
+/**
+ * The payment-provider customer registry: every account that has deposited, with the identity
+ * snapshot taken at its first deposit and the provider's customer id when one exists.
+ *
+ * `sync` says why the provider side may be empty, because "no provider ids" otherwise looks
+ * like a bug rather than a deployment that has not switched customer creation on.
+ */
+router.get('/owner/nowpayments-customers', ownerService.requireOwner, async (req, res) => {
+    try {
+        const customers = await nowPaymentsCustomers.listCustomers({
+            limit: req.query.limit,
+            status: req.query.status
+        });
+        return res.json({ customers, sync: nowPaymentsCustomers.customerSyncStatus() });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner NOWPayments Customers Error', error);
     }
 });
 
