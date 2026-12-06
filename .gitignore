@@ -6,10 +6,15 @@ node_modules/
 .env.*
 !.env.example
 
-# TLS certificates for the database connection
-certs/
+# TLS certificates for the database connection.
+#
+# `certs/*` rather than `certs/` so the one file below can be re-included: a negation cannot
+# bring back a file whose parent directory is excluded outright. That matters because
+# `DATABASE_CA_CERT=./certs/isrgrootx1.pem` reads it, and the file is committed on purpose.
+certs/*
 *.pem
 *.crt
+!certs/isrgrootx1.pem
 
 # One-off scripts from debugging sessions.
 #
@@ -58,3 +63,21 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Browser screenshots and the one-off puppeteer probes that produced them.
+#
+# `_shots/` was committed: 129 files, 23 MB, mostly full-page PNGs. Every clone and every Vercel
+# build downloaded them, and they are never served -- nothing under `public/` or `src/` links to
+# `_shots/`. The `.js` files next to the images are capture probes run against a live dev server
+# (several hardcode a Windows Chrome path), and none of them is wired into `npm test`,
+# `npm run check` or any smoke script. Re-creating the directory locally is enough to run them.
+_shots/
+
+# Scratch capture scripts in `scripts/`. Written, run once against a local server, then forgotten.
+# `scripts/*.tmp.js` above only catches the ones renamed with that suffix, so this covers the
+# `tmp-` prefix as well. Anchored to `scripts/` so a legitimate `tmp-` file elsewhere still
+# commits.
+scripts/tmp-*.js
+
+# Local agent/session state and task scratch space.
+.freebuff/

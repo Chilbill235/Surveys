@@ -375,5 +375,8 @@ registerMethod(/^\/api\/auth\/oauth\/[a-z]+\/callback\/?$/, ['GET']);
 registerMethod(/^\/api\/casino\/prices\/?$/, ['GET']);
 registerMethod(/^\/api\/casino\/hot-games\/?$/, ['GET']);
 registerMethod(/^\/api\/casino\/big-wins\/?$/, ['GET']);
+// POST-only, so a browser opening the address bar link gets 405 naming the verb rather than
+// the catch-all 404 that says the contact form does not exist.
+registerMethod(/^\/api\/contact\/?$/, ['POST']);
 
 module.exports = router;

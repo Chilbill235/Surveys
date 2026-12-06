@@ -1518,6 +1518,39 @@ router.get('/deposits/:id', async (req, res) => {
 });
 
 /**
+ * Cancels one of the caller's own pending deposits.
+ *
+ * The list has offered this button since the deposit history was built -- `cancellable` is
+ * computed by the same SQL gate this endpoint enforces -- but the endpoint itself was never
+ * registered, so the button answered 404 for every deposit and the refusal copy underneath it
+ * was written for a route that did not exist. The service was already imported here for the
+ * `cancellable` column; this is the half that acts on it.
+ *
+ * Nothing is debited when a deposit is created, so there is no balance to return. What the call
+ * does is close an address the user is not going to use, and the refusals in
+ * `depositCancellation.CANCEL_REFUSALS` explain the cases where it is too late to do that.
+ */
+router.post('/deposits/:id/cancel', async (req, res) => {
+    const depositId = String(req.params.id);
+    if (!RECORD_ID_PATTERN.test(depositId)) {
+        return res.status(404).json({ error: 'Deposit not found.' });
+    }
+    try {
+        const result = await depositCancellation.cancelDepositByUser(Number(depositId), req.user.id);
+        if (!result.changed) {
+            const refusal = depositCancellation.CANCEL_REFUSALS[result.reason] || {
+                status: 409,
+                error: 'This deposit cannot be cancelled right now.'
+            };
+            return res.status(refusal.status).json({ error: refusal.error });
+        }
+        return res.json({ cancelled: true, depositId: Number(depositId), status: 'cancelled' });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Deposit cancel error', error);
+    }
+});
+
+/**
  * One withdrawal, for its own receipt screen.
  *
  * The counterpart to `GET /deposits/:id`, added with the withdrawal receipt page. The refund
@@ -1704,6 +1737,7 @@ registerMethod(/^\/api\/user\/deposits\/?$/, ['GET', 'POST']);
 registerMethod(/^\/api\/user\/deposits\/addresses\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposit-estimate\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/deposits\/\d{1,19}\/cancel\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/email-preferences\/?$/, ['GET', 'PATCH']);
 registerMethod(/^\/api\/user\/wallet-settings\/?$/, ['GET', 'PATCH']);

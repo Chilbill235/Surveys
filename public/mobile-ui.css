@@ -432,6 +432,10 @@ body.has-action-bar {
 .oauth-button:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-2); }
 .oauth-button:active:not(:disabled) { transform: translateY(1px); }
 .oauth-button:disabled { opacity: 0.55; cursor: default; }
+/* A provider this deployment has no keys for. The option stays on the page -- hiding it made
+   it look as if X sign-in had never been built -- and the disabled state plus its title say
+   why it cannot be used yet. */
+.oauth-button.is-unavailable { opacity: 0.55; cursor: not-allowed; filter: grayscale(0.35); }
 .oauth-button svg { width: 18px; height: 18px; flex: none; }
 .oauth-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oauth-button.is-google { color: #c2410c; }

@@ -8,7 +8,7 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
     <title>Account | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261206-55">
+    <link rel="stylesheet" href="/style.css?v=20261206-56">
     <link rel="stylesheet" href="/cashier-new.css?v=20261206-55">
     <link rel="stylesheet" href="/ui-refresh.css?v=20261207-06">
     <link rel="stylesheet" href="/mobile-ui.css?v=20261207-05">
@@ -27,7 +27,7 @@
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261207-04" defer></script>
+    <script src="/app.js?v=20261207-05" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
@@ -610,7 +610,7 @@
                     <div class="account-race-board" aria-live="polite">
                         <div class="account-race-board-head">
                             <h3 class="account-race-board-title">Top 5 this week</h3>
-                            <span class="account-race-board-note">Live standings</span>
+                            <button type="button" class="account-race-board-link" id="account-race-view-all">View all</button>
                         </div>
                         <ol class="account-race-players" id="account-race-players">
                             <li class="account-race-empty">Loading the top players&hellip;</li>
@@ -1072,6 +1072,20 @@
                 <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
                 <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
             </div>
+            <!-- Same provider block as the sign-in page. This dialog is a copy of that form,
+                 and a copy that loses the Google/X buttons is the copy some visitors meet. -->
+            <div class="oauth-buttons" id="oauth-buttons" hidden>
+                <button type="button" class="oauth-button is-google" data-oauth-provider="google">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.4a12 12 0 0 0 0 11l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
+                    <span class="oauth-label">Continue with Google</span>
+                </button>
+                <button type="button" class="oauth-button is-x" data-oauth-provider="x">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.4L6.4 22H3.3l7.3-8.3L2.6 2h6.4l4.4 5.9L18.9 2zm-1.1 18.1h1.7L7.9 3.8H6.1l11.7 16.3z"/></svg>
+                    <span class="oauth-label">Continue with X</span>
+                </button>
+            </div>
+            <p class="oauth-note" id="oauth-note" hidden>Use a provider you already linked in Settings, or create an account first.</p>
+            <div class="oauth-divider" id="oauth-divider" hidden><span>or use email</span></div>
             <label class="form-label" for="account-email" id="account-email-label">Email or username</label>
             <input class="form-control" id="account-email" type="text" inputmode="email" autocomplete="username"
                    maxlength="254" spellcheck="false" autocapitalize="off"
@@ -1088,6 +1102,12 @@
                 </button>
             </div>
             <p id="password-hint" class="field-hint" hidden>Use at least 12 characters.</p>
+            <div class="auth-row" id="account-2fa-row" hidden>
+                <label class="form-label" for="account-2fa-code">Authenticator code</label>
+                <input class="form-control" id="account-2fa-code" type="text" inputmode="numeric"
+                       autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+                <p class="field-hint">Open your authenticator app and enter the current six-digit code.</p>
+            </div>
             <p id="account-message" class="form-message" role="status"></p>
             <button class="button button-accent button-wide" id="connect-submit" type="submit">Sign in</button>
             <button class="link-button" id="forgot-password-link" type="button">Forgot password?</button>

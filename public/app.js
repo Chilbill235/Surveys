@@ -5542,6 +5542,15 @@ function setAuthMode(mode) {
         password.autocomplete = register ? 'new-password' : 'current-password';
         password.minLength = register ? 12 : 1;
     }
+    // A pending authenticator challenge belongs to the sign-in attempt that produced it. The
+    // row and the code are cleared while switching tabs, so returning to sign-in does not show
+    // a code box for an account somebody has just navigated away from.
+    delete form.dataset.twoFactorPending;
+    const twoFactorRow = document.getElementById('account-2fa-row');
+    if (twoFactorRow) twoFactorRow.hidden = true;
+    const twoFactorInput = document.getElementById('account-2fa-code');
+    if (twoFactorInput) twoFactorInput.value = '';
+
     const passwordHint = document.getElementById('password-hint');
     if (passwordHint) passwordHint.hidden = !register;
         const forgotLink = document.getElementById('forgot-password-link');
@@ -6044,48 +6053,42 @@ async function initOAuthButtons() {
     }
     const available = wrap.querySelectorAll('[data-oauth-provider]');
     let any = false;
+    const missing = [];
     for (const button of available) {
-        const configured = providers[button.dataset.oauthProvider] === true;
-        button.hidden = !configured;
-        if (!configured) continue;
+        const provider = button.dataset.oauthProvider;
+        const name = provider === 'google' ? 'Google' : 'X';
+        const configured = providers[provider] === true;
+        // Both options are part of the page whether or not this deployment has keys for
+        // them. Hiding the unconfigured one made it look as if X had never been built, and
+        // the half that was shown looked like the whole feature. A disabled button that says
+        // which provider it is and why it cannot be used is the honest version, and it turns
+        // into the working pair the moment the keys are present.
+        button.hidden = false;
+        button.disabled = !configured;
+        button.dataset.oauthAvailable = String(configured);
+        button.classList.toggle('is-unavailable', !configured);
+        if (!configured) {
+            missing.push(name);
+            button.title = `${name} sign-in and sign-up are not configured on this deployment yet.`;
+            continue;
+        }
+        button.removeAttribute('title');
         any = true;
         if (button.dataset.wired === 'true') continue;
         button.dataset.wired = 'true';
-        button.addEventListener('click', () => startOAuth(button.dataset.oauthProvider));
+        button.addEventListener('click', () => startOAuth(provider));
     }
     const divider = document.getElementById('oauth-divider');
     const note = document.getElementById('oauth-note');
-    if (!any) {
-        // The buttons are part of this page even when the deployment has no provider keys.
-        // Hiding the whole block made it look as if Google/X sign-in had never been built;
-        // showing the disabled buttons and saying why is the honest version, and it turns
-        // into the working pair as soon as the keys are present.
-        wrap.hidden = false;
-        wrap.classList.add('is-unconfigured');
-        for (const button of available) {
-            button.hidden = false;
-            button.disabled = true;
-            button.title = 'This provider is not configured on this deployment yet.';
-        }
-        if (divider) divider.hidden = false;
-        if (note) {
-            note.hidden = false;
-            note.classList.add('is-unconfigured');
-            note.textContent = 'Google and X sign-in are ready; add the provider keys to enable these buttons.';
-        }
-        updateOAuthLabels();
-        return;
-    }
     wrap.hidden = false;
-    wrap.classList.remove('is-unconfigured');
-    for (const button of available) {
-        button.disabled = false;
-        button.removeAttribute('title');
-    }
+    wrap.classList.toggle('is-unconfigured', missing.length > 0);
     if (divider) divider.hidden = false;
     if (note) {
-        note.hidden = false;
-        note.classList.remove('is-unconfigured');
+        note.hidden = missing.length === 0;
+        note.classList.toggle('is-unconfigured', missing.length > 0);
+        if (missing.length > 0) {
+            note.textContent = `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not configured on this deployment yet. Add the provider keys to enable ${missing.length === 1 ? 'it' : 'them'}.`;
+        }
     }
     updateOAuthLabels();
 }
@@ -6097,13 +6100,19 @@ function updateOAuthLabels() {
         const label = button.querySelector('.oauth-label');
         if (!label) continue;
         const name = button.dataset.oauthProvider === 'google' ? 'Google' : 'X';
-        label.textContent = register ? `Sign up with ${name}` : `Continue with ${name}`;
+        // The mode label is the point: the same button has to read "Sign up with" on the
+        // create-account tab and "Continue with" on the sign-in one, or the tab that says
+        // "Create account" offers a button that says "sign in".
+        label.textContent = button.dataset.oauthAvailable === 'false'
+            ? `${name} ${register ? 'sign-up' : 'sign-in'} unavailable`
+            : (register ? `Sign up with ${name}` : `Continue with ${name}`);
     }
     const note = document.getElementById('oauth-note');
     // The unconfigured note is an operator message, not the sign-in hint. `initOAuthButtons`
     // writes it once and this label refresh runs after it; without the guard it replaced the
     // explanation with "use a provider you already linked" over two disabled buttons.
     if (note && !note.classList.contains('is-unconfigured')) {
+        note.hidden = false;
         note.textContent = register
             ? 'Google shares a verified email. X needs the email above so the account can be created.'
             : 'Use a provider you already linked in Settings, or create an account first.';
@@ -6325,19 +6334,26 @@ async function connectAccount(event) {
         if (error.payload?.requiresTwoFactor) {
             const row = document.getElementById('account-2fa-row');
             if (row) row.hidden = false;
+            // The password was accepted, so what is left is the second factor. The button has
+            // to say so: left on "Sign in", the reader presses it expecting to be signed in
+            // and is told the code they have not been asked for is wrong.
+            form.dataset.twoFactorPending = 'true';
             if (twoFactorInput) {
                 twoFactorInput.value = '';
                 twoFactorInput.focus();
             }
             setFormMessage('account-message', error.message || 'Enter your authenticator code.', 'error');
+            button.textContent = 'Verify code';
             return;
         }
         setFormMessage('account-message', error.message, 'error');
     } finally {
         button.disabled = false;
-        button.textContent = mode === 'forgot'
-            ? 'Email me a reset link'
-            : mode === 'register' ? 'Create account' : 'Sign in';
+        button.textContent = form.dataset.twoFactorPending === 'true'
+            ? 'Verify code'
+            : mode === 'forgot'
+                ? 'Email me a reset link'
+                : mode === 'register' ? 'Create account' : 'Sign in';
     }
 }
 
@@ -7570,6 +7586,25 @@ window.hoodbitsWeeklyRace = { fetch: fetchWeeklyRace, formatEndsIn: formatRaceEn
  * it links to. Prizes are included because a top-five list without what each place pays is
  * a list of names rather than a reason to play.
  */
+let raceBoardState = { entries: [], me: null, period: {} };
+
+function accountRacePlayerRowHtml(entry, index, myId, extraClass = '') {
+    const rank = Number(entry.rank) || index + 1;
+    const points = Math.max(0, Number(entry.points) || 0).toLocaleString('en-US');
+    const prize = Math.max(0, Number(entry.prize) || 0);
+    const name = entry.name || 'Player';
+    const playerId = Number(entry.userId) || 0;
+    const mine = myId && Number(entry.userId) === myId;
+    const interactive = playerId > 0
+        ? ` data-player-id="${playerId}" role="button" tabindex="0" aria-label="Open ${escapeHtml(name)} player card"`
+        : '';
+    return `<li class="account-race-player${mine ? ' is-me' : ''}${rank <= 3 ? ` is-top-${rank}` : ''}${extraClass}"${interactive}>`
+        + `<span class="account-race-rank">${rank}</span>`
+        + `<span class="account-race-player-copy"><strong>${escapeHtml(name)}</strong>`
+        + `<small>${points} pts${prize > 0 ? ` · ${formatRaceMoney(prize)}` : ''}</small></span>`
+        + '</li>';
+}
+
 function renderAccountRacePlayers(entries, me) {
     const list = document.getElementById('account-race-players');
     if (!list) return;
@@ -7579,23 +7614,197 @@ function renderAccountRacePlayers(entries, me) {
         return;
     }
     const myId = Number(me?.userId) || 0;
-    list.innerHTML = top.map((entry, index) => {
-        const rank = Number(entry.rank) || index + 1;
-        const points = Math.max(0, Number(entry.points) || 0).toLocaleString('en-US');
-        const prize = Math.max(0, Number(entry.prize) || 0);
-        const mine = myId && Number(entry.userId) === myId;
-        return `<li class="account-race-player${mine ? ' is-me' : ''}${rank <= 3 ? ` is-top-${rank}` : ''}">`
-            + `<span class="account-race-rank">${rank}</span>`
-            + `<span class="account-race-player-copy"><strong>${escapeHtml(entry.name || 'Player')}</strong>`
-            + `<small>${points} pts${prize > 0 ? ` · ${formatRaceMoney(prize)}` : ''}</small></span>`
-            + '</li>';
-    }).join('');
+    let html = top.map((entry, index) => accountRacePlayerRowHtml(entry, index, myId)).join('');
+    // The top five is useful, but a reader ranked 42nd needs to see their own row more than
+    // they need a sixth name from the top. Append it once, below a full-width divider row.
+    const meInTop = top.some((entry) => Number(entry.userId) === myId);
+    if (me?.rank && !meInTop) {
+        html += accountRacePlayerRowHtml(me, top.length, myId, ' is-appended');
+    }
+    list.innerHTML = html;
+}
+
+/* --------------------------------------------------------------------------
+   Public player cards
+   -------------------------------------------------------------------------- */
+
+function ensurePlayerCardDialog() {
+    let dialog = document.getElementById('player-card-dialog');
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'player-card-dialog';
+    dialog.className = 'dialog st-dialog player-card-dialog';
+    dialog.setAttribute('aria-labelledby', 'player-card-title');
+    dialog.innerHTML = `
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div><p class="eyebrow">Weekly race</p><h2 id="player-card-title">Player card</h2></div>
+                <button class="icon-button" type="button" data-player-card-close aria-label="Close player card">&times;</button>
+            </div>
+            <div class="player-card-body" id="player-card-body" aria-live="polite"></div>
+        </div>`;
+    dialog.addEventListener('click', (event) => {
+        if (event.target === dialog || event.target.closest('[data-player-card-close]')) dialog.close();
+    });
+    document.body.append(dialog);
+    return dialog;
+}
+
+function playerCardStatsHtml(stats) {
+    const rows = [
+        ['Total bets', Math.max(0, Number(stats.totalBets) || 0).toLocaleString('en-US')],
+        ['Wagered', formatRaceMoney(stats.totalWagered)],
+        ['Highest win', formatRaceMoney(stats.highestWin)],
+        ['Rakeback', formatRaceMoney(stats.rakeback)]
+    ];
+    return `<div class="player-card-stats">${rows.map(([label, value]) => (
+        `<div class="player-card-stat"><span>${label}</span><strong>${value}</strong></div>`
+    )).join('')}</div>`;
+}
+
+function renderPlayerCard(player) {
+    const body = document.getElementById('player-card-body');
+    if (!body || !player) return;
+    const joined = player.joinedAt ? new Date(player.joinedAt) : null;
+    const joinedLabel = joined && !Number.isNaN(joined.getTime())
+        ? joined.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+        : '—';
+    body.innerHTML = `
+        <div class="player-card-identity">
+            <div class="player-card-avatar" id="player-card-avatar" aria-hidden="true"></div>
+            <div class="player-card-copy">
+                <h3 id="player-card-name">${escapeHtml(player.name || 'Player')}</h3>
+                <p>Level ${Math.max(1, Number(player.level) || 1)} · ${escapeHtml(player.tier || 'Rookie')}</p>
+                <p class="player-card-joined">Joined ${joinedLabel}</p>
+            </div>
+        </div>
+        ${player.statsVisible && player.stats
+            ? playerCardStatsHtml(player.stats)
+            : '<p class="player-card-note">This player keeps their statistics private.</p>'}`;
+    body.removeAttribute('aria-busy');
+    renderAvatarInto(document.getElementById('player-card-avatar'), player.avatarData || null, 64);
+}
+
+async function openPlayerCard(userId, fallbackName = 'Player card') {
+    const id = Number(userId);
+    if (!Number.isSafeInteger(id) || id <= 0 || !getSessionToken()) return;
+    const dialog = ensurePlayerCardDialog();
+    const title = document.getElementById('player-card-title');
+    const body = document.getElementById('player-card-body');
+    if (title) title.textContent = 'Player card';
+    if (body) {
+        body.setAttribute('aria-busy', 'true');
+        body.innerHTML = '<p class="player-card-loading">Loading player card…</p>';
+    }
+    if (!dialog.open) dialog.showModal();
+    try {
+        const player = await requestJson(`/api/user/players/${id}`, {
+            headers: authHeaders(),
+            cache: 'no-store'
+        });
+        renderPlayerCard(player);
+    } catch (error) {
+        if (body) {
+            body.removeAttribute('aria-busy');
+            body.innerHTML = `<p class="player-card-note">${escapeHtml(error?.message || 'That player card could not be loaded.')}</p>`;
+        }
+    }
+}
+
+/* --------------------------------------------------------------------------
+   Full weekly race board
+   -------------------------------------------------------------------------- */
+
+function ensureRaceBoardDialog() {
+    let dialog = document.getElementById('race-board-dialog');
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'race-board-dialog';
+    dialog.className = 'dialog st-dialog race-board-dialog';
+    dialog.setAttribute('aria-labelledby', 'race-board-dialog-title');
+    dialog.innerHTML = `
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div><p class="eyebrow">Weekly race</p><h2 id="race-board-dialog-title">Full leaderboard</h2></div>
+                <button class="icon-button" type="button" data-race-board-close aria-label="Close leaderboard">&times;</button>
+            </div>
+            <div id="race-board-dialog-body" aria-live="polite"></div>
+        </div>`;
+    dialog.addEventListener('click', (event) => {
+        if (event.target === dialog || event.target.closest('[data-race-board-close]')) dialog.close();
+    });
+    document.body.append(dialog);
+    return dialog;
+}
+
+function renderRaceBoardDialog(state) {
+    const body = document.getElementById('race-board-dialog-body');
+    if (!body) return;
+    const entries = Array.isArray(state.entries) ? state.entries : [];
+    const period = state.period || {};
+    const myId = Number(state.me?.userId) || 0;
+    const head = `<div class="race-board-summary"><span>${formatRaceMoney(period.prizePool)} prize pool</span><span>${formatRaceEndsIn(period.endsInMs)} left</span></div>`;
+    if (!entries.length) {
+        body.innerHTML = `${head}<p class="player-card-note">No one has scored yet this week. Wager $1 to take first place.</p>`;
+        return;
+    }
+    const rows = entries.slice();
+    if (state.me?.rank && !rows.some((entry) => Number(entry.userId) === myId)) rows.push(state.me);
+    body.innerHTML = `${head}
+        <div class="race-board-table" role="table" aria-label="Weekly race standings">
+            <div class="race-board-row is-head" role="row"><span>#</span><span>Player</span><span>Points</span><span>Prize</span></div>
+            ${rows.map((entry) => {
+                const rank = Number(entry.rank) || 0;
+                const mine = myId && Number(entry.userId) === myId;
+                return `<div class="race-board-row${mine ? ' is-me' : ''}" role="row">`
+                    + `<span class="race-board-rank">${rank || '—'}</span>`
+                    + `<span class="race-board-name">${escapeHtml(entry.name || 'Player')}</span>`
+                    + `<span class="race-board-points">${Math.max(0, Number(entry.points) || 0).toLocaleString('en-US')}</span>`
+                    + `<span class="race-board-prize">${Number(entry.prize) > 0 ? formatRaceMoney(entry.prize) : '—'}</span>`
+                    + '</div>';
+            }).join('')}
+        </div>`;
+}
+
+async function openRaceBoardDialog() {
+    const dialog = ensureRaceBoardDialog();
+    if (!dialog.open) dialog.showModal();
+    renderRaceBoardDialog(raceBoardState);
+    try {
+        const data = await fetchWeeklyRace();
+        raceBoardState = {
+            entries: Array.isArray(data?.entries) ? data.entries : [],
+            me: data?.me || null,
+            period: data?.period || {}
+        };
+        if (dialog.open) renderRaceBoardDialog(raceBoardState);
+    } catch {
+        if (dialog.open) renderRaceBoardDialog(raceBoardState);
+    }
 }
 
 /** Paints the race summary on the account page's Rewards tab. */
 function initAccountRaceSummary() {
     const ends = document.getElementById('account-race-ends');
     if (!ends || typeof window.fetch !== 'function') return;
+
+    const players = document.getElementById('account-race-players');
+    if (players && !players.dataset.raceBound) {
+        players.dataset.raceBound = 'true';
+        const activate = (row) => {
+            if (!row || !row.dataset.playerId) return;
+            openPlayerCard(Number(row.dataset.playerId), row.querySelector('strong')?.textContent || 'Player');
+        };
+        players.addEventListener('click', (event) => activate(event.target.closest('[data-player-id]')));
+        players.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const row = event.target.closest('[data-player-id]');
+            if (!row) return;
+            event.preventDefault();
+            activate(row);
+        });
+    }
+    document.getElementById('account-race-view-all')?.addEventListener('click', openRaceBoardDialog, { once: true });
 
     const paint = (data) => {
         const period = data?.period || {};
@@ -7609,6 +7818,11 @@ function initAccountRaceSummary() {
         if (rank) rank.textContent = data?.me?.rank ? `#${data.me.rank}` : 'Unranked';
         const points = document.getElementById('account-race-points');
         if (points) points.textContent = String(Math.max(0, Math.floor(Number(data?.me?.points) || 0)));
+        raceBoardState = {
+            entries: Array.isArray(data?.entries) ? data.entries : [],
+            me: data?.me || null,
+            period
+        };
         renderAccountRacePlayers(data?.entries, data?.me);
     };
 
@@ -17294,6 +17508,7 @@ async function loadLevelBenefits() {
    ========================================================================== */
 
 let accountSettingsState = null;
+let accountSettingsLoading = false;
 let totpSetupSecret = '';
 let pendingLinkProvider = '';
 let pendingLinkConfirm = null;
@@ -17338,11 +17553,17 @@ function renderLinkedAccounts(accounts) {
         const link = connected.get(provider.key);
         const oauth = provider.key !== 'wallet' && oauthProviders[provider.key] === true;
         return `
-            <div class="linked-account-row" data-provider="${provider.key}">
+            <div class="linked-account-row${link ? ' is-connected' : ''}" data-provider="${provider.key}">
                 <span class="linked-account-brand linked-account-${provider.key}" aria-hidden="true">${provider.icon}</span>
                 <span class="linked-account-name">${provider.label}</span>
                 ${link
-                    ? `<span class="linked-account-detail">${escapeHtml(link.label)}</span><button type="button" class="linked-connected" data-unlink="${provider.key}" title="Disconnect ${provider.label}" aria-label="Disconnect ${provider.label}">&#10003; Connected</button>`
+                    // Two controls, not one. A single "✓ Connected" button that disconnects
+                    // reads as a status badge, so the only way to find the disconnect was to
+                    // click the thing that looked like it was telling you the state. The badge
+                    // now says the state and the button says what it does.
+                    ? `<span class="linked-account-detail">${escapeHtml(link.label)}</span>
+                       <span class="linked-account-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Connected</span>
+                       <button type="button" class="st-btn st-btn-quiet linked-disconnect" data-unlink="${provider.key}" title="Disconnect ${provider.label}" aria-label="Disconnect ${provider.label}">Disconnect</button>`
                     : `<button type="button" class="st-btn st-btn-primary linked-connect" ${oauth ? `data-oauth="${provider.key}"` : `data-link="${provider.key}"`}>Connect</button>`}
             </div>
         `;
@@ -17396,8 +17617,14 @@ function applyAccountSettings(settings) {
     window.dispatchEvent(new CustomEvent('hoodbits:linkedAccountsChanged'));
 }
 
-async function loadAccountSettings() {
+async function loadAccountSettings(options = {}) {
     if (!getSessionToken()) return;
+    const silent = Boolean(options.silent);
+    // One read at a time. The live refresh, the tab click and the OAuth return can all land
+    // in the same second, and three overlapping reads only give the last one the right to
+    // paint -- with no guarantee about which of them is last.
+    if (accountSettingsLoading) return;
+    accountSettingsLoading = true;
     try {
         const settings = await requestJson('/api/user/account-settings', {
             headers: authHeaders(),
@@ -17406,8 +17633,53 @@ async function loadAccountSettings() {
         applyAccountSettings(settings);
     } catch (error) {
         if (handleUnauthorized(error)) return;
-        setSettingsStatus('totp-status', 'Settings could not be loaded. Try refreshing.', 'error');
+        if (!silent) {
+            setSettingsStatus('totp-status', 'Settings could not be loaded. Try refreshing.', 'error');
+        }
+    } finally {
+        accountSettingsLoading = false;
     }
+}
+
+/**
+ * True while the Settings tab is the one on screen.
+ *
+ * The whole account page is one document and every panel is in it, so "is there an element
+ * called account-panel-settings" is always yes. The `hidden` attribute is what says whether
+ * the reader can see it.
+ */
+function accountSettingsPanelVisible() {
+    const panel = document.getElementById('account-panel-settings');
+    return Boolean(panel) && !panel.hidden;
+}
+
+/**
+ * Keeps the linked-account rows honest while the page stays open.
+ *
+ * A link can change outside this tab: the OAuth consent screen is a full navigation, the
+ * cashier can link a wallet, and a second tab can disconnect one. Returning to the tab used
+ * to leave the old state on screen until a manual reload, so the row said Connect for an
+ * account that was already linked. A focus/visibility refresh plus a slow poll while the
+ * panel is visible is enough, and both skip the fetch when nobody is looking at it.
+ */
+function initAccountSettingsLiveSync() {
+    if (window._accountSettingsLiveSync) return;
+    window._accountSettingsLiveSync = true;
+    let poll = null;
+    const refresh = () => {
+        if (document.hidden || !getSessionToken() || !accountSettingsPanelVisible()) return;
+        loadAccountSettings({ silent: true });
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    poll = window.setInterval(refresh, 15000);
+    window.addEventListener('pagehide', () => {
+        if (poll) window.clearInterval(poll);
+        poll = null;
+    });
+    document.querySelectorAll('[data-account-tab="settings"]').forEach((tab) => {
+        tab.addEventListener('click', () => window.setTimeout(refresh, 60));
+    });
 }
 
 async function updateAccountPreference(key, value, input) {
@@ -17847,6 +18119,15 @@ function initAccountSettings() {
         if (disconnect) {
             const provider = disconnect.dataset.unlink;
             const label = SETTINGS_PROVIDER_NAMES[provider] || 'Account';
+            if (disconnect.dataset.busy === 'true') return;
+            // The row is replaced by the server's answer, so the button only exists until
+            // the request returns. Showing the request in it is what stops a double click
+            // from sending two DELETEs, the second of which answers 404 and reads as an error
+            // for a disconnect that actually worked.
+            disconnect.dataset.busy = 'true';
+            disconnect.disabled = true;
+            disconnect.textContent = 'Disconnecting…';
+            setSettingsStatus('linked-status', '');
             try {
                 const settings = await requestJson(`/api/user/account-settings/linked-accounts/${encodeURIComponent(provider)}`, {
                     method: 'DELETE',
@@ -17857,6 +18138,9 @@ function initAccountSettings() {
                 showToast('Account disconnected', `${label} is no longer linked.`, { tone: 'success' });
             } catch (error) {
                 if (handleUnauthorized(error)) return;
+                disconnect.dataset.busy = 'false';
+                disconnect.disabled = false;
+                disconnect.textContent = 'Disconnect';
                 setSettingsStatus('linked-status', error.message || 'Could not update the linked account.', 'error');
             }
         }
@@ -17932,6 +18216,7 @@ function initAccountSettings() {
     if (getSessionToken()) {
         handleOAuthReturn();
         loadAccountSettings();
+        initAccountSettingsLiveSync();
     }
 }
 

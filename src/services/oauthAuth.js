@@ -338,7 +338,7 @@ async function completeSignIn(provider, code, state) {
         let user = null;
         if (existingIdentity.rows.length > 0) {
             const found = await client.query(
-                `SELECT id, username, referral_code, email, balance, demo_balance, token_version
+                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled
                    FROM users WHERE id = $1`,
                 [existingIdentity.rows[0].user_id]
             );
@@ -352,7 +352,7 @@ async function completeSignIn(provider, code, state) {
             // account registered under it. Any other provider reaching this branch would be an
             // account takeover, which is why `emailVerified` is part of the condition.
             const byEmail = await client.query(
-                `SELECT id, username, referral_code, email, balance, demo_balance, token_version
+                `SELECT id, username, referral_code, email, balance, demo_balance, token_version, totp_enabled
                    FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
                 [profile.email]
             );
@@ -393,6 +393,20 @@ async function completeSignIn(provider, code, state) {
                 }
             }
             user = await createUserForProfile(client, profile, row);
+        }
+
+        // An authenticator app is a second factor, and a provider redirect proves only the
+        // first one. Issuing a token here would let "Continue with Google" skip the code that
+        // password sign-in requires -- which makes 2FA optional for exactly the accounts that
+        // connected a provider. The challenge belongs to the password form, so that is where
+        // this sends them, rather than dropping them back on the sign-in screen with no
+        // explanation.
+        if (user?.totp_enabled === true) {
+            await client.query('ROLLBACK');
+            return {
+                ok: false,
+                error: 'Two-factor authentication is on for this account. Sign in with your password and authenticator code.'
+            };
         }
 
         await client.query(

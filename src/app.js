@@ -9,7 +9,7 @@ const authRoutes = require('./routes/authRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const userRoutes = require('./routes/userRoutes');
 const maintenanceRoutes = require('./routes/maintenanceRoutes');
-const { methodsFor } = require('./routes/methodRegistry');
+const { methodsFor, register: registerMethod } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
 const { reportServiceConfiguration } = require('./services/startupDiagnostics');
 const pool = require('./config/db');
@@ -756,5 +756,11 @@ app.use((error, req, res, next) => {
     console.error('Unhandled Application Error:', error);
     return res.status(500).json({ error: 'An unexpected internal server error occurred.' });
 });
+
+// Public casino routes that live in this file rather than a router still need registry
+// entries, or a wrong verb answers 404 instead of the 405 every other API path returns.
+registerMethod(/^\/api\/casino\/live-bets\/?$/, ['GET']);
+registerMethod(/^\/api\/casino\/games\/?$/, ['GET']);
+registerMethod(/^\/api\/leaderboard\/?$/, ['GET']);
 
 module.exports = app;

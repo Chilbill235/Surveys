@@ -28224,11 +28224,18 @@ body[data-page="casino"] .casino-promo-rank {
     letter-spacing: .01em;
 }
 
-.account-race-board-note {
-    color: #8b95a1;
-    font-size: 11px;
-    font-weight: 650;
+.account-race-board-link {
+    padding: 3px 1px;
+    border: 0;
+    background: transparent;
+    color: #8ff0bf;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
 }
+.account-race-board-link:hover { color: #c9ffe3; text-decoration: underline; }
+.account-race-board-link:focus-visible { outline: 2px solid #5effb1; outline-offset: 3px; border-radius: 4px; }
 
 .account-race-players {
     display: grid;
@@ -28248,6 +28255,14 @@ body[data-page="casino"] .casino-promo-rank {
     border: 1px solid #1e2937;
     border-radius: 10px;
     background: rgb(9 13 19 / 0.7);
+}
+.account-race-player[data-player-id] { cursor: pointer; }
+.account-race-player[data-player-id]:hover { border-color: rgb(37 228 148 / .42); background: rgb(37 228 148 / .04); }
+.account-race-player[data-player-id]:focus-visible { outline: 2px solid #5effb1; outline-offset: 2px; }
+.account-race-player.is-appended {
+    grid-column: 1 / -1;
+    border-color: rgb(37 228 148 / .45);
+    border-style: dashed;
 }
 
 .account-race-player.is-me {
@@ -28297,6 +28312,84 @@ body[data-page="casino"] .casino-promo-rank {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Public player card and the compact full leaderboard, both opened from the race panel. */
+.player-card-dialog {
+    width: min(440px, calc(100% - 24px));
+    max-width: 440px;
+}
+.st-dialog.player-card-dialog .dialog-panel { width: 100%; max-width: none; }
+.player-card-body { min-height: 90px; }
+.player-card-identity { display: flex; align-items: center; gap: 16px; }
+.player-card-avatar {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+    overflow: hidden;
+    border: 1px solid #24322b;
+    border-radius: 16px;
+    background: #101a15;
+}
+.player-card-avatar img,
+.player-card-avatar svg { width: 100%; height: 100%; object-fit: cover; }
+.player-card-copy { min-width: 0; }
+.player-card-copy h3 { margin: 0; color: #f4f8f6; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+.player-card-copy p { margin: 4px 0 0; color: #9aa79f; font-size: 13px; font-weight: 550; }
+.player-card-copy .player-card-joined { color: #7f8d86; font-size: 12px; }
+.player-card-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.player-card-stat { padding: 12px 14px; border: 1px solid #1d2a24; border-radius: 10px; background: #0d1411; }
+.player-card-stat span { display: block; color: #8b978f; font-size: 11px; font-weight: 650; }
+.player-card-stat strong { display: block; margin-top: 4px; color: #eff7f2; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.player-card-note,
+.player-card-loading { margin: 18px 0 0; padding: 14px; border: 1px dashed #24322b; border-radius: 10px; color: #9aa79f; font-size: 13px; line-height: 1.5; }
+.player-card-loading { margin: 0; }
+
+.race-board-dialog {
+    width: min(560px, calc(100% - 24px));
+    max-width: 560px;
+}
+.st-dialog.race-board-dialog .dialog-panel { width: 100%; max-width: none; }
+.race-board-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: -2px 0 14px;
+    color: #9aa79f;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+.race-board-table { overflow: auto; max-height: min(58dvh, 500px); border: 1px solid #1d2a24; border-radius: 10px; }
+.race-board-row {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 86px 76px;
+    gap: 10px;
+    align-items: center;
+    padding: 11px 14px;
+    border-top: 1px solid #17211d;
+    color: #dfe8e3;
+    font-size: 13px;
+}
+.race-board-row:first-child { border-top: 0; }
+.race-board-row.is-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 10px 14px;
+    background: #101714;
+    color: #8b978f;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+.race-board-row.is-me { background: rgb(37 228 148 / .07); box-shadow: inset 3px 0 0 #25e394; }
+.race-board-rank { color: #9aa79f; font-weight: 800; font-variant-numeric: tabular-nums; }
+.race-board-name { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.race-board-points { color: #cbd8d1; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.race-board-prize { color: #8ff0bf; font-weight: 750; font-variant-numeric: tabular-nums; text-align: right; }
 
 .account-race-empty {
     grid-column: 1 / -1;
@@ -28357,6 +28450,9 @@ body[data-page="casino"] .casino-promo-rank {
     .account-race.account-race-top { margin-bottom: 14px; }
     .account-race-players { grid-template-columns: 1fr; }
     .account-race-board { padding-top: 15px; }
+    .player-card-stats { grid-template-columns: 1fr; }
+    .race-board-row { grid-template-columns: 34px minmax(0, 1fr) 68px 62px; gap: 7px; padding: 10px 11px; font-size: 12.5px; }
+    .race-board-row.is-head { padding: 9px 11px; }
 }
 
 .account-race-body { min-width: 0; }
@@ -32463,6 +32559,26 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
     transition: filter .15s ease, border-color .15s ease;
 }
 .linked-connected:hover { filter: brightness(1.16); border-color: #237d4e; }
+/* The state and the action are two elements. A single "Connected" button that disconnects
+   was read as a badge, so the only discoverable way to disconnect was to click the thing
+   that looked like it was reporting the state. */
+.linked-account-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid #185c3a;
+    border-radius: 7px;
+    background: #082219;
+    color: #25e394;
+    font-size: 12px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+.linked-account-state svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.linked-account-row.is-connected { border-color: #1d3a2c; }
 .linked-disconnect {
     color: #8e9a94 !important;
     border-color: #26332d !important;
@@ -32604,6 +32720,7 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
     .linked-account-name { font-size: 14px; }
     .linked-account-detail { max-width: 34%; font-size: 12px; }
     .linked-connected { height: 30px; padding: 0 10px; font-size: 11px; }
+    .linked-account-state { height: 28px; padding: 0 9px; font-size: 11px; }
     .st-btn { padding: 0 14px; font-size: 12.5px; height: 36px; }
     .st-state { font-size: 12px; }
     .st-empty { min-height: 54px; padding: 12px 13px; font-size: 13px; }
@@ -32617,6 +32734,9 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
     .linked-account-name { flex: 1 1 auto; }
     .linked-account-detail { order: 4; flex: 1 1 100%; max-width: 100%; margin-left: 33px; }
     .linked-connected, .linked-connect, .linked-disconnect { margin-left: auto; }
+    /* The Disconnect button already says the account is connected; on a phone the badge
+       would be a second green pill competing with it for the row. */
+    .linked-account-state { display: none; }
     .st-block-form { flex-wrap: wrap; }
     .st-block-form .st-btn { width: 100%; }
 }

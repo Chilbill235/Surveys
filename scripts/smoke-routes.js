@@ -95,6 +95,41 @@ const app = require('../src/app');
     console.log(`${liveBets ? 'ok  ' : 'FAIL'}  live bets feed                ${liveResponse.status}`);
     if (!liveBets) failures += 1;
 
+    // The bonus hub is the lobby's rewards read, and it is authenticated. Signed out it has
+    // to answer 401. The `/api` catch-all answers 404 "API route not found", which is exactly
+    // what a build without this route in it produces -- so the status is the check, not just
+    // that *a* response came back.
+    const bonusResponse = await request('/api/user/bonus/hub');
+    console.log(`${bonusResponse.status === 401 ? 'ok  ' : 'FAIL'}  bonus hub routed              ${bonusResponse.status}`);
+    if (bonusResponse.status !== 401) failures += 1;
+
+    // A known path with the wrong verb is 405, which is the other half of "this route exists".
+    const bonusWrongVerb = await fetch(`${origin}/api/user/bonus/hub`, { method: 'POST' });
+    console.log(`${bonusWrongVerb.status === 405 ? 'ok  ' : 'FAIL'}  bonus hub verb check          ${bonusWrongVerb.status}`);
+    if (bonusWrongVerb.status !== 405) failures += 1;
+
+    // ---- Routes the frontend calls ---------------------------------------------
+    // Every one of these is requested by a page on this site, and each was reported to the
+    // user as `{"error":"API route not found."}` from an older build. The catch-all body is
+    // the thing to assert against, not the status alone: `/api/user/*` answers 401 signed out
+    // whether or not the route exists, so only a missing route produces this exact sentence.
+    const notMissing = async (label, path, acceptStatuses) => {
+        const response = await request(path);
+        const body = await response.text();
+        const ok = acceptStatuses.includes(response.status)
+            && !body.includes('API route not found');
+        if (!ok) failures += 1;
+        console.log(`${ok ? 'ok  ' : 'FAIL'}  ${label.padEnd(34)} ${response.status}`);
+    };
+    await notMissing('oauth providers routed', '/api/auth/oauth/providers', [200]);
+    await notMissing('reward tiers routed', '/api/user/rewards/tiers', [401]);
+    await notMissing('deposit cancel routed', '/api/user/deposits/1/cancel', [401, 404, 405]);
+    // The price feed talks to an exchange, and hot games/big wins read the database, so these
+    // are allowed to fail -- they are not allowed to be an unregistered path.
+    await notMissing('crypto prices routed', '/api/casino/prices', [200, 503]);
+    await notMissing('hot games routed', '/api/casino/hot-games', [200, 500]);
+    await notMissing('big wins routed', '/api/casino/big-wins', [200, 500]);
+
     // ---- Payments ---------------------------------------------------------------
     // The signed IPN path refuses an unsigned callback.
     const unsigned = await fetch(`${origin}/api/payments/nowpayments/ipn`, {
