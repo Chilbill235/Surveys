@@ -1046,4 +1046,365 @@ async function history(userId, limit = 20, offset = 0) {
     };
 }
 
-module.exports = { playGame, createCommit, betByNumber, history, GAMES };
+// ------------------------------------------------------------------ Cross the Road rounds
+//
+// The single-shot path above cannot be played the way the game is actually played: the
+// player crosses one lane at a time and decides at each step whether to keep going. That
+// needs the stake held from the first click until the player stops, which is this small
+// round state machine. The lane sequence is still fixed from one seed before the first
+// step, so the outcome never depends on when the player cashes out.
+
+const CROSS_ROAD_ABANDON_MS = 15 * 60 * 1000;
+
+function crossRoadMode(modeKey) {
+    const key = String(modeKey || 'medium').toLowerCase();
+    return { key: CROSS_ROAD_MODES[key] ? key : 'medium', ...(CROSS_ROAD_MODES[key] || CROSS_ROAD_MODES.medium) };
+}
+
+function crossRoadLadder(p) {
+    return Array.from({ length: CROSS_ROAD_LANES }, (_, i) => ({
+        lane: i + 1,
+        multiplier: crossRoadMultiplier(p, i + 1)
+    }));
+}
+
+function crossRoadBalance(state) {
+    return {
+        balance: state.cashBalance,
+        playBalance: state.fiatBalance,
+        currency: state.currency,
+        currencyBalance: state.coinBalance,
+        currencyFiatBalance: state.fiatBalance
+    };
+}
+
+async function recordCrossRoadSettlement(client, row, { payout, multiplier, win, detail }) {
+    const bet = Number(row.bet);
+    const rate = Number(row.rate);
+    const coinPayout = payout > 0 ? casinoWallet.roundCoin(payout * rate) : 0;
+    const inserted = await client.query(
+        `INSERT INTO casino_bets
+            (user_id, game, bet, payout, multiplier, win, detail, server_seed, server_seed_hash, client_seed, nonce, currency, coin_bet, coin_payout)
+         VALUES ($1,'cross_road',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         RETURNING bet_number`,
+        [row.user_id, bet, payout, multiplier, win, JSON.stringify(detail),
+            row.server_seed, row.server_seed_hash, row.client_seed, row.nonce,
+            row.currency, Number(row.coin_bet), coinPayout]
+    );
+    const betNumber = inserted.rows[0].bet_number;
+    await levels.awardXp(
+        row.user_id,
+        levels.XP_SOURCES.WAGER,
+        Math.floor(bet),
+        `bet:${betNumber}`,
+        `Wagered $${bet.toFixed(2)} on Cross the Road`,
+        client,
+        bet
+    );
+    return betNumber;
+}
+
+/** Settles a round the player walked away from: cash out the lanes already crossed, or
+ *  refund an untouched stake. Never silently keeps the money. */
+async function settleAbandonedRound(client, row) {
+    const bet = Number(row.bet);
+    const step = Number(row.step);
+    const mode = crossRoadMode(row.mode);
+    if (step < 1) {
+        const state = await casinoWallet.credit(client, row.user_id, row.currency, bet, Number(row.rate));
+        await client.query(
+            `UPDATE casino_cross_road_rounds SET status='cancelled', payout=0, updated_at=NOW() WHERE id=$1`,
+            [row.id]
+        );
+        return { refunded: true, ...crossRoadBalance(state) };
+    }
+    const multiplier = crossRoadMultiplier(mode.p, step);
+    const payout = limits.capWin(round(bet * multiplier));
+    const detail = {
+        mode: mode.key, modeLabel: mode.label, survival: mode.p, step, target: step,
+        survived: step, abandoned: true, ladder: crossRoadLadder(mode.p)
+    };
+    const betNumber = await recordCrossRoadSettlement(client, row, {
+        payout, multiplier: round(payout / bet), win: true, detail
+    });
+    const state = await casinoWallet.credit(client, row.user_id, row.currency, payout, Number(row.rate));
+    await client.query(
+        `UPDATE casino_cross_road_rounds SET status='cashed', payout=$2, bet_number=$3, updated_at=NOW() WHERE id=$1`,
+        [row.id, payout, betNumber]
+    );
+    return { payout, betNumber, ...crossRoadBalance(state) };
+}
+
+async function settleOpenRounds(client, userId, { force = false } = {}) {
+    const result = await client.query(
+        `SELECT * FROM casino_cross_road_rounds
+          WHERE user_id = $1 AND status = 'active'
+          FOR UPDATE`,
+        [userId]
+    );
+    let settled = null;
+    for (const row of result.rows) {
+        const age = Date.now() - new Date(row.updated_at).getTime();
+        if (!force && age < CROSS_ROAD_ABANDON_MS) continue;
+        settled = await settleAbandonedRound(client, row);
+    }
+    return settled;
+}
+
+async function startCrossRoad(userId, { bet, mode = 'medium', currency = 'USD', clientSeed } = {}) {
+    const config = GAMES.cross_road;
+    const walletCurrency = casinoWallet.normalizeCurrency(currency);
+    if (!walletCurrency) return { error: 'That currency is not available for play.' };
+    const wager = Number(bet);
+    if (!Number.isFinite(wager) || wager < config.min || wager > config.max) {
+        return { error: `Bet must be between $${config.min} and $${config.max}.`, limits: limits.describeLimits() };
+    }
+    const picked = crossRoadMode(mode);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        // A second round cannot open on top of one still in flight: the open stake is
+        // settled at the lanes it reached first, which is also what a player who closed
+        // the tab gets when they come back and start again.
+        await settleOpenRounds(client, userId, { force: true });
+        const debit = await casinoWallet.debit(client, userId, walletCurrency, wager);
+        if (!debit.ok) {
+            await client.query('ROLLBACK');
+            return { error: debit.error };
+        }
+        const serverSeed = createServerSeed('cross_road');
+        const nonce = crypto.randomBytes(8).toString('hex');
+        const finalClientSeed = typeof clientSeed === 'string' && clientSeed.length > 0
+            ? clientSeed
+            : crypto.randomBytes(16).toString('hex');
+        const serverSeedHash = seedHash(serverSeed);
+        const inserted = await client.query(
+            `INSERT INTO casino_cross_road_rounds
+                (user_id, bet, currency, rate, coin_bet, mode, server_seed, server_seed_hash, client_seed, nonce)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             RETURNING id`,
+            [userId, wager, walletCurrency, debit.rate, debit.coinAmount,
+                picked.key, serverSeed, serverSeedHash, finalClientSeed, nonce]
+        );
+        await client.query('COMMIT');
+        const ladder = crossRoadLadder(picked.p);
+        return {
+            roundId: Number(inserted.rows[0].id),
+            game: 'cross_road',
+            bet: wager,
+            mode: picked.key,
+            modeLabel: picked.label,
+            survival: picked.p,
+            step: 0,
+            multiplier: 1,
+            cashoutValue: 0,
+            ladder,
+            serverSeedHash,
+            clientSeed: finalClientSeed,
+            ...crossRoadBalance(debit.state)
+        };
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function crossRoadStep(userId, roundId) {
+    const id = Number(roundId);
+    if (!Number.isInteger(id) || id <= 0) return { error: 'That round is not open.' };
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await client.query(
+            `SELECT * FROM casino_cross_road_rounds
+              WHERE id = $1 AND user_id = $2 AND status = 'active'
+              FOR UPDATE`,
+            [id, userId]
+        );
+        if (!result.rows.length) {
+            await client.query('ROLLBACK');
+            return { error: 'That round is already settled.' };
+        }
+        const row = result.rows[0];
+        const step = Number(row.step);
+        if (step >= CROSS_ROAD_LANES) {
+            await client.query('ROLLBACK');
+            return { error: 'You have crossed every lane. Cash out.' };
+        }
+        const mode = crossRoadMode(row.mode);
+        const lane = step + 1;
+        // Lane `n` uses the n-th float of the seed stream, so the sequence is the same no
+        // matter how many requests it takes to reveal it.
+        const safe = fairStream(row.server_seed, row.nonce, lane)[step] < mode.p;
+        const bet = Number(row.bet);
+
+        if (!safe) {
+            const detail = {
+                mode: mode.key, modeLabel: mode.label, survival: mode.p,
+                target: lane, bustedAt: lane, survived: step, ladder: crossRoadLadder(mode.p)
+            };
+            const betNumber = await recordCrossRoadSettlement(client, row, {
+                payout: 0, multiplier: 0, win: false, detail
+            });
+            await client.query(
+                `UPDATE casino_cross_road_rounds SET status='busted', payout=0, bet_number=$2, updated_at=NOW() WHERE id=$1`,
+                [row.id, betNumber]
+            );
+            const state = await casinoWallet.credit(client, userId, row.currency, 0, Number(row.rate));
+            await client.query('COMMIT');
+            return {
+                safe: false,
+                busted: true,
+                lane,
+                step,
+                multiplier: 0,
+                cashoutValue: 0,
+                ...crossRoadBalance(state),
+                verification: {
+                    serverSeed: row.server_seed,
+                    serverSeedHash: row.server_seed_hash,
+                    clientSeed: row.client_seed,
+                    nonce: row.nonce,
+                    betNumber
+                }
+            };
+        }
+
+        const multiplier = crossRoadMultiplier(mode.p, lane);
+        await client.query(
+            `UPDATE casino_cross_road_rounds SET step = $2, updated_at = NOW() WHERE id = $1`,
+            [row.id, lane]
+        );
+        const state = await casinoWallet.credit(client, userId, row.currency, 0, Number(row.rate));
+        await client.query('COMMIT');
+        return {
+            safe: true,
+            lane,
+            step: lane,
+            multiplier,
+            cashoutValue: round(bet * multiplier),
+            ...crossRoadBalance(state)
+        };
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function cashOutCrossRoad(userId, roundId) {
+    const id = Number(roundId);
+    if (!Number.isInteger(id) || id <= 0) return { error: 'That round is not open.' };
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await client.query(
+            `SELECT * FROM casino_cross_road_rounds
+              WHERE id = $1 AND user_id = $2 AND status = 'active'
+              FOR UPDATE`,
+            [id, userId]
+        );
+        if (!result.rows.length) {
+            await client.query('ROLLBACK');
+            return { error: 'That round is already settled.' };
+        }
+        const row = result.rows[0];
+        const step = Number(row.step);
+        if (step < 1) {
+            await client.query('ROLLBACK');
+            return { error: 'Cross at least one lane before cashing out.' };
+        }
+        const mode = crossRoadMode(row.mode);
+        const bet = Number(row.bet);
+        const raw = round(bet * crossRoadMultiplier(mode.p, step));
+        const payout = limits.capWin(raw);
+        const capped = payout < raw;
+        const paidMultiplier = round(payout / bet);
+        const detail = {
+            mode: mode.key, modeLabel: mode.label, survival: mode.p,
+            target: step, step, survived: step, cashout: true,
+            ...(capped ? { capped: true, maxWin: limits.MAX_WIN, uncappedPayout: raw } : {}),
+            ladder: crossRoadLadder(mode.p)
+        };
+        const betNumber = await recordCrossRoadSettlement(client, row, {
+            payout, multiplier: paidMultiplier, win: true, detail
+        });
+        const state = await casinoWallet.credit(client, userId, row.currency, payout, Number(row.rate));
+        await client.query(
+            `UPDATE casino_cross_road_rounds SET status='cashed', payout=$2, bet_number=$3, updated_at=NOW() WHERE id=$1`,
+            [row.id, payout, betNumber]
+        );
+        await client.query('COMMIT');
+        return {
+            win: true,
+            step,
+            lane: step,
+            payout,
+            net: round(payout - bet),
+            multiplier: paidMultiplier,
+            cashoutValue: payout,
+            capped,
+            ...crossRoadBalance(state),
+            verification: {
+                serverSeed: row.server_seed,
+                serverSeedHash: row.server_seed_hash,
+                clientSeed: row.client_seed,
+                nonce: row.nonce,
+                betNumber
+            }
+        };
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function activeCrossRoad(userId) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const settled = await settleOpenRounds(client, userId);
+        const result = await client.query(
+            `SELECT * FROM casino_cross_road_rounds
+              WHERE user_id = $1 AND status = 'active'`,
+            [userId]
+        );
+        await client.query('COMMIT');
+        if (!result.rows.length) return { round: null, settled };
+        const row = result.rows[0];
+        const mode = crossRoadMode(row.mode);
+        const bet = Number(row.bet);
+        const step = Number(row.step);
+        return {
+            round: {
+                roundId: Number(row.id),
+                bet,
+                mode: mode.key,
+                modeLabel: mode.label,
+                survival: mode.p,
+                step,
+                multiplier: crossRoadMultiplier(mode.p, Math.max(1, step)),
+                cashoutValue: step > 0 ? round(bet * crossRoadMultiplier(mode.p, step)) : 0,
+                ladder: crossRoadLadder(mode.p),
+                serverSeedHash: row.server_seed_hash,
+                clientSeed: row.client_seed
+            },
+            settled
+        };
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+module.exports = {
+    playGame, createCommit, betByNumber, history, GAMES,
+    startCrossRoad, crossRoadStep, cashOutCrossRoad, activeCrossRoad
+};

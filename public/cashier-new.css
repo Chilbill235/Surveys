@@ -1730,3 +1730,57 @@
 .cashier-withdraw-wallet-status.is-error { color: #fca5a5; }
 .cashier-withdraw-wallet-status.is-success { color: #86efac; }
 .cashier-withdraw-wallet-status a { color: inherit; font-weight: 750; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ------------------------------------------------------------------ tip + deposit fit */
+
+/*
+ * The tip panel is a form + history two-column grid on wide screens. With no tip
+ * history yet, the form sat in the left 60% and the right 40% was empty, which is
+ * what made every tip field look half width. There is only a second column when
+ * there is a history to put in it.
+ */
+#cashier-panel-tip:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+#cashier-panel-tip .cashier-section { padding: 13px 15px; border-radius: 14px; }
+#cashier-panel-tip .cashier-field-input { width: 100%; }
+#cashier-panel-tip .cashier-amount-input-wrapper { width: 100%; }
+#cashier-panel-tip .cashier-quick-amounts { margin-top: 2px; }
+#cashier-panel-tip .cashier-submit-section { margin-top: 8px; padding: 0; border: 0; background: transparent; }
+
+/* Quick amounts for the browser-wallet deposit route. */
+.cashier-wallet-quick {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+}
+.cashier-wallet-chip {
+    min-height: 38px;
+    border: 1px solid var(--cashier-line-strong);
+    border-radius: 10px;
+    background: var(--cashier-surface-2);
+    color: var(--cashier-text-soft);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: border-color 0.15s var(--ease), color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.cashier-wallet-chip:hover { border-color: var(--cashier-emerald); color: var(--cashier-emerald); background: var(--cashier-emerald-bg); }
+.cashier-wallet-chip:focus-visible { outline: 2px solid var(--cashier-emerald); outline-offset: 2px; }
+
+/* Long coin and network names have to wrap inside their select rather than truncate to
+   "Select netw…", and the withdraw cards need the full width on a narrow dialog. */
+#cashier-dialog dark-select,
+#cashier-dialog .cashier-field { min-width: 0; }
+/* Three cards side by side in a 680px dialog means three truncated labels. The
+   withdraw form is one column at every width; the dialog itself is the constraint,
+   not the viewport. */
+.cashier-withdraw-entry { display: flex !important; flex-direction: column; gap: 10px; }
+.cashier-withdraw-entry > * { width: 100%; grid-column: auto !important; grid-row: auto !important; }
+@media (max-width: 980px) {
+    .cashier-field-row { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 420px) {
+    .cashier-wallet-quick { gap: 6px; }
+    .cashier-wallet-chip { min-height: 36px; font-size: 0.76rem; }
+}

@@ -264,3 +264,72 @@
     .cbh-btn { min-height: 34px; font-size: 0.72rem; }
     .cbh-convert { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------------ fit pass */
+/*
+ * Cards used to size themselves to their longest line, so a mission card and a price
+ * card in the same row ended up different heights and long copy pushed the action out
+ * of the card. Every card now follows one rhythm: icon row, clamped copy, figure, chips,
+ * and a full-width action pinned to the bottom.
+ */
+.cbh-card { min-width: 0; min-height: 100%; }
+/* `cbh-full` was only honoured below 620px, so the prices, converter and missions
+   cards were squeezed into one 205px column on a desktop and their contents clipped. */
+.cbh-card.cbh-full { grid-column: 1 / -1; }
+.cbh-card.cbh-wide { grid-column: span 2; }
+/* A card with a list in it (missions, tables, link groups) is much taller than the
+   one-figure cards it shares a row with. Left in the grid it stretched its whole row,
+   leaving five cards with a screen-height of blank space under one button. It gets the
+   full row and the short cards keep their own height. */
+.cbh-card:has(.cbh-mission),
+.cbh-card:has(.cbh-table),
+.cbh-card:has(.cbh-links) { grid-column: 1 / -1; }
+.cbh-copy {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+.cbh-card > .cbh-btn { width: 100%; }
+.cbh-figure { line-height: 1.1; overflow-wrap: anywhere; }
+.cbh-meta { row-gap: 4px; }
+.cbh-table-row { min-width: 0; }
+.cbh-table-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbh-table-row > strong { flex: none; }
+.cbh-links a { flex: 1 1 auto; text-align: center; }
+.cbh-convert-row { min-width: 0; }
+.cbh-convert select { min-width: 0; max-width: 92px; }
+
+@media (max-width: 900px) {
+    .cbh-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+}
+
+@media (max-width: 620px) {
+    .cbh-head { align-items: flex-start; }
+    .cbh-head h2 { font-size: 1.05rem; }
+    .cbh-head p { font-size: 0.72rem; line-height: 1.4; }
+    .cbh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cbh-card { min-height: 0; padding: 10px; gap: 6px; }
+    .cbh-card-top { min-width: 0; gap: 6px; }
+    .cbh-title { min-width: 0; font-size: 0.8rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cbh-copy { font-size: 0.66rem; line-height: 1.35; -webkit-line-clamp: 2; }
+    .cbh-figure { font-size: 1rem; }
+    .cbh-figure small { font-size: 0.52rem; letter-spacing: 0.04em; }
+    .cbh-meta { gap: 4px; font-size: 0.6rem; }
+    .cbh-chip { padding: 2px 6px; }
+    .cbh-btn { min-height: 32px; padding: 0 8px; border-radius: 9px; font-size: 0.68rem; }
+    /* Tall bodies (missions, tables, links) take the whole row instead of half a column. */
+    .cbh-card:has(.cbh-mission),
+    .cbh-card:has(.cbh-table),
+    .cbh-card:has(.cbh-links) { grid-column: 1 / -1; }
+    .cbh-mission-head { font-size: 0.7rem; }
+    .cbh-mission button { min-height: 30px; padding: 2px 10px; }
+    .cbh-ticker { flex-wrap: wrap; gap: 6px; overflow-x: visible; }
+    .cbh-coin { padding: 6px 9px; font-size: 0.68rem; }
+    .cbh-coin svg, .cbh-coin img { width: 14px; height: 14px; }
+}
+
+@media (max-width: 380px) {
+    .cbh-grid { grid-template-columns: minmax(0, 1fr); }
+    .cbh-copy { -webkit-line-clamp: 3; }
+}

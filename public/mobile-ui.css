@@ -550,3 +550,372 @@ body.has-action-bar {
         gap: 16px;
     }
 }
+/* ==========================================================================
+   Phone app bar and cashier — final pass
+
+   The header had drifted: the menu trigger was a 36px translucent pill, the
+   bell a 40px box and the avatar a 42px chip, so the three sat on different
+   baselines with different corner radii. The bell's wrapper also carried a
+   desktop-only left border, which drew a stray vertical line in the gap. And
+   the account page ordered the avatar before the bell while every other page
+   ordered the bell first.
+
+   This block makes one bar: one control size, one radius, one surface, one
+   order, and a money row whose two halves share a height. It is the last
+   phone block in the file, so it wins without touching the desktop rules.
+   ========================================================================== */
+@media (max-width: 900px) {
+    body .topbar,
+    body[data-page="casino"] .casino-topbar,
+    body[data-root-home] .casino-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 60;
+        display: grid !important;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: 44px auto;
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 8px;
+        min-height: 0;
+        padding: calc(8px + env(safe-area-inset-top)) 12px 10px;
+        /* Solid, not translucent with a blur. A sticky header with `backdrop-filter`
+           re-blurs the whole strip on every scroll frame, which is the one place a phone
+           can least afford it; an opaque bar paints once. */
+        background: #0a0d0c;
+        border-bottom: 1px solid #1c2420;
+        box-shadow: 0 14px 30px -24px #000;
+    }
+
+    /* Wordmark only, exactly like the desktop app bar: no badge, no trademark,
+       no wordmark at a different size on different pages. */
+    body .topbar .brand,
+    body[data-page="casino"] .topbar .brand {
+        grid-column: 1;
+        grid-row: 1;
+        width: auto !important;
+        max-width: 100%;
+        min-width: 0;
+        gap: 0;
+        overflow: hidden;
+        color: #fff;
+        font-size: 1.04rem;
+        font-weight: 900;
+        letter-spacing: 0.01em;
+        line-height: 1;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+    body .topbar .brand .brand-mark,
+    body[data-page="casino"] .topbar .brand .brand-mark { display: none !important; }
+    body .topbar .brand > span,
+    body[data-page="casino"] .topbar .brand > span { display: inline !important; }
+    body .topbar .brand .brand-light { color: #fff; }
+    body .topbar .brand .brand-tm { display: none !important; }
+
+    /* One square action: same box, same radius, same surface as the app bar. */
+    body .topbar .site-sidebar-trigger,
+    body .topbar #notification-bell,
+    body .topbar .account-menu-trigger {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box !important;
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        max-width: 44px !important;
+        min-height: 44px;
+        max-height: 44px;
+        padding: 0 !important;
+        border: 1px solid #27312c;
+        border-radius: 11px !important;
+        background: #141a17;
+        color: #c8d6d0;
+        box-shadow: none;
+    }
+    body .topbar .site-sidebar-trigger {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+        margin: 0;
+    }
+    body .topbar .site-sidebar-trigger svg,
+    body .topbar #notification-bell svg,
+    body .topbar .account-menu-trigger svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+    }
+    body .topbar .account-tools,
+    body[data-page="casino"] .casino-topbar > .account-tools {
+        grid-column: 3;
+        grid-row: 1;
+        justify-self: end;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+    /* Bell first on every page. The account page ships its identity chip before
+       the bell, which put the avatar left of the bell there and right of it
+       everywhere else. */
+    body .topbar .account-tools .notification-popover {
+        order: 0;
+        width: auto;
+        padding: 0;
+        border: 0;
+        background: none;
+    }
+    body .topbar .account-tools .account-menu { order: 1; min-width: 0; }
+    body .topbar .account-tools .account-menu-trigger .account-menu-avatar,
+    body .topbar .account-tools .account-menu-trigger .account-menu-trigger-avatar,
+    body .topbar .account-tools .account-menu-trigger .account-menu-avatar svg {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+    }
+
+    /* The money row: two halves, one height, one radius, one gap. */
+    body .topbar .topbar-wallet,
+    body[data-page="casino"] .topbar-wallet {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+        width: 100% !important;
+        max-width: 100%;
+        min-width: 0;
+    }
+    body .topbar .topbar-wallet .balance-cluster {
+        flex: 1 1 auto;
+        min-width: 0;
+        gap: 0;
+    }
+    body .topbar .topbar-wallet .balance-popover { flex: 1 1 auto; min-width: 0; }
+    body .topbar .topbar-wallet .balance-trigger {
+        width: 100%;
+        min-height: 44px;
+        padding: 0 12px;
+        justify-content: center;
+        gap: 8px;
+        border: 1px solid #27312c;
+        border-radius: 12px;
+        background: #141a17;
+    }
+    body .topbar .balance-trigger-mark { width: 24px; height: 24px; }
+    body .topbar .balance-trigger-amount { font-size: 0.95rem; font-weight: 850; }
+    body .topbar .topbar-wallet #header-wallet-btn,
+    body .topbar .topbar-wallet .header-wallet {
+        display: inline-flex !important;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        font-size: 0.82rem;
+        font-weight: 850;
+        white-space: nowrap;
+    }
+    body .topbar #header-wallet-btn svg { width: 17px; height: 17px; }
+}
+
+@media (max-width: 720px) {
+    /* A fixed sheet height here: the settings list is always taller than the screen, so
+       a content-height sheet just cut the last group instead of looking deliberate. */
+    body #wallet-settings-dialog.dialog-settings {
+        height: min(92dvh, 780px);
+    }
+}
+
+/* The account page's Cashier button is a text label with no icon, the other pages'
+   ship an icon and a span. Forcing 44px on both left the account page showing a
+   clipped "Cash...", so only the icon-and-label version collapses to a square. */
+@media (max-width: 360px) {
+    body .topbar .brand { font-size: 0.96rem; }
+    body .topbar .topbar-wallet #header-wallet-btn {
+        padding: 0 10px;
+        font-size: 0.74rem;
+    }
+    body .topbar .topbar-wallet #header-wallet-btn:has(svg) {
+        width: 44px;
+        padding: 0;
+    }
+    body .topbar .topbar-wallet #header-wallet-btn:has(svg) span { display: none; }
+}
+
+/* The account sections are five pills. They were `flex: 1 1 0`, so on a 320px phone
+   every label shrank to a clipped sliver instead of scrolling. Let the row scroll
+   and keep each pill at its natural width. */
+@media (max-width: 720px) {
+    body .account-tabs-row { flex-wrap: nowrap; }
+    body .account-tabs-row .account-tabs {
+        flex: 1 1 100%;
+        flex-wrap: nowrap;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 2px 0;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    body .account-tabs-row .account-tabs::-webkit-scrollbar { display: none; }
+    body .account-tabs-row .account-tab {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 0.8rem;
+    }
+    body .account-tabs-row .account-tab span { white-space: nowrap; }
+}
+
+/* ==========================================================================
+   Cashier on a phone
+
+   A sheet with a grab handle, a title that lines up with the panel below it, a
+   tab bar of equal widths, and a submit button that stays where the thumb is.
+   The old version pinned the tabs at a hard-coded `top: 52px` while the header
+   was a different height, so the tabs could slide under it.
+   ========================================================================== */
+@media (max-width: 720px) {
+    body #cashier-dialog,
+    body #cashier-dialog[open],
+    body .dialog-cashier[open] {
+        inset: auto 0 0 0;
+        margin: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 94dvh;
+        padding: 0;
+        border: 1px solid #263140;
+        border-bottom: 0;
+        border-radius: 22px 22px 0 0;
+        background: #0b0f14;
+        overflow: hidden;
+    }
+    body #cashier-dialog .cashier-panel {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: 94dvh;
+    }
+
+    body #cashier-dialog .cashier-header {
+        position: relative;
+        justify-content: flex-start;
+        gap: 10px;
+        min-height: 58px;
+        padding: 20px 14px 12px 16px;
+        background: #0b0f14;
+        border-bottom: 1px solid #1c2430;
+    }
+    body #cashier-dialog .cashier-header::before {
+        content: '';
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        width: 40px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgb(255 255 255 / 0.18);
+        transform: translateX(-50%);
+    }
+    body #cashier-dialog .cashier-title-block { gap: 8px; }
+    body #cashier-dialog .cashier-wallet-icon { width: 26px; height: 26px; border-radius: 9px; }
+    body #cashier-dialog .cashier-title { font-size: 1rem; letter-spacing: 0.01em; }
+    body #cashier-dialog .cashier-balance {
+        gap: 5px;
+        padding: 6px 10px;
+        border: 1px solid #1c2430;
+        border-radius: 999px;
+        background: #10161e;
+    }
+    body #cashier-dialog .cashier-balance-label { font-size: 0.62rem; }
+    body #cashier-dialog .cashier-balance-amount { font-size: 0.86rem; }
+    body #cashier-dialog .cashier-close {
+        position: static;
+        transform: none;
+        flex: none;
+        /* The balance lives inside `.cashier-title-block`, so it cannot push the close
+           button over on its own: the title block and the close are the two flex items,
+           and the auto margin belongs on the second one. */
+        margin-left: auto;
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        background: #151d27;
+        color: #cbd5e1;
+    }
+    /* `showModal()` focuses the first control, which is this button, so the default
+       emerald focus box painted on every open looked like a selected state. */
+    body #cashier-dialog .cashier-close:focus-visible {
+        outline: 2px solid rgb(255 255 255 / 0.4);
+        outline-offset: 1px;
+    }
+
+    body #cashier-dialog .cashier-tabs {
+        position: static;
+        gap: 4px;
+        padding: 8px 12px;
+        background: #0b0f14;
+        border-bottom: 1px solid #1c2430;
+    }
+    body #cashier-dialog .cashier-tab {
+        min-height: 42px;
+        padding: 0 4px;
+        border-radius: 10px;
+        font-size: 0.76rem;
+        letter-spacing: 0;
+    }
+    body #cashier-dialog .cashier-tab.is-active {
+        background: linear-gradient(180deg, #2ae07a, #16c866);
+        color: #04160c;
+        box-shadow: 0 6px 16px rgb(34 197 94 / 0.22);
+    }
+
+    body #cashier-dialog .cashier-tabpanel {
+        max-height: none;
+        padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+        gap: 14px;
+    }
+    body #cashier-dialog .cashier-section { gap: 8px; }
+    body #cashier-dialog .cashier-field-label {
+        color: #94a3b8;
+        font-size: 0.7rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    body #cashier-dialog dark-select { min-height: 52px; }
+    body #cashier-dialog .cashier-field-input { min-height: 50px; }
+    /* Opaque, not a gradient to nothing: the form keeps scrolling underneath, and a
+       see-through footer let the amount row show through the button. */
+    body #cashier-dialog .cashier-submit-section {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        margin: 2px -16px -20px;
+        padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+        background: #0b0f14;
+        border-top: 1px solid #1c2430;
+        box-shadow: 0 -12px 24px -18px #000;
+    }
+    body #cashier-dialog .cashier-submit-btn {
+        min-height: 50px;
+        border-radius: 12px;
+        font-size: 0.95rem;
+    }
+    body #cashier-dialog .cashier-copy-btn { min-height: 40px; }
+    body #cashier-dialog .cashier-address-value { font-size: 0.72rem; }
+    body #cashier-dialog .cashier-qr-image img,
+    body #cashier-dialog .cashier-qr-image canvas {
+        max-width: min(58vw, 200px);
+        height: auto;
+    }
+    body #cashier-dialog .cashier-fine-print { font-size: 0.7rem; line-height: 1.5; }
+}

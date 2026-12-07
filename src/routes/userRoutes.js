@@ -2249,6 +2249,53 @@ router.post('/casino/play', async (req, res) => {
     }
 });
 
+// Cross the Road is the one game played over several requests: the stake is held when the
+// round opens, each lane is revealed on its own step, and the round settles on cash-out or
+// on the lane that hits. These endpoints are the round; the generic /casino/play is not.
+router.post('/casino/cross-road/start', async (req, res) => {
+    try {
+        const result = await casinoService.startCrossRoad(req.user.id, {
+            bet: req.body?.bet,
+            mode: req.body?.mode,
+            currency: req.body?.currency,
+            clientSeed: req.body?.clientSeed
+        });
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Cross the Road Start Error', error);
+    }
+});
+
+router.post('/casino/cross-road/step', async (req, res) => {
+    try {
+        const result = await casinoService.crossRoadStep(req.user.id, req.body?.roundId);
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Cross the Road Step Error', error);
+    }
+});
+
+router.post('/casino/cross-road/cashout', async (req, res) => {
+    try {
+        const result = await casinoService.cashOutCrossRoad(req.user.id, req.body?.roundId);
+        if (result.error) return res.status(400).json({ error: result.error, code: result.code });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Cross the Road Cashout Error', error);
+    }
+});
+
+router.get('/casino/cross-road/active', async (req, res) => {
+    try {
+        const result = await casinoService.activeCrossRoad(req.user.id);
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Cross the Road Active Error', error);
+    }
+});
+
 // Creates the next round's commitment. The response carries the hash the player sees
 // before wagering; the seed itself stays on the server until the bet settles.
 router.post('/casino/commit', async (req, res) => {

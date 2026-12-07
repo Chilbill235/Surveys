@@ -129,6 +129,11 @@ const app = require('../src/app');
     await notMissing('crypto prices routed', '/api/casino/prices', [200, 503]);
     await notMissing('hot games routed', '/api/casino/hot-games', [200, 500]);
     await notMissing('big wins routed', '/api/casino/big-wins', [200, 500]);
+    // Cross the Road is played over several requests. A missing round route would only show
+    // up when a player clicks Cross mid-round, so the three paths are checked here.
+    await notMissing('cross road active routed', '/api/user/casino/cross-road/active', [401]);
+    await notMissing('cross road start routed', '/api/user/casino/cross-road/start', [401, 405]);
+    await notMissing('cross road step routed', '/api/user/casino/cross-road/step', [401, 405]);
 
     // ---- Payments ---------------------------------------------------------------
     // The signed IPN path refuses an unsigned callback.

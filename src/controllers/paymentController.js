@@ -83,6 +83,24 @@ const MIN_CRYPTO_DEPOSIT_USD = 0.01;
 const REVIEWED_DEPOSIT_CURRENCIES = depositAssets.reviewedProviderCodes();
 
 /**
+ * Whether a deposit can be taken in this currency right now.
+ *
+ * The provider's own list is the authority, because it is the list the picker is built
+ * from and the list that can actually mint an address. The reviewed catalogue is kept as
+ * an offline fallback: if the provider read fails (rate limit, cold start) the coins this
+ * build knows about are still accepted rather than the whole form refusing everything.
+ */
+async function isDepositCurrency(code) {
+    const currency = String(code || '').trim().toLowerCase();
+    if (!/^[a-z0-9]{2,20}$/.test(currency)) return false;
+    try {
+        const supported = await nowPayments.getSupportedCurrencies();
+        if (Array.isArray(supported) && supported.length) return supported.includes(currency);
+    } catch { /* fall through to the reviewed catalogue */ }
+    return REVIEWED_DEPOSIT_CURRENCIES.has(currency);
+}
+
+/**
  * How long a successful provider read is reused.
  *
  * Reading a minimum is one request per coin at the provider's rate limit, so a
@@ -428,13 +446,26 @@ async function mapWithConcurrency(items, limit, fn) {
 
 async function fetchCryptoDepositOptions() {
     const supported = await nowPayments.getSupportedCurrencies();
-    const usable = supported.filter((currency) => REVIEWED_DEPOSIT_CURRENCIES.has(currency));
-    // The intersection, never the provider's list on its own. Falling back to `supported`
-    // when the intersection came out empty offered coins this build has not reviewed, and
-    // `createDeposit` refuses exactly those, so the picker could advertise a deposit that the
-    // server then rejected as an unsupported cryptocurrency. An empty list reports
-    // `cryptoAvailable: false`, which is the truth: nothing here can be paid.
-    const currencies = usable;
+    // Every currency the provider accepts, not only the ones this build has hand-labelled.
+    //
+    // The reviewed catalogue used to be an allowlist here, so a coin the payment provider
+    // would happily take (PEPE, SHIB, USDT on TRON, ...) was missing from the picker while
+    // the balance and the address flow could already handle it. The catalogue is now a
+    // label lookup: known coins get their name and network, anything else is displayed from
+    // its provider ticker and still mints a provider address. `createDeposit` validates
+    // against the same live provider list, so nothing unsupported can be submitted.
+    //
+    // The catalogue coins lead the list, because those are the ones with names, icons and
+    // reviewed limits. The rest follow alphabetically; the picker is searchable, and the
+    // search still works across all of them.
+    const catalogueRank = new Map(
+        [...REVIEWED_DEPOSIT_CURRENCIES].map((code, index) => [code, index])
+    );
+    const currencies = [...supported].sort((a, b) => {
+        const rankA = catalogueRank.has(a) ? catalogueRank.get(a) : Number.MAX_SAFE_INTEGER;
+        const rankB = catalogueRank.has(b) ? catalogueRank.get(b) : Number.MAX_SAFE_INTEGER;
+        return rankA - rankB || a.localeCompare(b);
+    });
 
     // The provider's own per-currency window. Absent unless the account is
     // fixed-rate, and absent again if the response shape is not one we recognise.
@@ -442,19 +473,33 @@ async function fetchCryptoDepositOptions() {
 
     const fixedRate = nowPayments.fixedRateEnabled();
 
-    // One read per currency, bounded so a large catalogue cannot trip the
-    // provider's rate limiter. A single failed read does not blank the picker:
-    // that coin falls back to the app floor and every other coin is unaffected.
-    const quotes = await mapWithConcurrency(currencies, CRYPTO_OPTIONS_CONCURRENCY, (currency) =>
-        nowPayments
-            .getMinimumAmount('usd', currency, {
+    // One read per currency is fine for the reviewed catalogue and impossible for the
+    // provider's full list: a live account lists hundreds of tickers, and four at a time
+    // with an 8s timeout each is minutes of work for a dialog that needs an answer now.
+    // That is what turned "show every coin" into "Could not load the coin list".
+    //
+    // So only the hand-labelled coins are quoted, and only within a fixed time budget.
+    // Every other currency keeps the provider's own window from `/v1/currencies` when it
+    // has one and the app floor when it does not; a coin without a quote is still a coin
+    // that can be selected and paid, which is the point of listing it.
+    const QUOTE_BUDGET_MS = 6000;
+    const quoteCurrencies = currencies.filter((currency) => REVIEWED_DEPOSIT_CURRENCIES.has(currency));
+    const quotesByCurrency = new Map();
+    const quoteStartedAt = Date.now();
+    await mapWithConcurrency(quoteCurrencies, CRYPTO_OPTIONS_CONCURRENCY, async (currency) => {
+        if (Date.now() - quoteStartedAt > QUOTE_BUDGET_MS) return;
+        try {
+            const quoted = await nowPayments.getMinimumAmount('usd', currency, {
                 isFixedRate: fixedRate,
                 isFeePaidByUser: nowPayments.feePaidByUserEnabled(),
-            })
-            .catch((error) => {
-                console.warn(`Could not read the ${currency} minimum: ${error.message}`);
-                return null;
-            })
+            });
+            quotesByCurrency.set(currency, quoted);
+        } catch (error) {
+            console.warn(`Could not read the ${currency} minimum: ${error.message}`);
+        }
+    });
+    const quotes = currencies.map((currency) =>
+        quotesByCurrency.has(currency) ? quotesByCurrency.get(currency) : null
     );
 
     const minimums = {};
@@ -1007,7 +1052,7 @@ async function listDepositAddresses(req, res) {
 
 async function depositEstimate(req, res) {
     const currency = String(req.query.currency || '').trim().toLowerCase();
-    if (!currency || !REVIEWED_DEPOSIT_CURRENCIES.has(currency)) {
+    if (!currency || !(await isDepositCurrency(currency))) {
         return res.status(400).json({ error: 'Choose a supported cryptocurrency.' });
     }
     if (!nowPayments.isConfigured() || !nowPayments.isTrustedBaseUrl()) {
@@ -1072,7 +1117,7 @@ async function createDeposit(req, res) {
     // invite the one dangerous outcome: a figure typed into a form that quietly becomes the amount
     // the deposit is credited for, which is how a user who sends $40 to an address quoted at $10
     // ends up with a deposit the webhook refuses and cannot resolve.
-    if (method === 'crypto' && !REVIEWED_DEPOSIT_CURRENCIES.has(payCurrency)) {
+    if (method === 'crypto' && !(await isDepositCurrency(payCurrency))) {
         return res.status(400).json({ error: 'Choose a supported cryptocurrency.' });
     }
 

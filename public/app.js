@@ -11539,6 +11539,12 @@ function ensureWalletDepositUI() {
                         <button type="button" id="cashier-wallet-max">Max</button>
                     </div>
                 </div>
+                <div class="cashier-wallet-quick" id="cashier-wallet-quick" role="group" aria-label="Quick deposit amounts">
+                    <button type="button" class="cashier-wallet-chip" data-wallet-quick="25">$25</button>
+                    <button type="button" class="cashier-wallet-chip" data-wallet-quick="50">$50</button>
+                    <button type="button" class="cashier-wallet-chip" data-wallet-quick="100">$100</button>
+                    <button type="button" class="cashier-wallet-chip" data-wallet-quick="250">$250</button>
+                </div>
                 <div class="cashier-wallet-quote" id="cashier-wallet-quote">
                     <span>You send</span><strong>—</strong><small>Enter an amount to see the live conversion.</small>
                 </div>
@@ -11583,6 +11589,14 @@ function ensureWalletDepositUI() {
         updateWalletQuote();
     });
     document.getElementById('cashier-wallet-usd')?.addEventListener('input', updateWalletQuote);
+    document.getElementById('cashier-wallet-quick')?.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-wallet-quick]');
+        if (!chip) return;
+        const input = document.getElementById('cashier-wallet-usd');
+        if (!input) return;
+        input.value = Number(chip.dataset.walletQuick).toFixed(2);
+        updateWalletQuote();
+    });
     document.getElementById('cashier-wallet-link')?.addEventListener('click', linkCashierWalletToAccount);
     window.addEventListener('hoodbits:linkedAccountsChanged', () => {
         syncCashierLinkedWallet();

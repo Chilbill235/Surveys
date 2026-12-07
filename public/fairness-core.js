@@ -779,8 +779,10 @@
             }
             case 'cross_road': {
                 const mode = capitalize(result.mode || 'medium');
+                // The multiplier is printed by the result line itself, so the summary names
+                // the lanes only; repeating it read as "at 1.24x \u00B7 1.24x".
                 return result.win
-                    ? `${mode} \u00B7 crossed ${result.survived}/${result.target} lanes at ${result.multiplier}x`
+                    ? `${mode} \u00B7 crossed ${result.survived}/${result.target} lanes`
                     : `${mode} \u00B7 crashed on lane ${result.bustedAt}`;
             }
             case 'roulette': {
