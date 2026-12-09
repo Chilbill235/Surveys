@@ -3772,7 +3772,10 @@ function showBannedDialog(reason) {
                 <p class="banned-lead">This account has been banned and can no longer access the site.</p>
                 <p class="banned-reason" id="banned-reason" hidden></p>
                 <p class="banned-help">If you believe this is a mistake, contact support.</p>
-                <button type="button" class="button button-accent banned-contact" id="banned-contact">Contact support</button>
+                <div class="banned-actions">
+                    <a class="button button-accent" href="/banned">View full decision</a>
+                    <button type="button" class="button button-quiet banned-contact" id="banned-contact">Contact support</button>
+                </div>
             </div>
         `;
         overlay.querySelector('#banned-contact')?.addEventListener('click', () => {
@@ -3812,6 +3815,13 @@ function handleUnauthorized(error) {
         const accountRelated = isBanned || code === 'account_restricted'
             || /account is currently|frozen|under investigation|restricted/i.test(message);
         if (isBanned) {
+            // The banned page carries the provider reference, the date and the device
+            // evidence. A toast on whatever page the player happened to be on cannot tell
+            // them why the account closed, so send them to the page that can.
+            if (window.location.pathname !== '/banned') {
+                window.location.replace('/banned');
+                return true;
+            }
             // Pull the operator's reason out of the message when it carries one.
             const match = message.match(/Reason:\s*(.+)$/i);
             showBannedDialog(match ? match[1] : (accountStatusState.reason || ''));
@@ -4891,6 +4901,15 @@ function normalizeAccountMenu() {
             icon: '<circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0V19a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"></path>'
         },
         {
+            // Identity verification is an account action, so it belongs in this list rather
+            // than only in the prompt a refused action opens. The row is how a player finds
+            // the page before they hit a gate.
+            id: 'account-menu-verify',
+            label: 'Verify identity',
+            href: '/verify',
+            icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path><path d="m9 12 2 2 4-4"></path>'
+        },
+        {
             id: 'account-menu-history',
             label: 'History',
             href: '/account/history',
@@ -5020,6 +5039,7 @@ function initAccountMenu() {
         const destinations = {
             'account-menu-profile': '/account/profile',
             'account-menu-settings': '/account/settings',
+            'account-menu-verify': '/verify',
             'account-menu-history': '/account/history',
             'account-menu-leaderboard': '/leaderboard',
             'account-menu-vip': '/account/rewards',

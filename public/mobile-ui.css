@@ -919,3 +919,110 @@ body.has-action-bar {
     }
     body #cashier-dialog .cashier-fine-print { font-size: 0.7rem; line-height: 1.5; }
 }
+
+/* ==========================================================================
+   Verification on a phone
+   ========================================================================== */
+
+@media (max-width: 768px) {
+    .kyc-page { background-attachment: scroll; }
+
+    /* The page is a single column and the intro is short enough to keep above the
+       form: the player should see why they are here before the fields, and never
+       have to scroll past a marketing block to reach the submit button. */
+    .kyc-intro-title { font-size: clamp(1.95rem, 8.4vw, 2.7rem); }
+    .kyc-intro-copy { font-size: 0.92rem; }
+    .kyc-benefits { gap: 9px; margin-top: 18px; }
+    .kyc-benefit { padding: 11px 12px; }
+    .kyc-benefit-copy span { font-size: 0.76rem; }
+    .kyc-assurance { margin-top: 16px; }
+
+    /* 16px is the threshold below which iOS zooms the whole page on focus. */
+    .kyc-input { font-size: 16px; min-height: 48px; }
+    .kyc-submit { min-height: 52px; }
+    .kyc-steps { gap: 6px; }
+    .kyc-step { padding: 9px 10px; }
+    .kyc-summary-row { gap: 10px; }
+
+    .kyc-banner-inner { align-items: flex-start; }
+    .kyc-banner-icon { margin-top: 1px; }
+    .kyc-banner-cta,
+    .kyc-banner-dismiss { min-height: 40px; }
+
+    .kyc-prompt { width: calc(100vw - 22px); }
+    .kyc-prompt-panel { padding: 24px 18px 18px; border-radius: 19px; }
+    .kyc-prompt-title { font-size: 1.28rem; }
+
+    /* The drawer is the only navigation on a phone, so its rows are thumb-sized
+       and it respects both safe areas. */
+    .site-sidebar {
+        padding-top: max(12px, env(safe-area-inset-top));
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+        overscroll-behavior: contain;
+    }
+
+    .site-sidebar-close,
+    .site-sidebar-link,
+    .site-sidebar-signin,
+    .site-sidebar-retry { min-height: 44px; }
+
+    .site-sidebar-link { padding-block: 9px; }
+    .site-sidebar-profile { margin-bottom: 12px; }
+    .site-sidebar-content { padding-bottom: 6px; }
+
+    .site-sidebar-rail-link,
+    .site-sidebar-rail .site-sidebar-trigger { display: none; }
+}
+
+@media (max-width: 380px) {
+    .kyc-topbar-link { padding: 7px 7px; }
+    .kyc-benefit-icon { flex-basis: 34px; width: 34px; height: 34px; }
+    .kyc-panel { padding: 16px 12px; }
+}
+
+/* The clock is part of the header on a phone too.
+   --------------------------------------------------------------------------
+   The earlier phone pass hid it because it had been fighting the wallet for the
+   same row. It now sits in the right-hand cell of row two, beside the wallet,
+   with only the ticking time: the date is the first thing to drop at this width,
+   and the three parts of the date are already available on every account page.
+   The wallet gives up its full-width span and takes the two left cells. */
+@media (max-width: 900px) {
+    body .topbar .topbar-clock.topbar-clock {
+        display: inline-flex !important;
+        grid-column: 3;
+        grid-row: 2;
+        justify-self: end;
+        min-height: 38px;
+        padding: 0 9px;
+        gap: 7px;
+        border-radius: 11px;
+    }
+    body .topbar .topbar-clock-date { display: none !important; }
+    body .topbar .topbar-wallet {
+        grid-column: 1 / 3;
+        grid-row: 2;
+    }
+    body .topbar #topbar-clock-time { font-size: 0.74rem; }
+}
+
+@media (max-width: 420px) {
+    /* At the narrowest width the brand mark carries the identity and the time
+       keeps its cell. The wordmark returns as soon as the clock fits beside it. */
+    body .topbar .brand > span { display: none !important; }
+    body .topbar .brand .brand-mark { display: block !important; width: 30px; height: 30px; }
+    body .topbar .brand { min-width: 30px; }
+    body .topbar .topbar-clock { padding: 0 8px; gap: 6px; }
+}
+
+@media (max-width: 900px) {
+    .toast-region {
+        top: auto;
+        bottom: calc(env(safe-area-inset-bottom) + 14px);
+        left: 10px;
+        right: 10px;
+        width: auto;
+        max-height: min(52dvh, 420px);
+        overflow-y: auto;
+    }
+}

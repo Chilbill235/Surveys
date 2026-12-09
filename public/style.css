@@ -32826,3 +32826,44 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
     .st-confirm-dialog .dialog-panel { width: 100%; }
     #link-confirm-dialog .dialog-panel::before { display: none; }
 }
+
+/* ==========================================================================
+   Shared finish
+
+   Element-level polish only. These rules apply to every page because every page
+   loads this stylesheet, and they deliberately use `:where()` so any existing
+   component rule still wins. What they fix is consistency rather than layout:
+   one focus ring, one selection colour, one set of scrollbars, one dialog
+   backdrop. Those are the details that make a page feel like part of a product
+   rather than a collection of screens.
+   ========================================================================== */
+
+html {
+    -webkit-text-size-adjust: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(120 140 130 / 0.42) transparent;
+}
+
+body {
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+    color: #04130d;
+    background: #6ee7b7;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+}
+
+::backdrop {
+    background: rgb(3 8 6 / 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+}

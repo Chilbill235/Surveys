@@ -171,7 +171,12 @@ async function exchangeGoogle(credentials, code, redirectUri) {
     const user = await userRes.json().catch(() => ({}));
     if (!userRes.ok) throw new Error(user.error_description || 'Google did not return an account.');
     if (user.email_verified === false) throw new Error('Google did not confirm that email address.');
-    return user.email || user.name || (user.sub ? `Google account ${user.sub}` : 'Google account');
+    if (!user.sub) throw new Error('Google did not return an account id.');
+    return {
+        label: user.email || user.name || `Google account ${user.sub}`,
+        providerUserId: String(user.sub),
+        email: user.email || null
+    };
 }
 
 async function exchangeX(credentials, code, redirectUri, verifier) {
@@ -202,7 +207,12 @@ async function exchangeX(credentials, code, redirectUri, verifier) {
     if (!userRes.ok || !payload.data) {
         throw new Error(payload.detail || payload.title || 'X did not return an account.');
     }
-    return payload.data.username ? `@${payload.data.username}` : (payload.data.name || 'X account');
+    if (!payload.data.id) throw new Error('X did not return an account id.');
+    return {
+        label: payload.data.username ? `@${payload.data.username}` : (payload.data.name || 'X account'),
+        providerUserId: String(payload.data.id),
+        email: null
+    };
 }
 
 /**
@@ -234,22 +244,61 @@ async function completeCallback(provider, code, state) {
         return { ok: false, error: `${PROVIDERS[provider].label} OAuth is not configured.` };
     }
 
-    let label;
+    let profile;
     try {
-        label = provider === 'google'
+        profile = provider === 'google'
             ? await exchangeGoogle(credentials, code, row.redirect_uri)
             : await exchangeX(credentials, code, row.redirect_uri, row.code_verifier);
     } catch (error) {
         return { ok: false, error: error.message || 'The provider did not complete the connection.' };
     }
 
-    const linked = await accountSettings.linkAccount(row.user_id, provider, label, { mask: provider !== 'x' });
-    if (!linked.ok) return { ok: false, error: linked.error };
+    await accountSettings.ensureSettingsTables();
+    const userId = Number(row.user_id);
+
+    // The provider identity is what sign-in reads. Without this row, Settings could say
+    // "connected" while X sign-in answered "No account is linked to that X account". Write it
+    // in the same request as the display row, and refuse to move an identity between users.
+    const ownerRes = await pool.query(
+        'SELECT user_id FROM oauth_identities WHERE provider = $1 AND provider_user_id = $2',
+        [provider, profile.providerUserId]
+    );
+    if (ownerRes.rows.length > 0 && Number(ownerRes.rows[0].user_id) !== userId) {
+        return { ok: false, error: `That ${PROVIDERS[provider].label} account is already connected to another player.` };
+    }
+    try {
+        // One identity per provider and player. Connecting a different X account replaces the
+        // old identity instead of leaving two rows that sign-in has to guess between.
+        await pool.query('DELETE FROM oauth_identities WHERE user_id = $1 AND provider = $2', [userId, provider]);
+        await pool.query(
+            `INSERT INTO oauth_identities (provider, provider_user_id, user_id, email, last_used_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (provider, provider_user_id)
+             DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email, last_used_at = NOW()`,
+            [provider, profile.providerUserId, userId, profile.email]
+        );
+    } catch (error) {
+        console.error('OAuth identity save error:', error.message);
+        return { ok: false, error: 'That provider account could not be saved. Try connecting it again.' };
+    }
+
+    const linked = await accountSettings.linkAccount(userId, provider, profile.label, {
+        mask: provider !== 'x',
+        oauthVerified: true
+    });
+    if (!linked.ok) {
+        // Do not leave a sign-in identity behind for a link the player was told failed.
+        await pool.query(
+            'DELETE FROM oauth_identities WHERE provider = $1 AND provider_user_id = $2 AND user_id = $3',
+            [provider, profile.providerUserId, userId]
+        ).catch(() => {});
+        return { ok: false, error: linked.error };
+    }
     return {
         ok: true,
         provider,
-        label,
-        userId: Number(row.user_id),
+        label: profile.label,
+        userId,
         redirectUri: row.redirect_uri
     };
 }

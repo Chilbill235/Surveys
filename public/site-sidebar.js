@@ -47,7 +47,7 @@
         <aside class="site-sidebar" id="site-sidebar" aria-label="Site navigation">
             <div class="site-sidebar-brand" aria-hidden="true">
                 <span class="site-sidebar-brand-mark">H</span>
-                <span class="site-sidebar-brand-copy"><strong>HOODBIT</strong><small>Casino navigation</small></span>
+                <span class="site-sidebar-brand-copy"><strong>HOODBITS</strong><small>Casino navigation</small></span>
             </div>
             <header class="site-sidebar-header">
                 <div class="site-sidebar-search-wrap">

@@ -42,7 +42,11 @@ const pages = [
     // contact-trigger checks that cover the other pages cover these too -- a legal page is
     // the last place to want a broken id or a control with no accessible name.
     'cookies.html',
-    'aml.html'
+    'aml.html',
+    // The identity verification screen. It is reached from a refused deposit or bet
+    // on every other page, so its ids are the ones most likely to be renamed out from
+    // under `kyc.js` without anyone noticing the rest of the site still works.
+    'kyc.html'
 ];
 
 /**

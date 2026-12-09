@@ -169,7 +169,7 @@ async function loadAccount(userId) {
  * optional auth is that the endpoint works either way; a token that cannot be
  * used is not a reason to refuse a request that did not need one.
  */
-async function authenticate(req, res, next, required) {
+async function authenticate(req, res, next, required, allowBanned = false) {
     const token = readBearerToken(req);
 
     if (!token) {
@@ -263,7 +263,7 @@ async function authenticate(req, res, next, required) {
     // rest of the codebase uses. Reading a NULL as falsy happens to give the
     // same answer, but only because the ternary in JavaScript happens to do what
     // the SQL does; the explicit comparison is what keeps them in step.
-    if (account.is_banned === true) {
+    if (account.is_banned === true && allowBanned !== true) {
         return refuse(res, 403, 'account_disabled', 'This account has been disabled.');
     }
 
@@ -292,8 +292,18 @@ function optionalAuth(req, res, next) {
     return authenticate(req, res, next, false);
 }
 
+/**
+ * Authenticates a session that belongs to a banned account. Only the banned page's own
+ * status endpoint uses this: a ban is not a sign-in failure, and the player has to be able
+ * to read why the account was closed. Every other route keeps the ordinary ban refusal.
+ */
+function allowBannedAuth(req, res, next) {
+    return authenticate(req, res, next, true, true);
+}
+
 module.exports = requireAuth;
 module.exports.optionalAuth = optionalAuth;
+module.exports.allowBannedAuth = allowBannedAuth;
 // Exposed for the test suite, which needs to inspect the token reader without
 // standing up a request, and for a future route that wants to know whether a
 // caller is signed in without requiring them to be.

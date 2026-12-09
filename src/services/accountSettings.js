@@ -42,6 +42,21 @@ function ensureSettingsTables() {
                     UNIQUE (user_id, provider)
                 );
 
+                -- Provider sign-in reads this table. Settings reads linked_accounts. A link
+                -- that exists in only one of them is not a link: it either cannot sign in or
+                -- silently disappears on the next page load. Both are written together now.
+                CREATE TABLE IF NOT EXISTS oauth_identities (
+                    id BIGSERIAL PRIMARY KEY,
+                    provider VARCHAR(16) NOT NULL CHECK (provider IN ('google', 'x')),
+                    provider_user_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                    email TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    last_used_at TIMESTAMPTZ,
+                    UNIQUE (provider, provider_user_id)
+                );
+                CREATE INDEX IF NOT EXISTS oauth_identities_user_idx ON oauth_identities (user_id);
+
                 CREATE TABLE IF NOT EXISTS blocked_users (
                     id BIGSERIAL PRIMARY KEY,
                     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -163,10 +178,14 @@ async function getAccountSettings(userId) {
 
     const [linkedRes, blockedRes] = await Promise.all([
         pool.query(
-            `SELECT provider, account_label, created_at
-               FROM linked_accounts
-              WHERE user_id = $1
-              ORDER BY created_at ASC`,
+            `SELECT la.provider, la.account_label, la.created_at,
+                    (la.provider = 'wallet' OR EXISTS (
+                        SELECT 1 FROM oauth_identities oi
+                         WHERE oi.user_id = la.user_id AND oi.provider = la.provider
+                    )) AS identity_backed
+               FROM linked_accounts la
+              WHERE la.user_id = $1
+              ORDER BY la.created_at ASC`,
             [userId]
         ),
         pool.query(
@@ -195,13 +214,18 @@ async function getAccountSettings(userId) {
             enabled: user.totp_enabled === true,
             available: true
         },
-        linkedAccounts: linkedRes.rows.map((row) => ({
-            provider: row.provider,
-            label: row.account_label,
-            providerLabel: PROVIDER_LABELS[row.provider] || row.provider,
-            connected: true,
-            connectedAt: row.created_at
-        })),
+        // A provider row without an oauth_identities row is the old broken link: it was
+        // written by Settings only, so provider sign-in can never find it. Do not report it
+        // as connected. Wallets have no OAuth identity and are always backed by their row.
+        linkedAccounts: linkedRes.rows
+            .filter((row) => row.provider === 'wallet' || row.identity_backed === true)
+            .map((row) => ({
+                provider: row.provider,
+                label: row.account_label,
+                providerLabel: PROVIDER_LABELS[row.provider] || row.provider,
+                connected: true,
+                connectedAt: row.created_at
+            })),
         blockedUsers: blockedRes.rows.map((row) => ({
             id: Number(row.id),
             userId: Number(row.blocked_user_id),
@@ -300,6 +324,16 @@ async function linkAccount(userId, provider, accountLabel, options = {}) {
     if (key === 'wallet' && !isWalletAddress(label)) {
         return { ok: false, status: 400, error: 'Enter a valid wallet address (0x… for EVM, or a Solana address).' };
     }
+    // Google and X are proven by an OAuth round trip. A typed label is not proof: it cannot
+    // produce the provider id sign-in looks up, so it would create exactly the false
+    // "connected" state this endpoint is meant to avoid.
+    if ((key === 'google' || key === 'x') && options.oauthVerified !== true) {
+        return {
+            ok: false,
+            status: 400,
+            error: `Use the Connect ${PROVIDER_LABELS[key]} button so we can verify that account.`
+        };
+    }
 
     // OAuth providers already return a public handle (X) or a verified mailbox (Google).
     // The mailbox is masked at rest; a public handle is stored as returned. Manual labels
@@ -320,6 +354,12 @@ async function unlinkAccount(userId, provider) {
     const key = String(provider || '').toLowerCase();
     if (!LINKED_PROVIDERS.has(key)) {
         return { ok: false, status: 400, error: 'Unknown linked account.' };
+    }
+    // Disconnecting has to revoke sign-in too. Deleting only linked_accounts leaves the
+    // oauth_identities row behind, so the provider can still sign in to an account the player
+    // just disconnected -- and the next sign-in silently re-creates the Settings row.
+    if (key === 'google' || key === 'x') {
+        await pool.query('DELETE FROM oauth_identities WHERE user_id = $1 AND provider = $2', [userId, key]);
     }
     const result = await pool.query(
         'DELETE FROM linked_accounts WHERE user_id = $1 AND provider = $2 RETURNING id',

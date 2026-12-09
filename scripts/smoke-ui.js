@@ -456,6 +456,9 @@ function isOurOrigin(locationUrl) {
                 const expectedMenuItemIds = [
                     'account-menu-profile',
                     'account-menu-settings',
+                    // Identity verification is a first-class account destination now that
+                    // money routes are gated on it; it belongs in the menu beside Settings.
+                    'account-menu-verify',
                     'account-menu-history',
                     'account-menu-vip',
                     'account-menu-referral',

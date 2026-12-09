@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#06100b" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="description" content="Verify your ID, selfie and age to unlock deposits, withdrawals and every Hoodbits game.">
+    <title>Verify your identity | Hoodbits</title>
+    <link rel="stylesheet" href="/style.css?v=20261209-02">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-02">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-02">
+    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <script src="/clock.js?v=20261209-02" defer></script>
+    <script src="/session-gate.js" defer></script>
+    <script src="/helpdesk.js?v=20261209-02" defer></script>
+    <script src="/kyc.js?v=20261209-02" defer></script>
+</head>
+<body class="kyc-page" data-page="verify" data-requires-session="true">
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" aria-hidden="true" width="32" height="32">
+                <defs>
+                    <linearGradient id="kyc-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#4ade80"/>
+                        <stop offset="1" stop-color="#059669"/>
+                    </linearGradient>
+                </defs>
+                <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#kyc-grad)" stroke="#064e3b" stroke-width="2"/>
+                <text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="46" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text>
+            </svg>
+            <span>hood<span class="brand-light">bits</span></span>
+        </a>
+        <nav class="topbar-nav" aria-label="Account">
+            <a class="topbar-link" href="/casino/originals">Casino</a>
+            <a class="topbar-link" href="/account">Account</a>
+            <button class="topbar-link" type="button" data-helpdesk-trigger>Support</button>
+        </nav>
+        <div class="account-tools">
+            <a class="button button-quiet" href="/account">Back to account</a>
+        </div>
+    </header>
+
+    <main class="kyc-v2-shell">
+        <section class="kyc-v2-intro" aria-labelledby="kyc-intro-title">
+            <p class="kyc-v2-eyebrow"><span class="kyc-v2-eyebrow-dot" aria-hidden="true"></span> Identity verification</p>
+            <h1 class="kyc-v2-title" id="kyc-intro-title">Prove it once.<span>Play without limits.</span></h1>
+            <p class="kyc-v2-lede">
+                We check a real government ID, a live selfie and your age before money moves.
+                It takes about two minutes and unlocks every deposit, withdrawal and game.
+            </p>
+
+            <div class="kyc-v2-trust">
+                <span class="kyc-v2-trust-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+                </span>
+                <span><strong>ID document + selfie</strong><small>Securely processed by Didit. We never store your document images.</small></span>
+            </div>
+
+            <ul class="kyc-v2-checks">
+                <li class="kyc-v2-check">
+                    <span class="kyc-v2-check-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2"/><path d="M14 10h4M14 14h3"/></svg>
+                    </span>
+                    <span class="kyc-v2-check-copy"><strong>Government ID</strong><span>Passport, driving licence or national ID card.</span></span>
+                </li>
+                <li class="kyc-v2-check">
+                    <span class="kyc-v2-check-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="4"/><path d="M4 21c.7-4 3.4-6 8-6s7.3 2 8 6"/></svg>
+                    </span>
+                    <span class="kyc-v2-check-copy"><strong>Live selfie</strong><span>Passive liveness and a face match to the document.</span></span>
+                </li>
+                <li class="kyc-v2-check">
+                    <span class="kyc-v2-check-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
+                    </span>
+                    <span class="kyc-v2-check-copy"><strong>Age and identity</strong><span>We confirm you are 18+ and that the identity is yours.</span></span>
+                </li>
+            </ul>
+
+            <p class="kyc-v2-age">
+                <span class="kyc-v2-age-mark">18+</span>
+                Hoodbits only accepts players aged 18 or over. One account per person. Accounts
+                found under 18 are closed immediately.
+            </p>
+        </section>
+
+        <section class="kyc-v2-panel" aria-labelledby="kyc-status-title">
+            <div class="kyc-v2-statusbar">
+                <span class="kyc-pill is-unverified" id="kyc-status-pill">Checking status</span>
+                <span class="kyc-v2-secure">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                    Encrypted
+                </span>
+            </div>
+
+            <h2 class="kyc-v2-state-title" id="kyc-status-title">Loading your verification…</h2>
+            <p class="kyc-v2-state-copy" id="kyc-status-copy" aria-live="polite">This only takes a second.</p>
+
+            <div class="kyc-v2-actions" id="kyc-actions" hidden>
+                <button class="kyc-v2-primary" id="kyc-start" type="button">
+                    <span class="kyc-v2-primary-label" id="kyc-start-label">Start secure ID check</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </button>
+                <p class="kyc-v2-provider" id="kyc-provider-note">You will be redirected to Didit. Your ID and selfie are processed there, not on Hoodbits.</p>
+            </div>
+
+            <div class="kyc-v2-rejected" id="kyc-rejected" hidden>
+                <h3>We could not approve that check</h3>
+                <p id="kyc-rejected-reason">The identity check was not approved.</p>
+                <p class="kyc-v2-rejected-help">You can try again with a different document or contact support if the details are correct.</p>
+            </div>
+
+            <ol class="kyc-steps" id="kyc-steps" aria-label="Verification steps">
+                <li class="kyc-step" aria-current="step">
+                    <span class="kyc-step-index">1</span>
+                    <span class="kyc-step-copy"><strong>Government ID</strong><span>Scan the photo page or front of your ID</span></span>
+                </li>
+                <li class="kyc-step">
+                    <span class="kyc-step-index">2</span>
+                    <span class="kyc-step-copy"><strong>Live selfie</strong><span>A short liveness and face match check</span></span>
+                </li>
+                <li class="kyc-step">
+                    <span class="kyc-step-index">3</span>
+                    <span class="kyc-step-copy"><strong>Decision</strong><span>Usually approved in under two minutes</span></span>
+                </li>
+            </ol>
+
+            <!-- The typed fallback is for deployments with no provider configured. It can
+                 create only a manual-review submission; it can never auto-verify. -->
+            <details class="kyc-v2-manual" id="kyc-manual" hidden>
+                <summary class="kyc-v2-manual-summary">Secure check unavailable? Send details for manual review</summary>
+                <p class="kyc-v2-manual-copy">
+                    This is a manual queue only. Nothing is approved until a person checks it, and
+                    typed details alone never unlock the casino.
+                </p>
+                <form class="kyc-form" id="kyc-form" novalidate>
+                    <div class="kyc-field-grid">
+                        <label class="kyc-field kyc-field-wide">
+                            <span class="kyc-field-label">Full legal name</span>
+                            <input class="kyc-input" id="kyc-name" name="legalName" type="text" autocomplete="name"
+                                   placeholder="As shown on your ID" maxlength="80" required>
+                        </label>
+                        <label class="kyc-field">
+                            <span class="kyc-field-label">Date of birth</span>
+                            <input class="kyc-input" id="kyc-dob" name="dateOfBirth" type="date" autocomplete="bday" required>
+                        </label>
+                        <label class="kyc-field">
+                            <span class="kyc-field-label">Country of residence</span>
+                            <select class="kyc-input kyc-select" id="kyc-country" name="country" autocomplete="country" required>
+                                <option value="">Choose a country</option>
+                            </select>
+                        </label>
+                        <label class="kyc-field">
+                            <span class="kyc-field-label">Document type</span>
+                            <select class="kyc-input kyc-select" id="kyc-doc-type" name="documentType" required>
+                                <option value="">Choose a document</option>
+                                <option value="passport">Passport</option>
+                                <option value="drivers_license">Driver&rsquo;s licence</option>
+                                <option value="national_id">National ID card</option>
+                            </select>
+                        </label>
+                        <label class="kyc-field">
+                            <span class="kyc-field-label">Document number</span>
+                            <input class="kyc-input" id="kyc-doc-number" name="documentNumber" type="text"
+                                   autocomplete="off" spellcheck="false" placeholder="e.g. X1234567" maxlength="24" required>
+                        </label>
+                    </div>
+                    <label class="kyc-check">
+                        <input class="kyc-check-input" id="kyc-confirm" type="checkbox" required>
+                        <span class="kyc-check-copy">I confirm I am 18 or older, the details are mine, and I have read the
+                            <a href="/terms" target="_blank" rel="noopener">Terms</a> and
+                            <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+                    </label>
+                    <p class="kyc-form-message" id="kyc-form-message" role="status" aria-live="polite"></p>
+                    <button class="kyc-submit" id="kyc-submit" type="submit">
+                        <span class="kyc-submit-label">Send for manual review</span>
+                    </button>
+                </form>
+            </details>
+
+            <div class="kyc-result" id="kyc-success" hidden>
+                <span class="kyc-result-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <h2 class="kyc-result-title">You&rsquo;re verified</h2>
+                <p class="kyc-result-copy">Your ID, selfie and age were confirmed. Deposits, withdrawals and every game are unlocked.</p>
+                <dl class="kyc-summary" id="kyc-summary">
+                    <div class="kyc-summary-row"><dt>Name</dt><dd id="kyc-summary-name">—</dd></div>
+                    <div class="kyc-summary-row"><dt>Country</dt><dd id="kyc-summary-country">—</dd></div>
+                    <div class="kyc-summary-row"><dt>Document</dt><dd id="kyc-summary-doc">—</dd></div>
+                    <div class="kyc-summary-row"><dt>Verified</dt><dd id="kyc-summary-date">—</dd></div>
+                </dl>
+                <a class="kyc-submit kyc-continue" href="/casino/originals">
+                    <span class="kyc-submit-label">Start playing</span>
+                </a>
+            </div>
+
+            <div class="kyc-result is-review" id="kyc-pending" hidden>
+                <span class="kyc-result-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                </span>
+                <h2 class="kyc-result-title">Your check is in progress</h2>
+                <p class="kyc-result-copy" id="kyc-pending-copy">This page updates automatically. You can leave it open or come back later.</p>
+                <button class="kyc-v2-secondary" id="kyc-check-status" type="button">Check status now</button>
+            </div>
+
+            <p class="kyc-footnote">
+                Need help? <button class="kyc-link-button" type="button" data-helpdesk-trigger>Contact support</button>.
+                Never send identity documents by email.
+            </p>
+        </section>
+    </main>
+
+    <footer class="kyc-footer">
+        <span>&copy; <span data-current-year>2026</span> Hoodbits</span>
+        <nav aria-label="Legal">
+            <a href="/terms">Terms</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/aml">AML</a>
+            <a href="/fairness">Fairness</a>
+        </nav>
+    </footer>
+</body>
+</html>

@@ -193,6 +193,65 @@ The browser tab stores the session under `hoodbitsCasinoSession`. A one-time
 migration reads the old key, copies a valid token into the new slot, and removes
 the old one, so deploying the rename does not sign open tabs out.
 
+## Identity verification
+
+Every account must be verified before it can deposit, withdraw, bet, tip, redeem a
+promo code or claim a bonus. The gate is `src/middlewares/requireVerified.js`, and
+every refusal is `403` with `code: "KYC_REQUIRED"`, which the browser turns into the
+verification prompt.
+
+A player verifies at `/verify` through Didit's hosted flow: a government ID scan, passive
+liveness, and a face match between the selfie and the document. The server creates the
+session, then fetches the decision from Didit before changing the account. A redirect or a
+webhook body alone never verifies anyone.
+
+Didit has a free sandbox and a monthly free credit; create a workflow that collects an ID
+document and a selfie, then set the variables below. Without them the page offers a
+manual-review form only, and metadata submissions are never auto-approved. Held
+submissions appear in the operator queue (`GET /api/user/owner/kyc`) and can be approved or
+rejected with `POST /api/user/owner/kyc/:userId/review`.
+
+The webhook is `POST /api/kyc/didit/webhook`. In the Didit dashboard add that URL as a
+webhook and subscribe to **Verifications → `status.updated` only**. Do not select the
+`data.updated` event or any Users, Businesses, Activity, Transactions, Travel Rule, Wallet,
+Messages, Contact, Workflows, Rule suggestions, Investigator, Bank verification or
+Authentication events; this handler only needs verification status changes, and every
+selected event is another signed request to process. Copy the webhook secret into
+`DIDIT_WEBHOOK_SECRET`. Verify it with Didit's simple signature (`X-Signature-Simple`); the
+handler then re-fetches the decision from the API. A decision that returns a date of birth
+under 18 bans the account immediately and records the reason, provider reference and device
+details for `/banned`.
+
+Apply the schema first:
+
+```bash
+npm run migrate
+```
+
+Configuration (all optional):
+
+| Variable | Purpose |
+| --- | --- |
+| `DIDIT_API_KEY` | Didit server API key. Required for the hosted ID + selfie flow. |
+| `DIDIT_WORKFLOW_ID` | Didit workflow configured for ID document + liveness + face match. |
+| `DIDIT_WEBHOOK_SECRET` | Secret used to verify `X-Signature-Simple` on the Didit webhook. |
+| `KYC_AUTO_APPROVE` | Legacy manual-form auto-approval. Default `false`; set `true` only if you deliberately accept metadata-only checks. |
+| `KYC_BLOCKED_COUNTRIES` | Additional ISO codes that cannot verify. The shared jurisdiction policy is applied as well. |
+| `KYC_HASH_PEPPER` | Pepper for the document hash in the manual fallback. Defaults to `JWT_SECRET`; set it separately. |
+| `IPQS_API_KEY` | Enables one IPQualityScore lookup per verification submission. Unset means the check is skipped, not failed. |
+| `GEO_ALLOWED_COUNTRIES` | Licensed-market allowlist. When set, every country not named is refused. |
+| `GEO_BLOCKED_COUNTRIES` | Extra countries to refuse in addition to the built-in prohibited/sanctioned list. |
+| `GEO_EXEMPT_COUNTRIES` | Removes specific countries from the built-in list. Use only with a licence that covers them. |
+| `GEO_ALLOW_US` | Default `false`. Set `true` only with `GEO_ALLOWED_US_STATES` for a US-licensed operation. |
+| `GEO_ALLOWED_US_STATES` | Comma-separated two-letter US states when `GEO_ALLOW_US=true`. Empty means no US state. |
+
+The country header (`cf-ipcountry`, or `x-vercel-ip-country`) and US state header
+(`cf-region-code`, or `x-vercel-ip-country-region`) drive `/src/middlewares/geoGuard.js`.
+Money, account, identity and sign-up requests are refused with `451 GEO_*`; product pages
+redirect to `/restricted`. A missing country is refused outside local development. Blocked
+countries should also be blocked at the edge (Cloudflare WAF) so those requests never reach
+the app, and a VPN/proxy check belongs there too.
+
 ## Scripts
 
 | Command | Purpose |

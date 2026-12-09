@@ -108,12 +108,12 @@
      * legitimately not have one either. Injecting into a missing element would throw on load
      * and take the rest of the page's scripts with it.
      *
-     * The clock and the brand are wrapped together in a `.topbar-lead` group, with the clock
-     * *before* the wordmark rather than after it. The header is a three-column grid -- this
-     * group on the left, the page's own navigation centred, the account controls on the right
-     * -- and the grid only lines up if the clock and the brand travel together as a single
-     * left-hand cell. Left as two separate children they would occupy two columns, and the
-     * navigation would stop being centred on any page that had both.
+     * The clock and the brand are wrapped together in a `.topbar-lead` group, with the wordmark
+     * *first* and the clock after it. The header is a three-column grid -- this group on the
+     * left, the page's own navigation centred, the account controls on the right -- and the
+     * grid only lines up if the clock and the brand travel together as a single left-hand cell.
+     * The brand leads because it is the site's identity and the first thing a reader looks for;
+     * the clock is supporting context, not the name of the page.
      */
     function ensureTopbarClock() {
         const topbar = document.querySelector('.topbar');
@@ -155,13 +155,13 @@
         // and announcing it as one would put an extra stop in every screen reader's navigation
         // for a clock.
 
-        // Clock first, then the wordmark. Moving the brand into the group rather than copying
-        // it keeps one element with one id, which is what the profile code and the frontend
-        // checker both expect to find.
+        // Wordmark first, then the clock. Moving the brand into the group rather than
+        // copying it keeps one element with one id, which is what the profile code and the
+        // frontend checker both expect to find.
         const sidebarTrigger = topbar.querySelector('.site-sidebar-trigger');
+        if (brand) lead.append(brand);
         if (sidebarTrigger) lead.append(sidebarTrigger);
         lead.append(block);
-        if (brand) lead.append(brand);
         topbar.insertBefore(lead, topbar.firstChild);
 
         topbarDateNode = block.querySelector('#topbar-clock-date');

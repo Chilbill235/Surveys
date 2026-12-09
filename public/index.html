@@ -24,6 +24,9 @@
          order, so putting it ahead of them is what makes those lookups resolve. -->
 <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/session-gate.js" defer></script>
+    <!-- Installs the verification prompt before any page script can issue a gated
+         request, so the first refused deposit opens the prompt rather than a toast. -->
+    <script src="/kyc-gate.js?v=20261209-01" defer></script>
     <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
      the two execute in document order, so loading it first means `playNotificationSound` is
      defined by the time anything can call it rather than after. The `typeof` guard in
@@ -216,6 +219,7 @@
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
                     <a class="account-menu-item" id="account-menu-settings" href="/account/settings" role="menuitem">Settings</a>
+                    <a class="account-menu-item" id="account-menu-verify" href="/verify" role="menuitem">Verify identity</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
                     <a class="account-menu-item" id="account-menu-casino" href="/casino/originals" role="menuitem">Casino</a>
                      <div class="account-menu-divider" role="separator"></div>

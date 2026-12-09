@@ -11,6 +11,7 @@ const userRoutes = require('./routes/userRoutes');
 const maintenanceRoutes = require('./routes/maintenanceRoutes');
 const { methodsFor, register: registerMethod } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
+const { geoGuard } = require('./middlewares/geoGuard');
 const { reportServiceConfiguration } = require('./services/startupDiagnostics');
 const pool = require('./config/db');
 
@@ -161,6 +162,14 @@ if (proxySetting === 'false') {
 }
 
 /* -------------------------------------------------------------------------- */
+/*                          JURISDICTION ENFORCEMENT                          */
+/* -------------------------------------------------------------------------- */
+
+// Registered before every page and API route. Static assets and provider webhooks are
+// skipped inside the middleware; money, account, identity and sign-up requests are not.
+app.use(geoGuard);
+
+/* -------------------------------------------------------------------------- */
 /*                            STATIC FILE ROUTES                              */
 /* -------------------------------------------------------------------------- */
 
@@ -298,6 +307,38 @@ const TRANSACTION_PATHS = [
 
 app.get(TRANSACTION_PATHS, (req, res) => {
     sendHtml(res, 'account.html');
+});
+
+/**
+ * Identity verification lives at its own address, not in a dialog on the account
+ * page.
+ *
+ * A player is sent here from a refused deposit, a refused bet or the header banner,
+ * and the page has one job: tell them their state and collect what is needed. As a
+ * dialog it could be dismissed and the page behind it stayed visible, which makes a
+ * gate look like a suggestion. As a page it is linkable, and the link is the same
+ * one the API returns in `verifyUrl`.
+ *
+ * It requires a session, but not a verified one -- being the page that fixes an
+ * unverified account, it cannot sit behind its own gate.
+ */
+app.get(['/verify', '/verify/'], (req, res) => {
+    sendHtml(res, 'kyc.html');
+});
+
+app.get('/kyc.html', (req, res) => res.redirect(301, '/verify'));
+
+// The decision page for a closed account. It is deliberately public to serve: a banned
+// session cannot load any page that goes through the authenticated shell, and the page
+// itself reads only the one endpoint that accepts a banned token.
+app.get(['/banned', '/banned/'], (req, res) => {
+    sendHtml(res, 'banned.html');
+});
+
+// The jurisdiction refusal. It is a page rather than a bare 451 so a visitor can see which
+// rule applied and can still reach support; `geoGuard` skips this path in both directions.
+app.get(['/restricted', '/restricted/'], (req, res) => {
+    sendHtml(res, 'restricted.html');
 });
 
 app.get(['/account', '/account/'], (req, res) => {

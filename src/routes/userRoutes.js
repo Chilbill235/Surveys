@@ -24,6 +24,9 @@ const casinoService = require('../services/casino');
 const blackjackService = require('../services/blackjack');
 const autoRouletteService = require('../services/autoRoulette');
 const accountStatusService = require('../services/accountStatus');
+const { requireVerified } = require('../middlewares/requireVerified');
+const kycService = require('../services/kyc');
+const didit = require('../services/didit');
 
 /**
  * Middleware factory to enforce site feature flags.
@@ -1711,10 +1714,96 @@ router.get('/history', async (req, res) => {
 // Options and financial mutations
 // ---------------------------------------------------------------------------
 
+/* -------------------------------------------------------------------------- */
+/*                           Identity verification                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The account's verification state, which is what the /verify page paints and
+ * what the header banner reads.
+ *
+ * Available to any signed-in account, verified or not: it is the one endpoint a
+ * blocked player must be able to reach, so it cannot sit behind the gate it
+ * describes.
+ */
+router.get('/kyc', async (req, res) => {
+    try {
+        const status = await kycService.readStatus(req.user.id);
+        return res.json({ ...status, providerName: 'Didit', providerConfigured: didit.isConfigured() });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'KYC Status Error', error);
+    }
+});
+
+/**
+ * Binds a browser fingerprint to the account. Called by the verification page
+ * before submitting, so a device already used on another account is visible to
+ * the decision rather than discovered later.
+ */
+router.post('/kyc/device', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await kycService.recordDevice(req.user.id, req.body?.visitorId, req);
+        return res.json({ ok: true, recorded: result.recorded });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'KYC Device Error', error);
+    }
+});
+
+router.post('/kyc/submit', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await kycService.submit(req.user.id, req.body || {}, req);
+        if (!result.ok) {
+            return res.status(result.statusCode || 400).json({ error: result.error, code: result.code, redirect: result.redirect });
+        }
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'KYC Submit Error', error);
+    }
+});
+
+/**
+ * Starts a hosted Didit check. The browser is sent to the URL Didit returns; no identity
+ * data passes through this server, and the session belongs to the signed-in account because
+ * `vendor_data` is the server's own user id, not something the client sends.
+ */
+router.post('/kyc/didit/start', financialMutationLimit, async (req, res) => {
+    try {
+        const result = await didit.createSession(req.user.id, req, req.body?.visitorId);
+        if (!result.ok) {
+            return res.status(result.statusCode || 500).json({ error: result.error, code: result.code });
+        }
+        res.set('Cache-Control', 'no-store');
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'KYC Provider Start Error', error);
+    }
+});
+
+/**
+ * Re-fetches the decision after the browser returns from Didit, and is also safe to poll
+ * while a decision is in review. Ownership is checked before the provider is called.
+ */
+router.post('/kyc/didit/refresh', financialMutationLimit, async (req, res) => {
+    try {
+        const sessionId = String(req.body?.sessionId || '').trim();
+        if (!sessionId) {
+            return res.status(400).json({ error: 'A verification session is required.', code: 'KYC_SESSION_REQUIRED' });
+        }
+        const result = await didit.refreshSession(req.user.id, sessionId, req, req.body?.visitorId);
+        if (!result.ok) {
+            return res.status(result.statusCode || 500).json({ error: result.error, code: result.code });
+        }
+        res.set('Cache-Control', 'no-store');
+        return res.json({ ...result, redirect: result.banned ? '/banned' : null });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'KYC Provider Refresh Error', error);
+    }
+});
+
 router.get('/payment-options', paymentController.providerOptions);
 router.get('/withdrawal-options', payoutController.withdrawalOptions);
-router.post('/deposits', financialMutationLimit, checkSiteFeature('deposits'), paymentController.createDeposit);
-router.post('/withdraw', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
+router.post('/deposits', requireVerified, financialMutationLimit, checkSiteFeature('deposits'), paymentController.createDeposit);
+router.post('/withdraw', requireVerified, financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
 
 registerMethod(/^\/api\/user\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/balance\/?$/, ['GET']);
@@ -1730,6 +1819,13 @@ registerMethod(/^\/api\/user\/updates\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/profile\/?$/, ['GET', 'PATCH']);
 registerMethod(/^\/api\/user\/sessions\/revoke\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/payment-options\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/kyc\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/kyc\/submit\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/kyc\/device\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/kyc\/didit\/start\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/kyc\/didit\/refresh\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/owner\/kyc\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/owner\/kyc\/\d{1,19}\/review\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/withdrawal-options\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/deposits\/?$/, ['GET', 'POST']);
 // `addresses` ahead of the numeric pattern below it, for the same reason the route itself is
@@ -1942,7 +2038,7 @@ router.get('/tips', async (req, res) => {
     }
 });
 
-router.post('/tips', financialMutationLimit, checkSiteFeature('tipping'), async (req, res) => {
+router.post('/tips', requireVerified, financialMutationLimit, checkSiteFeature('tipping'), async (req, res) => {
     try {
         const result = await tips.sendTip({
             senderId: req.user.id,
@@ -1957,7 +2053,7 @@ router.post('/tips', financialMutationLimit, checkSiteFeature('tipping'), async 
     }
 });
 
-router.post('/redeem', financialMutationLimit, async (req, res) => {
+router.post('/redeem', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         const result = await promoCodes.redeemPromoCode(req.user.id, req.body?.code);
         if (!result.ok) return res.status(result.status).json({ error: result.error });
@@ -2038,8 +2134,8 @@ router.get('/coins', async (req, res) => {
     }
 });
 
-router.post('/withdrawals/code', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.sendWithdrawalCode);
-router.post('/withdrawals', financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
+router.post('/withdrawals/code', requireVerified, financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.sendWithdrawalCode);
+router.post('/withdrawals', requireVerified, financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
 registerMethod(/^\/api\/user\/withdrawals\/?$/, ['GET', 'POST']);
 registerMethod(/^\/api\/user\/withdrawals\/code\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/withdrawals\/\d{1,19}\/cancel\/?$/, ['POST']);
@@ -2157,6 +2253,31 @@ router.get('/owner/users', ownerService.requireOwner, async (req, res) => {
  * `sync` says why the provider side may be empty, because "no provider ids" otherwise looks
  * like a bug rather than a deployment that has not switched customer creation on.
  */
+router.get('/owner/kyc', ownerService.requireOwner, async (req, res) => {
+    try {
+        const limit = Number(req.query.limit);
+        return res.json({ pending: await kycService.listPending(Number.isFinite(limit) ? limit : 50) });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner KYC Error', error);
+    }
+});
+
+router.post('/owner/kyc/:userId/review', ownerService.requireOwner, async (req, res) => {
+    try {
+        const decision = String(req.body?.decision || '').toLowerCase();
+        const result = await kycService.review(
+            Number(req.params.userId),
+            decision,
+            req.body?.reason,
+            req.user.id
+        );
+        if (!result.ok) return res.status(result.statusCode || 400).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner KYC Review Error', error);
+    }
+});
+
 router.get('/owner/nowpayments-customers', ownerService.requireOwner, async (req, res) => {
     try {
         const customers = await nowPaymentsCustomers.listCustomers({
@@ -2232,7 +2353,7 @@ router.get('/casino/games', (req, res) => {
     return res.json({ games: casinoService.GAMES });
 });
 
-router.post('/casino/play', async (req, res) => {
+router.post('/casino/play', requireVerified, async (req, res) => {
     try {
         const result = await casinoService.playGame(req.user.id, {
             game: req.body?.game,
@@ -2252,7 +2373,7 @@ router.post('/casino/play', async (req, res) => {
 // Cross the Road is the one game played over several requests: the stake is held when the
 // round opens, each lane is revealed on its own step, and the round settles on cash-out or
 // on the lane that hits. These endpoints are the round; the generic /casino/play is not.
-router.post('/casino/cross-road/start', async (req, res) => {
+router.post('/casino/cross-road/start', requireVerified, async (req, res) => {
     try {
         const result = await casinoService.startCrossRoad(req.user.id, {
             bet: req.body?.bet,
@@ -2394,7 +2515,7 @@ router.get('/casino/bet/:betNumber', async (req, res) => {
 // endpoints. `deal` opens a hand and returns the player's cards plus the dealer's up card;
 // `action` takes hit, stand or double and either returns the next decision or the settled
 // result, which is written to `casino_bets` like every other game.
-router.post('/casino/blackjack/deal', async (req, res) => {
+router.post('/casino/blackjack/deal', requireVerified, async (req, res) => {
     try {
         const result = await blackjackService.deal(req.user.id, {
             bet: req.body?.bet,
@@ -2456,7 +2577,7 @@ router.get('/casino/auto-roulette', async (req, res) => {
     }
 });
 
-router.post('/casino/auto-roulette/bet', async (req, res) => {
+router.post('/casino/auto-roulette/bet', requireVerified, async (req, res) => {
     try {
         const result = await autoRouletteService.placeBet(req.user.id, {
             amount: req.body?.amount,
@@ -2516,7 +2637,7 @@ router.get(['/rewards/tiers', '/rewards/tiers/'], async (req, res) => {
     }
 });
 
-router.post('/rewards/claim', financialMutationLimit, async (req, res) => {
+router.post('/rewards/claim', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         const result = await rewardsService.claimUserReward(req.user.id, req.body?.rewardType);
         if (!result.ok) return res.status(result.status).json({ error: result.error });
@@ -2820,7 +2941,7 @@ function sendClaimResult(res, result, label) {
     return res.json(result);
 }
 
-router.post('/bonus/daily', financialMutationLimit, async (req, res) => {
+router.post('/bonus/daily', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         return sendClaimResult(res, await require('../services/bonusHub').claimDaily(req.user.id), 'Daily bonus');
     } catch (error) {
@@ -2828,7 +2949,7 @@ router.post('/bonus/daily', financialMutationLimit, async (req, res) => {
     }
 });
 
-router.post('/bonus/spin', financialMutationLimit, async (req, res) => {
+router.post('/bonus/spin', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         return sendClaimResult(res, await require('../services/bonusHub').claimSpin(req.user.id), 'Free spin');
     } catch (error) {
@@ -2836,7 +2957,7 @@ router.post('/bonus/spin', financialMutationLimit, async (req, res) => {
     }
 });
 
-router.post('/bonus/rain', financialMutationLimit, async (req, res) => {
+router.post('/bonus/rain', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         return sendClaimResult(res, await require('../services/bonusHub').claimRain(req.user.id), 'Rain');
     } catch (error) {
@@ -2844,7 +2965,7 @@ router.post('/bonus/rain', financialMutationLimit, async (req, res) => {
     }
 });
 
-router.post('/bonus/lottery', financialMutationLimit, async (req, res) => {
+router.post('/bonus/lottery', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         const result = await require('../services/bonusHub').claimLottery(req.user.id, req.body?.number);
         return sendClaimResult(res, result, 'Lottery ticket');
@@ -2853,7 +2974,7 @@ router.post('/bonus/lottery', financialMutationLimit, async (req, res) => {
     }
 });
 
-router.post('/bonus/missions/:code', financialMutationLimit, async (req, res) => {
+router.post('/bonus/missions/:code', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         const result = await require('../services/bonusHub').claimMission(req.user.id, req.params.code);
         return sendClaimResult(res, result, 'Mission reward');
@@ -2862,7 +2983,7 @@ router.post('/bonus/missions/:code', financialMutationLimit, async (req, res) =>
     }
 });
 
-router.post('/bonus/cashback', financialMutationLimit, async (req, res) => {
+router.post('/bonus/cashback', requireVerified, financialMutationLimit, async (req, res) => {
     try {
         return sendClaimResult(res, await require('../services/bonusHub').claimCashback(req.user.id), 'Cashback');
     } catch (error) {

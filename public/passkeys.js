@@ -202,6 +202,12 @@
     async function reveal() {
         if (typeof PublicKeyCredential === 'undefined') return;
 
+        // WebAuthn is bound to a registrable domain, so an IP-literal host can never
+        // complete the ceremony. Prefetching options there produced a 400 in the console
+        // before the visitor touched anything; hiding the entry point is the honest result.
+        const host = String(location.hostname || '');
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return;
+
         // The in-app case is decided before anything else, and it is checked here rather than
         // only after a failure because this is the one condition that is certain to fail. An
         // in-app web view has no access to the platform authenticator at all, so no credential

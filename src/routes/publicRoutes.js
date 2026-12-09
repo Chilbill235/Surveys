@@ -6,6 +6,8 @@ const oauthLinking = require('../services/oauthLinking');
 const oauthAuth = require('../services/oauthAuth');
 const cryptoTicker = require('../services/cryptoTicker');
 const bonusHub = require('../services/bonusHub');
+const didit = require('../services/didit');
+const requireAuth = require('../middlewares/requireAuth');
 const { rateLimitByIp } = require('../services/security');
 const { register: registerMethod } = require('./methodRegistry');
 
@@ -53,6 +55,90 @@ router.get('/api/user/account-settings/oauth/:provider/callback', async (req, re
     res.set('Cache-Control', 'no-store');
     return res.redirect(302, target.toString());
 });
+
+// ---------------------------------------------------------------------------
+// Provider webhook
+// ---------------------------------------------------------------------------
+
+/**
+ * Didit posts a signed status change here. The body is not trusted: the simple signature
+ * proves the request came from Didit, and the decision is then fetched from Didit's API.
+ * That means a forged or replayed body cannot verify an account.
+ *
+ * A 2xx tells Didit to stop retrying. A provider/network failure answers 5xx so it does
+ * retry, because the alternative is a player whose check completed while their account
+ * stayed pending forever.
+ */
+router.post('/api/kyc/didit/webhook', async (req, res) => {
+    if (!didit.isConfigured()) {
+        return res.status(503).json({ error: 'Verification provider is not configured.' });
+    }
+    const verdict = didit.verifyWebhook(req);
+    if (!verdict.ok) {
+        const status = verdict.code === 'WEBHOOK_NOT_CONFIGURED' ? 503 : 401;
+        return res.status(status).json({ error: 'Invalid verification webhook.', code: verdict.code });
+    }
+    const result = await didit.refreshFromWebhook(verdict.sessionId, req);
+    if (!result.ok) {
+        console.error('Didit webhook decision failed:', result.code, result.error);
+        return res.status(502).json({ error: 'Could not record the verification decision.' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, ignored: result.ignored === true });
+});
+
+// ---------------------------------------------------------------------------
+// Banned account details
+// ---------------------------------------------------------------------------
+
+/**
+ * The banned page needs to work for the one session ordinary auth refuses. It answers only
+ * for the token's own account and only when that account is actually banned; an active
+ * account gets `{ banned: false }` and no evidence.
+ */
+router.get('/api/auth/ban-status', requireAuth.allowBannedAuth, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT username, account_status, is_banned, account_status_reason,
+                    account_status_changed_at, ban_reference, ban_details, kyc_status
+               FROM users WHERE id = $1`,
+            [req.user.id]
+        );
+        res.set('Cache-Control', 'no-store');
+        if (result.rows.length === 0) {
+            return res.status(401).json({ error: 'Unauthorized. Invalid token.', code: 'invalid_token' });
+        }
+        const row = result.rows[0];
+        const banned = row.is_banned === true || row.account_status === 'banned';
+        if (!banned) {
+            return res.json({ banned: false, status: row.account_status || 'active', username: row.username });
+        }
+        let details = row.ban_details;
+        if (typeof details === 'string') {
+            try { details = JSON.parse(details); } catch { details = null; }
+        }
+        return res.json({
+            banned: true,
+            status: 'banned',
+            username: row.username,
+            kycStatus: row.kyc_status,
+            reason: row.account_status_reason || details?.message || 'This account has been closed.',
+            reference: row.ban_reference || details?.reference || null,
+            changedAt: row.account_status_changed_at || details?.detectedAt || null,
+            details: details || {
+                code: 'ACCOUNT_CLOSED',
+                title: 'Account closed',
+                message: row.account_status_reason || 'This account can no longer access Hoodbits.'
+            }
+        });
+    } catch (error) {
+        console.error('Ban status error:', error.message);
+        return res.status(503).json({ error: 'Could not load the account decision.' });
+    }
+});
+
+registerMethod(/^\/api\/kyc\/didit\/webhook\/?$/, ['POST']);
+registerMethod(/^\/api\/auth\/ban-status\/?$/, ['GET']);
 
 // ---------------------------------------------------------------------------
 // Referral links
