@@ -39,8 +39,19 @@ function ensureSettingsTables() {
                     provider VARCHAR(16) NOT NULL,
                     account_label VARCHAR(160) NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    UNIQUE (user_id, provider)
+                    UNIQUE (user_id, provider, account_label)
                 );
+
+                -- Older installations were created with one row per provider. Dropping that
+                -- constraint is what allows a second wallet address to be saved at all; the
+                -- three-column uniqueness below still keeps a provider identity single-row.
+                ALTER TABLE linked_accounts
+                    DROP CONSTRAINT IF EXISTS linked_accounts_user_id_provider_key;
+                CREATE UNIQUE INDEX IF NOT EXISTS linked_accounts_user_provider_label_key
+                    ON linked_accounts (user_id, provider, account_label);
+                CREATE INDEX IF NOT EXISTS linked_accounts_wallet_idx
+                    ON linked_accounts (user_id, created_at)
+                    WHERE provider = 'wallet';
 
                 -- Provider sign-in reads this table. Settings reads linked_accounts. A link
                 -- that exists in only one of them is not a link: it either cannot sign in or
@@ -93,6 +104,13 @@ function maskLabel(value) {
 function isWalletAddress(value) {
     const text = String(value || '').trim();
     return /^0x[a-fA-F0-9]{40}$/.test(text) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text);
+}
+
+function walletChain(value) {
+    const text = String(value || '').trim();
+    if (/^0x[a-fA-F0-9]{40}$/.test(text)) return 'evm';
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text)) return 'solana';
+    return '';
 }
 
 function base32Encode(buffer) {
@@ -223,6 +241,7 @@ async function getAccountSettings(userId) {
                 provider: row.provider,
                 label: row.account_label,
                 providerLabel: PROVIDER_LABELS[row.provider] || row.provider,
+                chain: row.provider === 'wallet' ? walletChain(row.account_label) : null,
                 connected: true,
                 connectedAt: row.created_at
             })),
@@ -336,24 +355,47 @@ async function linkAccount(userId, provider, accountLabel, options = {}) {
     }
 
     // OAuth providers already return a public handle (X) or a verified mailbox (Google).
-    // The mailbox is masked at rest; a public handle is stored as returned. Manual labels
-    // keep the conservative mask because the client cannot prove what they typed.
-    const stored = options.mask === false ? label.slice(0, 160) : maskLabel(label);
+    // The mailbox is masked at rest; a public handle is stored as returned. A wallet is
+    // different: its address is the value the cashier uses, so it must stay whole. A label
+    // shown in Settings is shortened when it is painted, not when it is saved.
+    const stored = key === 'wallet'
+        ? label
+        : (options.mask === false ? label.slice(0, 160) : maskLabel(label));
+    if (key === 'wallet') {
+        const count = await pool.query(
+            'SELECT COUNT(*)::int AS total FROM linked_accounts WHERE user_id = $1 AND provider = $2',
+            [userId, key]
+        );
+        if (Number(count.rows[0]?.total || 0) >= 8) {
+            return { ok: false, status: 400, error: 'You can link up to 8 wallets. Remove one first.' };
+        }
+    }
     await pool.query(
         `INSERT INTO linked_accounts (user_id, provider, account_label)
          VALUES ($1, $2, $3)
-         ON CONFLICT (user_id, provider)
-         DO UPDATE SET account_label = EXCLUDED.account_label, created_at = NOW()`,
+         ON CONFLICT (user_id, provider, account_label)
+         DO UPDATE SET created_at = NOW()`,
         [userId, key, stored]
     );
     return { ok: true, settings: await getAccountSettings(userId) };
 }
 
-async function unlinkAccount(userId, provider) {
+async function unlinkAccount(userId, provider, accountLabel = '') {
     await ensureSettingsTables();
     const key = String(provider || '').toLowerCase();
     if (!LINKED_PROVIDERS.has(key)) {
         return { ok: false, status: 400, error: 'Unknown linked account.' };
+    }
+    const address = String(accountLabel || '').trim();
+    if (key === 'wallet' && address) {
+        const removed = await pool.query(
+            `DELETE FROM linked_accounts
+              WHERE user_id = $1 AND provider = 'wallet' AND LOWER(account_label) = LOWER($2)
+              RETURNING id`,
+            [userId, address]
+        );
+        if (removed.rows.length === 0) return { ok: false, status: 404, error: 'That wallet is not linked.' };
+        return { ok: true, settings: await getAccountSettings(userId) };
     }
     // Disconnecting has to revoke sign-in too. Deleting only linked_accounts leaves the
     // oauth_identities row behind, so the provider can still sign in to an account the player

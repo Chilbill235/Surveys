@@ -283,18 +283,9 @@
     50% { transform: rotate(22deg) translateY(-8px); }
 }
 
-/* The header already carries the chat button on every casino page. The floating bubble sits
-   over the bottom-right corner, which is exactly where the Play button and the last game
-   card are, so on these pages it does more harm than the shortcut is worth. */
-body[data-page="casino"] .helpdesk-launcher,
-body[data-page="casino"] .contact-launcher { display: none !important; }
-
-/* Account pages already carry the chat button in the header. The floating launcher sat
-   over the Settings controls, including the X.com Connect button, so keep the header
-   shortcut and drop the duplicate bubble here. */
-body.account-page .helpdesk-launcher,
-body.account-page .contact-launcher { display: none !important; }
-
+/* Support is one fixed bottom-left launcher on every page. The old per-page hiding rules
+   made the shortcut disappear exactly where a player might need it; the position change is
+   what keeps it clear of the play controls. */
 /* ==========================================================================
    The catalogue is a grid, not a carousel
    ========================================================================== */
@@ -1436,12 +1427,8 @@ body[data-casino-home="true"] .casino-live-bets-table td:nth-child(3) { text-ali
    emerald for the action, gold only as an accent.
    ========================================================================== */
 
-/* The support launcher is a floating bubble in the bottom-right corner, which on this
-   page is exactly where the submit button and the fine print sit. The page carries
-   its own contact link, so the bubble is hidden rather than moved. */
-.kyc-page .helpdesk-launcher,
-.kyc-page .contact-launcher { display: none !important; }
-
+/* Verification is one of the places a player is most likely to need help, so the
+   bottom-left launcher stays available here too. */
 .kyc-page {
     min-height: 100dvh;
     margin: 0;
@@ -3009,7 +2996,234 @@ body .topbar #topbar-clock-date {
     .banned-actions .button, .restricted-actions .button { flex: 1 1 auto; justify-content: center; }
 }
 
+/* ==========================================================================
+   Verify page: final presentation pass
+   ========================================================================== */
+
+.kyc-v2-steps-title {
+    margin: 22px 0 0;
+    color: #7f978b;
+    font-size: 0.65rem;
+    font-weight: 850;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.kyc-v2-statusbar {
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.kyc-v2-secure {
+    white-space: nowrap;
+}
+
+.kyc-v2-panel {
+    overflow: hidden;
+    scroll-margin-top: calc(var(--header-h, 72px) + 18px);
+}
+
+.kyc-v2-panel::before {
+    content: '';
+    display: block;
+    height: 1px;
+    margin: calc(-1 * clamp(20px, 2.4vw, 30px)) calc(-1 * clamp(20px, 2.4vw, 30px)) clamp(18px, 2vw, 24px);
+    background: linear-gradient(90deg, transparent, rgba(110, 231, 183, 0.5), transparent);
+}
+
+.kyc-step {
+    padding: 12px 13px;
+    border-radius: 13px;
+    transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.kyc-step:not([aria-current="step"]):hover {
+    border-color: rgba(110, 231, 183, 0.2);
+    transform: translateX(2px);
+}
+
+.kyc-v2-panel .kyc-steps {
+    margin-top: 10px;
+}
+
+.kyc-v2-panel .kyc-steps + .kyc-v2-manual {
+    margin-top: 22px;
+}
+
+.kyc-result.is-review {
+    padding: 14px 0 6px;
+}
+
+.kyc-result.is-review .kyc-result-icon {
+    animation: kyc-pending-ring 2.8s ease-in-out infinite;
+}
+
+.kyc-result.is-review .kyc-result-title {
+    font-size: clamp(1.3rem, 2.4vw, 1.55rem);
+    letter-spacing: -0.025em;
+}
+
+.kyc-result.is-review .kyc-result-copy {
+    max-width: 38ch;
+}
+
+.kyc-result.is-review .kyc-v2-secondary {
+    min-height: 44px;
+    margin-top: 6px;
+    padding-inline: 18px;
+    color: #d7f7ea;
+    border-color: rgba(110, 231, 183, 0.24);
+    background: rgba(52, 211, 153, 0.07);
+}
+
+.kyc-result.is-review .kyc-v2-secondary:hover {
+    border-color: rgba(110, 231, 183, 0.45);
+    background: rgba(52, 211, 153, 0.12);
+}
+
+@keyframes kyc-pending-ring {
+    0%, 100% { box-shadow: 0 14px 34px rgb(37 99 235 / 0.25), 0 0 0 0 rgb(96 165 250 / 0.22); }
+    50% { box-shadow: 0 14px 34px rgb(37 99 235 / 0.32), 0 0 0 9px rgb(96 165 250 / 0); }
+}
+
+@media (max-width: 620px) {
+    .kyc-v2-shell {
+        gap: 20px;
+        padding-top: 18px;
+        padding-bottom: 44px;
+    }
+
+    /* The account links and the return button do not both fit beside the brand on a
+       phone. Keep the brand legible and the one action that leaves the page; the
+       account areas are reachable from the return destination. */
+    .kyc-page .topbar-nav {
+        display: none;
+    }
+
+    .kyc-page .account-tools .button {
+        min-height: 40px;
+        padding-inline: 13px;
+        font-size: 0.78rem;
+    }
+
+    .kyc-v2-intro {
+        gap: 13px;
+    }
+
+    .kyc-v2-title {
+        font-size: clamp(2.05rem, 10.5vw, 2.8rem);
+        line-height: 1;
+    }
+
+    .kyc-v2-title span {
+        margin-top: 5px;
+    }
+
+    .kyc-v2-lede {
+        font-size: 0.93rem;
+        line-height: 1.62;
+    }
+
+    .kyc-v2-age {
+        align-items: flex-start;
+        margin-top: 2px;
+        font-size: 0.72rem;
+    }
+
+    .kyc-v2-panel {
+        padding: 18px 15px 20px;
+        border-radius: 19px;
+    }
+
+    .kyc-v2-panel::before {
+        margin: -18px -15px 16px;
+    }
+
+    .kyc-v2-statusbar {
+        gap: 8px;
+        margin-bottom: 15px;
+    }
+
+    .kyc-v2-secure {
+        font-size: 0.61rem;
+    }
+
+    .kyc-v2-state-title {
+        font-size: 1.34rem;
+    }
+
+    .kyc-v2-state-copy {
+        font-size: 0.82rem;
+        line-height: 1.6;
+    }
+
+    .kyc-v2-actions {
+        margin-top: 18px;
+    }
+
+    .kyc-v2-steps-title {
+        margin-top: 20px;
+    }
+
+    .kyc-step {
+        padding: 10px 11px;
+    }
+
+    .kyc-step-copy strong {
+        font-size: 0.8rem;
+    }
+
+    .kyc-step-copy span {
+        font-size: 0.71rem;
+        line-height: 1.4;
+    }
+
+    .kyc-field-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kyc-field-wide {
+        grid-column: auto;
+    }
+
+    .kyc-input {
+        font-size: 16px;
+        min-height: 48px;
+    }
+
+    .kyc-v2-manual-summary {
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+    }
+
+    .kyc-v2-primary {
+        min-height: 54px;
+    }
+
+    .kyc-result.is-review {
+        padding-top: 8px;
+    }
+
+    .kyc-result.is-review .kyc-result-icon {
+        width: 56px;
+        height: 56px;
+    }
+
+    .kyc-result.is-review .kyc-result-copy {
+        font-size: 0.82rem;
+    }
+
+    .kyc-footnote {
+        margin-top: 16px;
+        font-size: 0.69rem;
+        line-height: 1.55;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .button, .kyc-v2-primary, .toast { transition: none; animation: none; }
+    .kyc-result.is-review .kyc-result-icon { animation: none; }
+    .kyc-step { transition: none; }
 }
 

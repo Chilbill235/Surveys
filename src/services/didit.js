@@ -46,17 +46,33 @@ function isConfigured() {
 }
 
 function availability() {
+    const missing = [];
+    if (!apiKey()) missing.push('DIDIT_API_KEY');
+    if (!workflowId()) missing.push('DIDIT_WORKFLOW_ID');
+    if (!webhookSecret()) missing.push('DIDIT_WEBHOOK_SECRET');
     return {
         name: 'Didit',
         configured: isConfigured(),
-        webhookConfigured: Boolean(webhookSecret())
+        webhookConfigured: Boolean(webhookSecret()),
+        missing
     };
 }
 
 function publicBaseUrl(req) {
     const configured = String(process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
     if (/^https?:\/\/[^/]+/i.test(configured)) return configured;
-    return `${req.protocol}://${req.get('host')}`;
+
+    // Didit has to be able to call this URL back. Behind a proxy `req.protocol` is the
+    // internal hop (often http) and `req.get('host')` can be the origin host, which would
+    // send the callback to an address the provider cannot reach. Honour the forwarded
+    // values when the proxy supplies them, and keep the direct request as the fallback.
+    const forwardedProto = String(req.get('x-forwarded-proto') || '')
+        .split(',')[0].trim().toLowerCase();
+    const forwardedHost = String(req.get('x-forwarded-host') || '')
+        .split(',')[0].trim();
+    const proto = /^https?$/.test(forwardedProto) ? forwardedProto : req.protocol;
+    const host = forwardedHost || req.get('host');
+    return `${proto}://${host}`;
 }
 
 function safeJson(value) {

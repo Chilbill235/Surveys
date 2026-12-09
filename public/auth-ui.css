@@ -1140,3 +1140,351 @@
     .oauth-2fa-head { padding: 14px; gap: 12px; }
     .oauth-2fa-icon { width: 40px; height: 40px; }
 }
+
+/* ==========================================================================
+   Sign-in page polish (December 2026)
+
+   These rules sit after the component blocks above so the page has one final
+   set of dimensions and transitions. Everything is scoped to `.login-page`,
+   which is important: the account dialog on other pages still uses the same
+   form markup and must not inherit the full-page card layout.
+   ========================================================================== */
+
+/* The support launcher stays visible on the sign-in page too. It is fixed bottom-left and
+   the login card reserves room for it, so a visitor who cannot sign in can still reach a
+   person without an account. */
+.login-page .login-shell {
+    max-width: 1120px;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    border-radius: 30px;
+    box-shadow:
+        0 52px 130px -52px rgba(0, 0, 0, 0.98),
+        0 0 0 1px rgba(52, 211, 153, 0.055),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.login-page .login-aside {
+    gap: 38px;
+    padding: clamp(34px, 4.4vw, 60px);
+}
+
+.login-page .login-panel {
+    padding: clamp(30px, 3.8vw, 56px) clamp(24px, 3.4vw, 50px);
+}
+
+.login-page .login-card {
+    max-width: 440px;
+}
+
+.login-page .login-heading {
+    margin-bottom: 20px;
+}
+
+.login-page .login-heading h1 {
+    font-size: clamp(1.82rem, 1.5rem + 1vw, 2.22rem);
+    line-height: 1.08;
+}
+
+.login-page .login-heading .body-text,
+.login-page .login-heading .body-text.is-muted,
+.login-page .login-heading .is-muted {
+    max-width: 42ch;
+    line-height: 1.6;
+}
+
+/* ---- Mode switch: one sliding surface, not two repainted buttons --------- */
+
+.login-page .auth-mode {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin-bottom: 20px;
+    border-radius: 15px;
+    background: rgba(0, 0, 0, 0.38);
+}
+
+.login-page .auth-mode::before {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 6px);
+    border-radius: 10px;
+    background: linear-gradient(135deg, #a7f3d0, #34d399 58%, #10b981);
+    box-shadow:
+        0 10px 24px -12px rgba(52, 211, 153, 0.9),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.login-page .auth-mode[data-active="register"]::before {
+    transform: translateX(calc(100% + 4px));
+}
+
+.login-page .auth-mode-button {
+    position: relative;
+    z-index: 1;
+    min-height: 48px;
+    background: transparent;
+    color: var(--lg-faint);
+    transition: color 0.2s var(--ease);
+}
+
+.login-page .auth-mode-button:hover:not(.is-active) {
+    background: transparent;
+    color: var(--lg-text);
+}
+
+.login-page .auth-mode-button.is-active {
+    color: #04130d;
+    background: transparent;
+    box-shadow: none;
+}
+
+.login-page .auth-mode-button:focus-visible {
+    outline: 2px solid #a7f3d0;
+    outline-offset: -2px;
+    border-radius: 9px;
+}
+
+/* ---- Social providers --------------------------------------------------- */
+
+.login-page .oauth-buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0 0 18px;
+}
+
+.login-page .oauth-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 50px;
+    padding: 0 12px;
+    border: 1.5px solid var(--lg-line-strong);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--lg-text);
+    font-family: inherit;
+    font-size: var(--step--1);
+    font-weight: 750;
+    letter-spacing: -0.005em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition:
+        transform 0.14s var(--ease),
+        border-color 0.16s var(--ease),
+        background-color 0.16s var(--ease),
+        box-shadow 0.16s var(--ease);
+}
+
+.login-page .oauth-button.is-google {
+    border-color: #f8fafc;
+    background: #f8fafc;
+    color: #111827;
+    box-shadow: 0 10px 26px -18px rgba(248, 250, 252, 0.75);
+}
+
+.login-page .oauth-button.is-x {
+    border-color: rgba(255, 255, 255, 0.22);
+    background: #080d12;
+    color: #f8fafc;
+}
+
+.login-page .oauth-button:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--lg-accent);
+    background: rgba(52, 211, 153, 0.1);
+}
+
+.login-page .oauth-button.is-google:hover:not(:disabled) {
+    border-color: #a7f3d0;
+    background: #ffffff;
+}
+
+.login-page .oauth-button.is-x:hover:not(:disabled) {
+    border-color: rgba(110, 231, 183, 0.5);
+    background: #0d151d;
+}
+
+.login-page .oauth-button:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.login-page .oauth-button:disabled,
+.login-page .oauth-button.is-unavailable {
+    opacity: 0.46;
+    filter: saturate(0.45);
+    cursor: not-allowed;
+    transform: none;
+}
+
+.login-page .oauth-button svg {
+    width: 19px;
+    height: 19px;
+}
+
+.login-page .oauth-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.login-page .oauth-divider {
+    gap: 12px;
+    margin: 0 0 18px;
+    color: var(--lg-faint);
+    font-size: var(--step--2);
+    font-weight: 650;
+    letter-spacing: 0.09em;
+}
+
+.login-page .oauth-divider::before,
+.login-page .oauth-divider::after {
+    background: linear-gradient(90deg, transparent, var(--lg-line-strong), transparent);
+}
+
+.login-page .oauth-note {
+    margin: -6px 0 18px;
+    color: var(--lg-faint);
+    font-size: var(--step--2);
+    line-height: 1.5;
+}
+
+.login-page .oauth-note.is-unconfigured {
+    margin: 0 0 18px;
+    padding: 10px 12px;
+    border: 1px solid rgba(251, 191, 36, 0.2);
+    border-radius: 10px;
+    background: rgba(251, 191, 36, 0.06);
+    color: #fcd34d;
+}
+
+/* ---- One transition for the fields when the mode changes ---------------- */
+
+.login-page #account-form.is-auth-switching .auth-row:not([hidden]) {
+    animation: auth-field-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-page #account-form.is-auth-switching #account-message:empty + #connect-submit {
+    animation: auth-field-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes auth-field-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---- Phone layout ------------------------------------------------------- */
+
+@media (max-width: 900px) {
+    .login-page .login-hero {
+        display: block;
+        margin-left: auto;
+    }
+
+    .login-page .login-hero .eyebrow {
+        margin: 0;
+        padding: 5px 10px;
+        font-size: 0.6rem;
+        white-space: nowrap;
+    }
+
+    .login-page .login-hero-title,
+    .login-page .login-hero-copy,
+    .login-page .login-perks {
+        display: none;
+    }
+
+    .login-page .login-aside,
+    .login-page .login-shell > .login-aside {
+        display: flex;
+        padding: 16px 20px;
+    }
+
+    .login-page .login-panel {
+        padding: 30px 24px 34px;
+    }
+
+    .login-page .login-card {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 560px) {
+    .login-page .login-shell {
+        border-radius: 22px;
+    }
+
+    .login-page .login-aside {
+        gap: 10px;
+        padding: 14px 16px;
+    }
+
+    .login-page .login-brand .brand-mark {
+        width: 40px;
+        height: 40px;
+    }
+
+    .login-page .login-brand {
+        font-size: 1.25rem;
+    }
+
+    .login-page .login-hero .eyebrow {
+        font-size: 0.55rem;
+    }
+
+    .login-page .login-panel {
+        padding: 24px 18px 30px;
+    }
+
+    .login-page .oauth-button {
+        min-height: 48px;
+        padding-inline: 9px;
+        font-size: var(--step--2);
+    }
+
+    .login-page .oauth-button svg {
+        width: 17px;
+        height: 17px;
+    }
+
+    .login-page .oauth-label {
+        font-size: 0.72rem;
+    }
+
+    .login-page .auth-mode-button {
+        min-height: 46px;
+    }
+}
+
+@media (max-width: 480px) {
+    .login-page .oauth-buttons {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .login-page .oauth-button {
+        justify-content: flex-start;
+        padding-inline: 14px;
+        font-size: var(--step--1);
+    }
+
+    .login-page .oauth-label {
+        font-size: var(--step--1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-page .auth-mode::before,
+    .login-page .oauth-button {
+        transition: none;
+    }
+
+    .login-page #account-form.is-auth-switching .auth-row:not([hidden]),
+    .login-page #account-form.is-auth-switching #connect-submit {
+        animation: none;
+    }
+}

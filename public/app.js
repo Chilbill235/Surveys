@@ -557,8 +557,64 @@ function historyRowId(kind, id) {
  * A toast with no target keeps `role="status"` and stays put. Adding a button that navigates
  * nowhere would be worse than not looking clickable, so `null` is a real answer here.
  */
+let toastDialogHost = null;
+let openDialogStack = [];
+
+/**
+ * The modal that a toast should be painted inside, if any.
+ *
+ * Modal dialogs are always top layer, and in Chromium they stay above a popover even if
+ * the popover is hidden and re-shown afterwards. Re-promoting was therefore not enough:
+ * the dialog's backdrop still received the click aimed at the toast's X. Moving the toast
+ * host *inside* the open dialog puts it in the same top-layer subtree as the dialog, and
+ * a fixed-position child of that subtree paints above the dialog panel and its backdrop.
+ *
+ * The stack is maintained from `toggle` and the `open` attribute observer because DOM
+ * order is not top-layer order once more than one dialog has been opened. A fallback scan
+ * catches a dialog that was already open before this script started.
+ */
+function topOpenDialog() {
+    for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (!openDialogStack.includes(dialog)) openDialogStack.push(dialog);
+    }
+    openDialogStack = openDialogStack.filter((dialog) => dialog.isConnected && dialog.open);
+    return openDialogStack[openDialogStack.length - 1] || null;
+}
+
+function releaseToastRegion() {
+    if (!toastRegion || !toastDialogHost) return;
+    toastDialogHost = null;
+    if (toastRegion.parentElement !== document.body) document.body.appendChild(toastRegion);
+}
+
+/**
+ * Hosts the toast region in the top dialog, or returns false when there is no dialog.
+ * The popover attribute is removed while hosted: a fixed child of the dialog needs no
+ * top-layer promotion of its own, and leaving the popover open inside the dialog can
+ * create a second hit-testing layer that the dialog does not expect.
+ */
+function hostToastRegionInDialog() {
+    const dialog = topOpenDialog();
+    if (!dialog) {
+        releaseToastRegion();
+        return false;
+    }
+    if (toastDialogHost !== dialog || toastRegion.parentElement !== dialog) {
+        try {
+            if (typeof toastRegion.hidePopover === 'function' && toastRegion.matches(':popover-open')) {
+                toastRegion.hidePopover();
+            }
+        } catch {}
+        toastRegion.removeAttribute('popover');
+        dialog.appendChild(toastRegion);
+        toastDialogHost = dialog;
+    }
+    return true;
+}
+
 function promoteToastRegion() {
     if (!toastRegion) return;
+    if (hostToastRegionInDialog()) return;
     try {
         if (!toastRegion.hasAttribute('popover')) {
             toastRegion.setAttribute('popover', 'manual');
@@ -575,12 +631,55 @@ function promoteToastRegion() {
 function hideToastRegionIfEmpty() {
     if (!toastRegion) return;
     if (toastRegion.querySelectorAll('.toast').length > 0) return;
+    releaseToastRegion();
     try {
         if (typeof toastRegion.hidePopover === 'function' && toastRegion.matches(':popover-open')) {
             toastRegion.hidePopover();
         }
     } catch {}
 }
+
+/**
+ * Watches every route by which a dialog changes state, then re-homes the toast. Both
+ * signals are needed: `toggle` is direct and the attribute observer catches dialogs that
+ * are created and opened dynamically by other modules.
+ */
+function watchToastLayering() {
+    if (!toastRegion) return;
+    let scheduled = false;
+    const sync = (dialog) => {
+        if (!(dialog instanceof HTMLDialogElement)) return;
+        if (dialog.open) {
+            openDialogStack = openDialogStack.filter((entry) => entry !== dialog);
+            openDialogStack.push(dialog);
+        } else {
+            openDialogStack = openDialogStack.filter((entry) => entry !== dialog);
+        }
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+            scheduled = false;
+            if (toastRegion.querySelector('.toast')) promoteToastRegion();
+            else releaseToastRegion();
+        });
+    };
+
+    document.addEventListener('toggle', (event) => sync(event.target), true);
+
+    if (typeof MutationObserver !== 'function') return;
+    const observer = new MutationObserver((records) => {
+        for (const record of records) {
+            if (record.target instanceof HTMLDialogElement) sync(record.target);
+        }
+    });
+    observer.observe(document.body, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['open']
+    });
+}
+
+watchToastLayering();
 
 function showToast(title, message, { tone = 'info', duration = 4500, category = null, href = null, depositId = null, withdrawalId = null } = {}) {
     if (!toastRegion) return;
@@ -648,8 +747,19 @@ function showToast(title, message, { tone = 'info', duration = 4500, category = 
         `;
     }
 
-    toast.querySelector('.toast-close').addEventListener('click', () => dismissToast(id));
+    // A toast can end up inside the open dialog's subtree, so pointer events must stop here
+    // as well: without this a click on the toast's padding bubbles to the dialog's
+    // click-outside handler and closes the UI the notification is describing.
+    toast.addEventListener('pointerdown', (event) => event.stopPropagation());
+    toast.addEventListener('click', (event) => event.stopPropagation());
+    toast.querySelector('.toast-close').addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        dismissToast(id);
+    });
 
+    // Append before hosting so a dialog that opens between these two lines still gets the
+    // toast in its subtree, with the close button already wired.
     toastRegion.appendChild(toast);
     promoteToastRegion();
 
@@ -5291,8 +5401,12 @@ async function loadProfile() {
         profileState.referralCode = result.referralCode || '';
         profileState.referralEarnings = Number(result.referralEarnings ?? 0);
         profileState.isOwner = Boolean(result.isOwner);
+        profileState.isModerator = Boolean(result.isModerator);
+        profileState.isStaff = Boolean(result.isStaff);
+        profileState.role = result.role || result.accountStatus || 'member';
         profileState.accountStatus = result.accountStatus || 'member';
         syncOwnerVisibility();
+        syncStaffVisibility();
         // What the server reported, not what was typed into the form. Without this the `saved`
         // baseline stays empty, `updateProfileDirty` sees a difference on a freshly loaded
         // page, and Save is enabled with nothing to save.
@@ -5632,6 +5746,23 @@ function setAuthMode(mode) {
         button.classList.toggle('is-active', selected);
         button.setAttribute('aria-selected', String(selected));
     });
+
+    // The sliding highlight is positioned from this attribute rather than from `:has()`.
+    // It keeps the switch working in browsers without `:has()` and gives the panel one
+    // value to read instead of re-deriving the selected tab from its children.
+    const modeSwitch = document.querySelector('.auth-mode');
+    if (modeSwitch) modeSwitch.dataset.active = form.dataset.authMode || 'login';
+
+    // A short entrance on the fields makes the two modes feel like one panel changing
+    // rather than two forms being swapped without a transition. It is skipped for reduced
+    // motion, and the timer is replaced on a fast double-switch so the class cannot stick.
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        form.classList.remove('is-auth-switching');
+        void form.offsetWidth;
+        form.classList.add('is-auth-switching');
+        clearTimeout(form._authSwitchTimer);
+        form._authSwitchTimer = setTimeout(() => form.classList.remove('is-auth-switching'), 340);
+    }
 
     // The provider buttons say "Sign up with" on the create-account tab and "Continue with"
     // on the sign-in one. They belong to the same mode switch as the fields around them.
@@ -8579,7 +8710,10 @@ const ACCOUNT_TABS = [
     { name: 'profile', label: 'Profile', path: '/account/profile' },
     { name: 'settings', label: 'Settings', path: '/account/settings' },
     { name: 'history', label: 'History', path: '/account/history' },
-    { name: 'rewards', label: 'Rewards', path: '/account/rewards' }
+    { name: 'rewards', label: 'Rewards', path: '/account/rewards' },
+    // Staff only. The button ships hidden and is revealed after the server reports the role;
+    // keeping it in this list means the tab/panel agreement check still covers it.
+    { name: 'moderation', label: 'Moderation', path: '/account/moderation' }
 ];
 
 /**
@@ -8653,6 +8787,9 @@ const ACCOUNT_TAB_HASHES = {
     // The rewards section used to be an anchor at the bottom of the account page. Old links
     // and bookmarks still point at `#rewards`, and they now open the tab instead of scrolling.
     rewards: 'rewards',
+    moderation: 'moderation',
+    staff: 'moderation',
+    support: 'moderation',
     rakeback: 'rewards',
     'history-bets': 'history',
     'history-deposits': 'history',
@@ -8769,17 +8906,22 @@ function initAccountTabs() {
 
     for (const tab of tabs) {
         tab.addEventListener('keydown', (event) => {
-            const from = tabs.indexOf(tab);
+            const visible = tabs.filter((item) => !item.hidden);
+            const from = visible.indexOf(tab);
             let next = null;
-            if (event.key === 'ArrowRight') next = (from + 1) % tabs.length;
-            else if (event.key === 'ArrowLeft') next = (from - 1 + tabs.length) % tabs.length;
+            if (event.key === 'ArrowRight') next = (from + 1) % visible.length;
+            else if (event.key === 'ArrowLeft') next = (from - 1 + visible.length) % visible.length;
             else if (event.key === 'Home') next = 0;
-            else if (event.key === 'End') next = tabs.length - 1;
-            if (next === null) return;
+            else if (event.key === 'End') next = visible.length - 1;
+            if (next === null || from === -1) return;
             event.preventDefault();
-            showTab(tabs[next].dataset.accountTab, { focus: true });
+            showTab(visible[next].dataset.accountTab, { focus: true });
         });
     }
+
+    // moderation.js uses this after the server says who the account is: the tab cannot be
+    // shown before that answer, and a deep link to /account/moderation has to land on it.
+    window.HoodbitsAccountTabs = { showTab, activate };
 
     // The panel that needs data asks for it here, once, so every route into the tab -- click,
     // keyboard, Back/Forward, first load -- loads the same thing. The history sub-tab is read
@@ -8850,6 +8992,20 @@ function syncOwnerVisibility() {
     const isOwner = Boolean(profileState.isOwner && getSessionToken());
     const ownerBadge = document.getElementById('account-owner-badge');
     if (ownerBadge) ownerBadge.hidden = !isOwner;
+}
+
+/** The moderation tab is a permission, not a preference: reveal it only for staff. */
+function syncStaffVisibility() {
+    const tab = document.getElementById('account-tab-moderation');
+    if (!tab) return;
+    const isStaff = Boolean(profileState.isStaff && getSessionToken());
+    tab.hidden = !isStaff;
+    if (isStaff && window.location.pathname === '/account/moderation') {
+        window.HoodbitsAccountTabs?.activate('moderation');
+    }
+    if (isStaff) {
+        window.dispatchEvent(new CustomEvent('hoodbits:staffAccess', { detail: profileState.role || 'moderator' }));
+    }
 }
 
 // ========================================================================
@@ -11645,7 +11801,11 @@ async function syncCashierLinkedWallet() {
             return;
         }
     }
-    const wallet = (settings.linkedAccounts || []).find((account) => account.provider === 'wallet');
+    const wallets = (settings.linkedAccounts || []).filter((account) => account.provider === 'wallet');
+    const wallet = wallets.find((account) => account.label
+        && (!cashierWalletState.address
+            || String(account.label).toLowerCase() === cashierWalletState.address.toLowerCase()))
+        || wallets[0];
     const address = String(wallet?.label || '').trim();
     cashierWalletState.linkedAddress = isWalletAddress(address) ? address : '';
     cashierWalletState.linked = Boolean(cashierWalletState.linkedAddress)
@@ -17885,35 +18045,59 @@ function applyPreferenceToggles(preferences) {
     }
 }
 
+function shortWalletAddress(value) {
+    const text = String(value || '');
+    return text.length > 16 ? `${text.slice(0, 8)}…${text.slice(-6)}` : text;
+}
+
 function renderLinkedAccounts(accounts) {
     const container = document.getElementById('linked-accounts-list');
     if (!container) return;
-    const connected = new Map((accounts || []).map((account) => [account.provider, account]));
+    const linked = Array.isArray(accounts) ? accounts : [];
+    const byProvider = new Map(linked.map((account) => [account.provider, account]));
+    const wallets = linked.filter((account) => account.provider === 'wallet');
     const providers = [
         { key: 'google', label: 'Google', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.4 3-7.4Z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.5A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.4 14a6 6 0 0 1 0-3.9V7.6H3.1a10 10 0 0 0 0 8.8L6.4 14Z"/><path fill="#EA4335" d="M12 6.1c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.6l3.3 2.5A6 6 0 0 1 12 6.1Z"/></svg>' },
-        { key: 'x', label: 'X.com', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="#0b0f0d" stroke="#2a3530"/><path fill="#f4f8f6" d="M7 6.5h2.5l2.7 3.8 3.3-3.8H18l-4.8 5.4 5 7.1h-2.6l-3-4.3-3.8 4.3H6.2l5.3-6.2L7 6.5Zm2.2 1.3 6.9 8.9h1.4L10.6 7.8H9.2Z"/></svg>' },
-        { key: 'wallet', label: 'Wallet', icon: '<span class="st-wallet-cluster" aria-hidden="true"><i>₿</i><i>Ξ</i><i></i></span>' }
+        { key: 'x', label: 'X.com', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="#0b0f0d" stroke="#2a3530"/><path fill="#f4f8f6" d="M7 6.5h2.5l2.7 3.8 3.3-3.8H18l-4.8 5.4 5 7.1h-2.6l-3-4.3-3.8 4.3H6.2l5.3-6.2L7 6.5Zm2.2 1.3 6.9 8.9h1.4L10.6 7.8H9.2Z"/></svg>' }
     ];
     const oauthProviders = accountSettingsState?.oauthProviders || {};
-    container.innerHTML = providers.map((provider) => {
-        const link = connected.get(provider.key);
-        const oauth = provider.key !== 'wallet' && oauthProviders[provider.key] === true;
+    const oauthRows = providers.map((provider) => {
+        const link = byProvider.get(provider.key);
+        const oauth = oauthProviders[provider.key] === true;
         return `
             <div class="linked-account-row${link ? ' is-connected' : ''}" data-provider="${provider.key}">
                 <span class="linked-account-brand linked-account-${provider.key}" aria-hidden="true">${provider.icon}</span>
                 <span class="linked-account-name">${provider.label}</span>
                 ${link
-                    // Two controls, not one. A single "✓ Connected" button that disconnects
-                    // reads as a status badge, so the only way to find the disconnect was to
-                    // click the thing that looked like it was telling you the state. The badge
-                    // now says the state and the button says what it does.
                     ? `<span class="linked-account-detail">${escapeHtml(link.label)}</span>
                        <span class="linked-account-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Connected</span>
                        <button type="button" class="st-btn st-btn-quiet linked-disconnect" data-unlink="${provider.key}" title="Disconnect ${provider.label}" aria-label="Disconnect ${provider.label}">Disconnect</button>`
                     : `<button type="button" class="st-btn st-btn-primary linked-connect" ${oauth ? `data-oauth="${provider.key}"` : `data-link="${provider.key}"`}>Connect</button>`}
             </div>
         `;
-    }).join('');
+    });
+
+    const walletRows = wallets.map((wallet, index) => {
+        const chain = wallet.chain === 'solana' ? 'Solana' : 'EVM';
+        const address = String(wallet.label || '');
+        return `
+            <div class="linked-account-row linked-wallet-row is-connected" data-provider="wallet" data-wallet-index="${index}">
+                <span class="linked-account-brand linked-account-wallet" aria-hidden="true"><span class="st-wallet-cluster"><i>₿</i><i>Ξ</i><i></i></span></span>
+                <span class="linked-account-name"><span class="linked-wallet-chain">${chain}</span><span class="linked-wallet-address" title="${escapeHtml(address)}">${escapeHtml(shortWalletAddress(address))}</span></span>
+                <span class="linked-account-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Linked</span>
+                <button type="button" class="st-btn st-btn-quiet linked-disconnect" data-unlink="wallet" data-address="${escapeHtml(address)}" title="Remove this wallet" aria-label="Remove wallet ${escapeHtml(shortWalletAddress(address))}">Remove</button>
+            </div>`;
+    });
+
+    walletRows.push(`
+        <div class="linked-account-row linked-wallet-add" data-provider="wallet">
+            <span class="linked-account-brand linked-account-wallet" aria-hidden="true"><span class="st-wallet-cluster"><i>₿</i><i>Ξ</i><i></i></span></span>
+            <span class="linked-account-name">${wallets.length ? 'Add another wallet' : 'Connect a wallet'}</span>
+            <span class="linked-account-detail">EVM or Solana</span>
+            <button type="button" class="st-btn st-btn-primary linked-connect" data-link="wallet">Add wallet</button>
+        </div>`);
+
+    container.innerHTML = [...oauthRows, ...walletRows].join('');
 }
 
 function renderBlockedUsers(users) {
@@ -18362,6 +18546,12 @@ async function requestWalletAccount(entry) {
     return key ? String(key.toString()) : '';
 }
 
+async function walletChainName(address) {
+    if (/^0x[a-fA-F0-9]{40}$/.test(String(address || ''))) return 'EVM';
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(address || ''))) return 'Solana';
+    return 'Wallet';
+}
+
 async function linkWalletAddress(address, walletName) {
     const settings = await requestJson('/api/user/account-settings/linked-accounts', {
         method: 'POST',
@@ -18369,9 +18559,9 @@ async function linkWalletAddress(address, walletName) {
         body: JSON.stringify({ provider: 'wallet', accountLabel: address })
     });
     applyAccountSettings(settings);
-    const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
-    setSettingsStatus('linked-status', `${walletName} connected · ${short}`, 'success');
-    showToast('Wallet connected', `${short} is linked to your account.`, { tone: 'success' });
+    const short = shortWalletAddress(address);
+    setSettingsStatus('linked-status', `${walletName} connected · ${walletChainName(address)} ${short}`, 'success');
+    showToast('Wallet connected', `${walletChainName(address)} ${short} is linked to your account.`, { tone: 'success' });
 }
 
 async function connectBrowserWallet() {
@@ -18475,13 +18665,15 @@ function initAccountSettings() {
             disconnect.textContent = 'Disconnecting…';
             setSettingsStatus('linked-status', '');
             try {
-                const settings = await requestJson(`/api/user/account-settings/linked-accounts/${encodeURIComponent(provider)}`, {
+                const address = disconnect.dataset.address || '';
+                const query = address ? `?address=${encodeURIComponent(address)}` : '';
+                const settings = await requestJson(`/api/user/account-settings/linked-accounts/${encodeURIComponent(provider)}${query}`, {
                     method: 'DELETE',
                     headers: authHeaders()
                 });
                 applyAccountSettings(settings);
-                setSettingsStatus('linked-status', `${label} disconnected.`, 'success');
-                showToast('Account disconnected', `${label} is no longer linked.`, { tone: 'success' });
+                setSettingsStatus('linked-status', provider === 'wallet' ? 'Wallet removed.' : `${label} disconnected.`, 'success');
+                showToast(provider === 'wallet' ? 'Wallet removed' : 'Account disconnected', provider === 'wallet' ? 'The address is no longer linked.' : `${label} is no longer linked.`, { tone: 'success' });
             } catch (error) {
                 if (handleUnauthorized(error)) return;
                 disconnect.dataset.busy = 'false';

@@ -14,6 +14,7 @@ const oauthLinking = require('../services/oauthLinking');
 const tips = require('../services/tips');
 const promoCodes = require('../services/promoCodes');
 const ownerService = require('../services/owner');
+const roles = require('../services/roles');
 const nowPaymentsCustomers = require('../services/nowPaymentsCustomers');
 const rewardsService = require('../services/rewards');
 const depositCancellation = require('../services/depositCancellation');
@@ -727,6 +728,15 @@ router.patch('/profile', async (req, res) => {
 // Account settings: privacy, notifications, TOTP, linked accounts, block list
 // ---------------------------------------------------------------------------
 
+router.get('/moderation/access', async (req, res) => {
+    try {
+        const access = await roles.getRole(req.user.id);
+        return res.json(access);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Moderation access error', error);
+    }
+});
+
 router.get('/account-settings', async (req, res) => {
     try {
         const settings = await accountSettings.getAccountSettings(req.user.id);
@@ -809,7 +819,8 @@ router.post('/account-settings/linked-accounts', async (req, res) => {
 
 router.delete('/account-settings/linked-accounts/:provider', async (req, res) => {
     try {
-        const result = await accountSettings.unlinkAccount(req.user.id, req.params.provider);
+        const address = String(req.query?.address || req.body?.address || '').trim();
+        const result = await accountSettings.unlinkAccount(req.user.id, req.params.provider, address);
         return res.status(result.ok ? 200 : result.status).json(
             result.ok ? result.settings : { error: result.error }
         );
@@ -3036,6 +3047,7 @@ registerMethod(/^\/api\/user\/level\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/xp\/history\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/stats\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/transactions\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/moderation\/access\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/account-settings\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/account-settings\/preferences\/?$/, ['PATCH']);
 registerMethod(/^\/api\/user\/account-settings\/2fa\/setup\/?$/, ['POST']);

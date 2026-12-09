@@ -8,9 +8,9 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="description" content="Sign in to your Hoodbits account.">
     <title>Sign in | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261206-56">
-    <link rel="stylesheet" href="/auth-ui.css">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261208-03">
+    <link rel="stylesheet" href="/style.css?v=20261209-05">
+    <link rel="stylesheet" href="/auth-ui.css?v=20261209-05">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
     <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" type="image/png">
@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <script src="/session-gate.js" defer></script>
-    <script src="/app.js?v=20261208-06" defer></script>
+    <script src="/app.js?v=20261209-05" defer></script>
     <script src="/helpdesk.js" defer></script>
     <script src="/clock.js?v=20261205-02" defer></script>
     <script src="/passkey-shared.js" defer></script>
@@ -108,7 +108,7 @@
                     <p class="body-text is-muted" id="account-subtitle">Sign in to see your balance, play the originals, and move money.</p>
                 </div>
 
-                <div class="auth-mode" role="tablist" aria-label="Account access">
+                <div class="auth-mode" role="tablist" aria-label="Account access" data-active="login">
                     <button class="auth-mode-button is-active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
                     <button class="auth-mode-button" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
                 </div>
@@ -117,7 +117,7 @@
                      deployment has credentials for, and they read the same mode the form is
                      in, so "Continue with Google" becomes "Sign up with Google" on the
                      create-account tab. -->
-                <div class="oauth-buttons" id="oauth-buttons" hidden>
+                <div class="oauth-buttons" id="oauth-buttons" aria-label="Continue with a linked account" hidden>
                     <button type="button" class="oauth-button is-google" data-oauth-provider="google">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.4a7.2 7.2 0 0 1 0-4.8V6.5H1.4a12 12 0 0 0 0 11l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>
                         <span class="oauth-label">Continue with Google</span>

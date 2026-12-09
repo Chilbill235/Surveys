@@ -258,6 +258,169 @@ async function getForUser(userId, reference) {
     };
 }
 
+const STATUSES = new Set(['open', 'pending', 'resolved', 'closed']);
+
+/** The staff queue: every request, newest activity first. */
+async function listForStaff({ status = '', query = '', limit = 100 } = {}) {
+    const cleanStatus = String(status || '').toLowerCase();
+    const values = [];
+    const where = [];
+    if (STATUSES.has(cleanStatus)) {
+        values.push(cleanStatus);
+        where.push(`t.status = $${values.length}`);
+    }
+    const search = String(query || '').trim();
+    if (search) {
+        values.push(`%${search}%`);
+        where.push(`(t.reference ILIKE $${values.length} OR t.subject ILIKE $${values.length}
+            OR t.email ILIKE $${values.length} OR t.name ILIKE $${values.length})`);
+    }
+    values.push(Math.min(Math.max(Number(limit) || 100, 1), 200));
+    const result = await pool.query(
+        `SELECT t.id, t.reference, t.subject, t.topic, t.priority, t.status,
+                t.name, t.email, t.user_id, t.assigned_to, t.created_at, t.updated_at,
+                s.display_name AS assigned_name,
+                (SELECT body FROM support_ticket_messages m
+                  WHERE m.ticket_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_message,
+                (SELECT count(*) FROM support_ticket_messages m WHERE m.ticket_id = t.id) AS message_count
+           FROM support_tickets t
+           LEFT JOIN users s ON s.id = t.assigned_to
+          ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+          ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+                   t.updated_at DESC
+          LIMIT $${values.length}`,
+        values
+    );
+    return result.rows.map((row) => ({
+        reference: row.reference,
+        subject: row.subject,
+        topic: row.topic,
+        priority: row.priority,
+        status: row.status,
+        name: row.name,
+        email: row.email,
+        userId: row.user_id ? Number(row.user_id) : null,
+        assignedTo: row.assigned_to ? Number(row.assigned_to) : null,
+        assignedName: row.assigned_name || '',
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        lastMessage: row.last_message || '',
+        messageCount: Number(row.message_count || 0)
+    }));
+}
+
+/** One request plus the player's details and the full thread, for staff. */
+async function getForStaff(reference) {
+    const found = await pool.query(
+        `SELECT t.id, t.reference, t.subject, t.topic, t.priority, t.status,
+                t.name, t.email, t.user_id, t.assigned_to, t.created_at, t.updated_at,
+                u.username AS account_username,
+                s.display_name AS assigned_name
+           FROM support_tickets t
+           LEFT JOIN users u ON u.id = t.user_id
+           LEFT JOIN users s ON s.id = t.assigned_to
+          WHERE t.reference = $1`,
+        [String(reference || '').trim().toUpperCase()]
+    );
+    const ticket = found.rows[0];
+    if (!ticket) return null;
+    const messages = await pool.query(
+        `SELECT m.author, m.body, m.created_at,
+                COALESCE(NULLIF(st.display_name, ''), st.username) AS staff_name
+           FROM support_ticket_messages m
+           LEFT JOIN users st ON st.id = m.staff_user_id
+          WHERE m.ticket_id = $1
+          ORDER BY m.created_at ASC, m.id ASC`,
+        [ticket.id]
+    );
+    return {
+        reference: ticket.reference,
+        subject: ticket.subject,
+        topic: ticket.topic,
+        priority: ticket.priority,
+        status: ticket.status,
+        name: ticket.name,
+        email: ticket.email,
+        userId: ticket.user_id ? Number(ticket.user_id) : null,
+        accountUsername: ticket.account_username || '',
+        assignedTo: ticket.assigned_to ? Number(ticket.assigned_to) : null,
+        assignedName: ticket.assigned_name || '',
+        createdAt: ticket.created_at,
+        updatedAt: ticket.updated_at,
+        messages: messages.rows.map((message) => ({
+            author: message.author,
+            body: message.body,
+            createdAt: message.created_at,
+            staffName: message.staff_name || ''
+        }))
+    };
+}
+
+/** A staff reply is part of the player-visible thread, and records who wrote it. */
+async function replyAsStaff({ reference, staffUserId, message, status = 'pending' }) {
+    const body = normaliseText(message, MAX_MESSAGE);
+    const nextStatus = STATUSES.has(String(status || '').toLowerCase())
+        ? String(status).toLowerCase()
+        : 'pending';
+    if (!body) return { ok: false, status: 400, error: 'Write a reply first.' };
+
+    const found = await pool.query(
+        `SELECT id, reference, subject, topic, priority, name, email, status
+           FROM support_tickets WHERE reference = $1`,
+        [String(reference || '').trim().toUpperCase()]
+    );
+    const ticket = found.rows[0];
+    if (!ticket) return { ok: false, status: 404, error: 'Support request not found.' };
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(
+            `INSERT INTO support_ticket_messages (ticket_id, author, body, staff_user_id)
+             VALUES ($1, 'support', $2, $3)`,
+            [ticket.id, body, staffUserId]
+        );
+        await client.query(
+            `UPDATE support_tickets
+                SET status = $2, assigned_to = $3, updated_at = NOW()
+              WHERE id = $1`,
+            [ticket.id, nextStatus, staffUserId]
+        );
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    return {
+        ok: true,
+        ticket: {
+            reference: ticket.reference,
+            subject: ticket.subject,
+            topic: ticket.topic,
+            priority: ticket.priority,
+            name: ticket.name,
+            email: ticket.email,
+            status: nextStatus
+        },
+        body
+    };
+}
+
+async function setStatus(reference, status) {
+    const nextStatus = String(status || '').toLowerCase();
+    if (!STATUSES.has(nextStatus)) return { ok: false, status: 400, error: 'Choose a valid status.' };
+    const result = await pool.query(
+        `UPDATE support_tickets SET status = $2, updated_at = NOW()
+          WHERE reference = $1 RETURNING reference, status`,
+        [String(reference || '').trim().toUpperCase(), nextStatus]
+    );
+    if (result.rows.length === 0) return { ok: false, status: 404, error: 'Support request not found.' };
+    return { ok: true, ticket: result.rows[0] };
+}
+
 /** Removes a ticket whose notification email could not be delivered, so a retry is clean. */
 async function deleteTicket(id) {
     await pool.query('DELETE FROM support_tickets WHERE id = $1', [id]);
@@ -270,6 +433,10 @@ module.exports = {
     addMessage,
     listForUser,
     getForUser,
+    listForStaff,
+    getForStaff,
+    replyAsStaff,
+    setStatus,
     deleteTicket,
     deleteMessage,
     makeReference,

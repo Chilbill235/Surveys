@@ -450,8 +450,8 @@ async function completeSignIn(provider, code, state) {
         await client.query(
             `INSERT INTO linked_accounts (user_id, provider, account_label)
              VALUES ($1, $2, $3)
-             ON CONFLICT (user_id, provider)
-             DO UPDATE SET account_label = EXCLUDED.account_label, created_at = NOW()`,
+             ON CONFLICT (user_id, provider, account_label)
+             DO UPDATE SET created_at = NOW()`,
             [user.id, provider, provider === 'x' ? profile.label.slice(0, 160) : String(profile.email || profile.label).slice(0, 160)]
         );
 

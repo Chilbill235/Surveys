@@ -8,9 +8,9 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="description" content="Verify your ID, selfie and age to unlock deposits, withdrawals and every Hoodbits game.">
     <title>Verify your identity | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-02">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-02">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-02">
+    <link rel="stylesheet" href="/style.css?v=20261209-05">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-05">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
     <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -19,7 +19,7 @@
     <script src="/clock.js?v=20261209-02" defer></script>
     <script src="/session-gate.js" defer></script>
     <script src="/helpdesk.js?v=20261209-02" defer></script>
-    <script src="/kyc.js?v=20261209-02" defer></script>
+    <script src="/kyc.js?v=20261209-05" defer></script>
     <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
 </head>
 <body class="kyc-page" data-page="verify" data-requires-session="true">
@@ -68,6 +68,10 @@
         <section class="kyc-v2-panel" aria-labelledby="kyc-status-title">
             <div class="kyc-v2-statusbar">
                 <span class="kyc-pill is-unverified" id="kyc-status-pill">Checking status</span>
+                <span class="kyc-v2-secure">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span id="kyc-provider-label">Secure hosted check</span>
+                </span>
             </div>
 
             <h2 class="kyc-v2-state-title" id="kyc-status-title">Loading your verification…</h2>
@@ -87,7 +91,8 @@
                 <p class="kyc-v2-rejected-help">You can try again with a different document or contact support if the details are correct.</p>
             </div>
 
-            <ol class="kyc-steps" id="kyc-steps" aria-label="Verification steps">
+            <p class="kyc-v2-steps-title" id="kyc-steps-title">What happens next</p>
+            <ol class="kyc-steps" id="kyc-steps" aria-label="Verification steps" aria-labelledby="kyc-steps-title">
                 <li class="kyc-step" aria-current="step">
                     <span class="kyc-step-index">1</span>
                     <span class="kyc-step-copy"><strong>Government ID</strong><span>Scan the photo page or front of your ID</span></span>
@@ -176,7 +181,7 @@
                 <span class="kyc-result-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                 </span>
-                <h2 class="kyc-result-title">Your check is in progress</h2>
+                <h2 class="kyc-result-title">No action needed right now</h2>
                 <p class="kyc-result-copy" id="kyc-pending-copy">This page updates automatically. You can leave it open or come back later.</p>
                 <button class="kyc-v2-secondary" id="kyc-check-status" type="button">Check status now</button>
             </div>

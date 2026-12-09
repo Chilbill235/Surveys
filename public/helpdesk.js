@@ -165,6 +165,10 @@
     let activeTicket = null;
     let currentTopic = 'other';
     let view = 'home';
+    let staffAccess = null;
+    let staffTickets = [];
+    let activeStaffTicket = null;
+    let staffQuery = '';
 
     function icon(name, className = 'support-icon') {
         return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.chat}</svg>`;
@@ -331,6 +335,9 @@
                         <button type="button" class="support-nav-button" data-support-view="requests">
                             ${icon('payment')}<span>My requests</span>
                         </button>
+                        <button type="button" class="support-nav-button" data-support-view="staff" id="helpdesk-staff-nav" hidden>
+                            ${icon('shield')}<span>Support inbox</span>
+                        </button>
                     </nav>
 
                     <div class="support-rail-note">
@@ -419,6 +426,46 @@
                                 </button>
                             </div>
                             <div class="support-requests-list" id="support-requests-list"></div>
+                        </div>
+
+                        <div class="support-staff-view" id="helpdesk-staff" hidden>
+                            <div class="support-ticket-banner">
+                                <div>
+                                    <p class="support-eyebrow">Staff workspace</p>
+                                    <h3>Support inbox</h3>
+                                </div>
+                                <button type="button" class="support-new-button" id="helpdesk-staff-refresh">
+                                    ${icon('search', 'support-new-icon')} Refresh
+                                </button>
+                            </div>
+                            <p class="support-staff-lead" id="helpdesk-staff-summary">Loading the queue…</p>
+                            <div class="support-staff-grid">
+                                <div class="support-staff-list" id="helpdesk-staff-list"></div>
+                                <article class="support-staff-detail" id="helpdesk-staff-detail" hidden>
+                                    <header class="support-staff-detail-head">
+                                        <div>
+                                            <span class="support-reference" id="helpdesk-staff-reference"></span>
+                                            <h4 id="helpdesk-staff-subject">Request</h4>
+                                            <p id="helpdesk-staff-customer"></p>
+                                        </div>
+                                        <span class="support-status" id="helpdesk-staff-status">open</span>
+                                    </header>
+                                    <div class="support-thread support-staff-thread" id="helpdesk-staff-thread" role="log" aria-live="polite"></div>
+                                    <form class="support-staff-reply" id="helpdesk-staff-form">
+                                        <label class="visually-hidden" for="helpdesk-staff-message">Reply to the player</label>
+                                        <textarea class="support-textarea" id="helpdesk-staff-message" maxlength="5000" placeholder="Write the reply that will be emailed to the player…" required></textarea>
+                                        <div class="support-staff-reply-actions">
+                                            <select class="support-input" id="helpdesk-staff-reply-status" aria-label="Status after replying">
+                                                <option value="pending">Waiting on player</option>
+                                                <option value="resolved">Resolved</option>
+                                                <option value="closed">Closed</option>
+                                            </select>
+                                            <button class="support-send" type="submit" id="helpdesk-staff-send">${icon('arrow', 'support-send-icon')} Send reply</button>
+                                        </div>
+                                        <p class="support-compose-status" id="helpdesk-staff-reply-status-text" role="status"></p>
+                                    </form>
+                                </article>
+                            </div>
                         </div>
                     </div>
 
@@ -530,15 +577,21 @@
         if (home) home.hidden = next !== 'home';
         if (body?.querySelector('#helpdesk-ticket')) body.querySelector('#helpdesk-ticket').hidden = next !== 'ticket';
         if (requestsView) requestsView.hidden = next !== 'requests';
-        if (composer) composer.hidden = next === 'requests';
+        const staffView = document.getElementById('helpdesk-staff');
+        if (staffView) staffView.hidden = next !== 'staff';
+        if (composer) composer.hidden = next === 'requests' || next === 'staff';
         document.querySelectorAll('[data-support-view]').forEach((control) => {
             control.classList.toggle('is-active', control.dataset.supportView === next && control.classList.contains('support-nav-button'));
         });
         const heading = document.getElementById('helpdesk-title');
         if (heading) {
-            heading.textContent = next === 'requests' ? 'My requests' : next === 'ticket' ? 'Your request' : 'How can we help?';
+            heading.textContent = next === 'requests' ? 'My requests'
+                : next === 'ticket' ? 'Your request'
+                    : next === 'staff' ? 'Support inbox'
+                        : 'How can we help?';
         }
         if (next === 'requests') loadRequests();
+        if (next === 'staff') { loadStaffTickets(); setTimeout(() => document.getElementById('helpdesk-staff-list')?.focus(), 30); }
         if (next === 'home') {
             renderHome();
             setTimeout(() => document.getElementById('helpdesk-search')?.focus(), 30);
@@ -742,6 +795,168 @@
         openTicket(ticket);
     }
 
+    async function loadStaffAccess() {
+        const session = token();
+        if (!session) return false;
+        try {
+            const response = await fetch('/api/user/moderation/access', {
+                headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            if (!response.ok) return false;
+            const access = await response.json();
+            staffAccess = access?.isStaff ? access : null;
+        } catch {
+            staffAccess = null;
+        }
+        const nav = document.getElementById('helpdesk-staff-nav');
+        if (nav) nav.hidden = !staffAccess;
+        if (staffAccess && dialog) dialog.classList.add('support-dialog-staff');
+        return Boolean(staffAccess);
+    }
+
+    function renderStaffList() {
+        const list = document.getElementById('helpdesk-staff-list');
+        if (!list) return;
+        if (staffTickets.length === 0) {
+            list.innerHTML = '<p class="support-empty">No requests in the queue.</p>';
+            return;
+        }
+        list.innerHTML = staffTickets.map((ticket) => `
+            <button type="button" class="support-staff-card${activeStaffTicket?.reference === ticket.reference ? ' is-active' : ''}"
+                    data-staff-ticket="${escapeHtml(ticket.reference)}">
+                <span class="support-request-top">
+                    <span class="support-status support-status-${escapeHtml(ticket.status)}">${escapeHtml(ticket.status)}</span>
+                    <span class="support-request-reference">${escapeHtml(ticket.reference)}</span>
+                    <span class="support-request-date">${escapeHtml(formatDate(ticket.updatedAt || ticket.createdAt))}</span>
+                </span>
+                <strong>${escapeHtml(ticket.subject || 'Support request')}</strong>
+                <span class="support-request-preview">${escapeHtml(ticket.lastMessage || 'No messages yet.')}</span>
+                <span class="support-request-foot">${escapeHtml(ticket.name || 'Player')} · ${escapeHtml(ticket.email || '')} <span aria-hidden="true">→</span></span>
+            </button>
+        `).join('');
+    }
+
+    async function loadStaffTickets() {
+        const session = token();
+        const summary = document.getElementById('helpdesk-staff-summary');
+        if (!session || !staffAccess) return;
+        if (summary) summary.textContent = 'Loading the queue…';
+        try {
+            const response = await fetch(`/api/staff/support/tickets${staffQuery ? `?q=${encodeURIComponent(staffQuery)}` : ''}`, {
+                headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || 'Could not load the queue.');
+            staffTickets = Array.isArray(payload.tickets) ? payload.tickets : [];
+            renderStaffList();
+            if (summary) summary.textContent = staffTickets.length
+                ? `${staffTickets.length} request${staffTickets.length === 1 ? '' : 's'} in the queue. Replying here emails the player.`
+                : 'The queue is empty.';
+        } catch (error) {
+            if (summary) summary.textContent = error.message || 'Could not load the queue.';
+        }
+    }
+
+    function renderStaffThread(ticket) {
+        const threadNode = document.getElementById('helpdesk-staff-thread');
+        if (!threadNode) return;
+        const messages = Array.isArray(ticket.messages) ? ticket.messages : [];
+        if (messages.length === 0) {
+            threadNode.innerHTML = '<p class="support-empty">No messages on this request yet.</p>';
+            return;
+        }
+        threadNode.innerHTML = messages.map((message) => {
+            const isSupport = String(message.author || '').toLowerCase() === 'support';
+            return `
+                <div class="support-message ${isSupport ? 'is-support' : 'is-player'}">
+                    <span class="support-message-who">${escapeHtml(isSupport ? (message.staffName || 'Hoodbits Support') : (ticket.name || 'Player'))}</span>
+                    <p class="support-message-body">${escapeHtml(message.body || message.message || '')}</p>
+                    <span class="support-message-time">${escapeHtml(formatDate(message.createdAt || message.created_at))}</span>
+                </div>`;
+        }).join('');
+        threadNode.scrollTop = threadNode.scrollHeight;
+    }
+
+    async function openStaffTicket(reference) {
+        const session = token();
+        if (!session || !reference) return;
+        try {
+            const response = await fetch(`/api/staff/support/tickets/${encodeURIComponent(reference)}`, {
+                headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || 'Could not open that request.');
+            const ticket = payload.ticket;
+            activeStaffTicket = ticket;
+            const detail = document.getElementById('helpdesk-staff-detail');
+            if (detail) detail.hidden = false;
+            const ref = document.getElementById('helpdesk-staff-reference');
+            if (ref) ref.textContent = ticket.reference;
+            const subject = document.getElementById('helpdesk-staff-subject');
+            if (subject) subject.textContent = ticket.subject || 'Support request';
+            const customer = document.getElementById('helpdesk-staff-customer');
+            if (customer) customer.textContent = [ticket.name, ticket.email, ticket.accountUsername ? `@${ticket.accountUsername}` : ''].filter(Boolean).join(' · ');
+            const status = document.getElementById('helpdesk-staff-status');
+            if (status) { status.textContent = ticket.status; status.className = `support-status support-status-${ticket.status}`; }
+            const select = document.getElementById('helpdesk-staff-reply-status');
+            if (select && ['pending', 'resolved', 'closed'].includes(ticket.status)) select.value = ticket.status;
+            renderStaffThread(ticket);
+            renderStaffList();
+            document.getElementById('helpdesk-staff-message')?.focus();
+        } catch (error) {
+            const summary = document.getElementById('helpdesk-staff-summary');
+            if (summary) summary.textContent = error.message || 'Could not open that request.';
+        }
+    }
+
+    async function sendStaffReply(event) {
+        event.preventDefault();
+        const session = token();
+        const input = document.getElementById('helpdesk-staff-message');
+        const statusLineNode = document.getElementById('helpdesk-staff-reply-status-text');
+        const button = document.getElementById('helpdesk-staff-send');
+        const message = String(input?.value || '').trim();
+        if (!session || !activeStaffTicket?.reference) return;
+        if (!message) {
+            if (statusLineNode) statusLineNode.textContent = 'Write a reply first.';
+            input?.focus();
+            return;
+        }
+        if (button) { button.disabled = true; button.textContent = 'Sending…'; }
+        try {
+            const response = await fetch(`/api/staff/support/tickets/${encodeURIComponent(activeStaffTicket.reference)}/reply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    message,
+                    status: document.getElementById('helpdesk-staff-reply-status')?.value || 'pending'
+                })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || 'The reply could not be sent.');
+            if (input) input.value = '';
+            if (statusLineNode) {
+                statusLineNode.className = `support-compose-status ${payload.emailSent ? 'is-success' : 'is-error'}`;
+                statusLineNode.textContent = payload.emailSent
+                    ? 'Reply saved and emailed to the player.'
+                    : `Reply saved; email failed: ${payload.emailError || 'unknown error'}`;
+            }
+            await loadStaffTickets();
+            await openStaffTicket(activeStaffTicket.reference);
+        } catch (error) {
+            if (statusLineNode) {
+                statusLineNode.className = 'support-compose-status is-error';
+                statusLineNode.textContent = error.message || 'The reply could not be sent.';
+            }
+        } finally {
+            if (button) { button.disabled = false; button.innerHTML = `${icon('arrow', 'support-send-icon')} Send reply`; }
+        }
+    }
+
     function validateEmail(value) {
         return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
     }
@@ -887,8 +1102,16 @@
                 openRequest(request.dataset.supportTicket);
                 return;
             }
+            const staffTicket = event.target.closest('[data-staff-ticket]');
+            if (staffTicket) {
+                openStaffTicket(staffTicket.dataset.staffTicket);
+                return;
+            }
             if (event.target === dialog) dialog.close();
         });
+
+        dialog.querySelector('#helpdesk-staff-refresh')?.addEventListener('click', loadStaffTickets);
+        dialog.querySelector('#helpdesk-staff-form')?.addEventListener('submit', sendStaffReply);
 
         dialog.querySelector('#helpdesk-search')?.addEventListener('input', (event) => {
             searchTerm = event.target.value || '';
@@ -938,7 +1161,7 @@
         }
     }
 
-    function open() {
+    async function open() {
         dialog = ensureDialog();
         body = dialog.querySelector('#helpdesk-body');
         thread = dialog.querySelector('#helpdesk-thread');
@@ -973,11 +1196,14 @@
         autoResize();
         setStatus('');
 
-        if (activeTicket) showView('ticket');
+        const isStaff = await loadStaffAccess();
+        if (isStaff) showView('staff');
+        else if (activeTicket) showView('ticket');
         else showView('home');
 
         if (!dialog.open) dialog.showModal();
-        if (activeTicket) messageInput?.focus();
+        if (isStaff) document.getElementById('helpdesk-staff-list')?.focus();
+        else if (activeTicket) messageInput?.focus();
         else document.getElementById('helpdesk-search')?.focus();
     }
 

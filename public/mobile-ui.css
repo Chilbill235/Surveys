@@ -85,14 +85,6 @@ body.has-action-bar {
         height: 34px;
     }
 
-    /* The support bubble floats over the bottom of the viewport, which on the lobby is
-       exactly where a bonus card's claim button sits. The hub itself carries a support
-       card, and the header chat button is gone on a phone, so nothing is lost by moving
-       the bubble out of the way on the casino pages. */
-    body[data-page="casino"] .helpdesk-launcher,
-    body[data-page="casino"] .contact-launcher {
-        display: none !important;
-    }
     body .topbar .brand > span { display: inline; }
 
     /* Row two: money, full width, centred above the thumb. */
@@ -488,6 +480,8 @@ body.has-action-bar {
     }
     .helpdesk-launcher,
     .contact-launcher {
+        left: max(14px, env(safe-area-inset-left));
+        right: auto;
         bottom: calc(12px + env(safe-area-inset-bottom));
     }
 }

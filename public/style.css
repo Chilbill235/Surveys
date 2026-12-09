@@ -454,7 +454,9 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
      * side, and on the one string most likely to be long exactly when it matters. Its own row
      * below the bar takes it out of the width negotiation entirely. */
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* brand | money | account controls. Three columns, even on pages with no balance
+       cluster, so the account controls sit on the same right edge everywhere. */
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto;
     align-items: center;
     column-gap: 16px;
@@ -502,7 +504,8 @@ h1, h2, h3, h4 { line-height: 1.15; text-wrap: balance; font-weight: 700; }
 /* Explicit placement for both cells. Auto-placement would put them in the right order today; it
  * would not survive a page adding a child, which is exactly what the nav removal nearly was. */
 .topbar > .topbar-lead { grid-column: 1; grid-row: 1; min-width: 0; }
-.topbar > .account-tools { grid-column: 2; grid-row: 1; justify-self: end; }
+.topbar > .topbar-wallet { grid-column: 2; grid-row: 1; justify-self: center; min-width: 0; }
+.topbar > .account-tools { grid-column: 3; grid-row: 1; justify-self: end; }
 /* The live indicator sits under the controls, right-aligned, in the same column as them.
  *
  * It used to span the full width and centre itself, which put a lone "Details" in the middle of
@@ -6614,7 +6617,8 @@ position: sticky;
 .helpdesk-launcher {
     position: fixed;
     z-index: 70;
-    right: 16px;
+    left: max(16px, env(safe-area-inset-left));
+    right: auto;
     bottom: calc(16px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
@@ -10015,10 +10019,12 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
         left: max(16px, env(safe-area-inset-left));
     }
     
-    /* Helpdesk launcher safe area */
+    /* Helpdesk launcher safe area. It is a bottom-left control on every page, so the
+       right inset is reset as well as the left one being applied. */
     .helpdesk-launcher {
         bottom: calc(16px + env(safe-area-inset-bottom));
-        right: calc(16px + env(safe-area-inset-right));
+        left: max(16px, env(safe-area-inset-left));
+        right: auto;
     }
     
     @media (max-width: 560px) {
@@ -11089,14 +11095,23 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
     padding: 12px 14px;
     border: 1px solid rgb(255 255 255 / 0.1);
     border-radius: 14px;
-    background: rgb(11 15 20 / 0.94);
+    /* Opaque, and deliberately not frosted. A backdrop filter made every toast blur the
+     * page it was reporting on, which read as the whole app losing focus. Toasts already
+     * have a shadow and a border to separate them. */
+    background: #0b0f14;
     color: #f8fafc;
     box-shadow: 0 20px 48px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.04);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    isolation: isolate;
     overflow: hidden;
     animation: toast-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
     position: relative;
+}
+
+/* Popovers get a ::backdrop in the top layer. Leave it invisible and, more importantly,
+ * non-interactive so it can never swallow a click meant for the page behind the toast. */
+.toast-region::backdrop {
+    background: transparent;
+    pointer-events: none;
 }
 .toast::before {
     content: '';
@@ -11250,7 +11265,7 @@ textarea.form-input { min-height: 128px; resize: vertical; line-height: 1.55; }
      * the bar, which is what keeps this from lifting the launcher 68px off the floor of a page
      * that has nothing there. */
     .has-action-bar .helpdesk-launcher {
-        bottom: calc(var(--action-bar-h, 68px) + env(safe-area-inset-bottom) + 12px);
+        bottom: calc(16px + env(safe-area-inset-bottom));
     }
 }
 /* ==========================================================================
@@ -28898,10 +28913,6 @@ body.site-sidebar-enabled.site-sidebar-expanded {
     body[data-page="casino"] .account-tools .icon-button { min-height: 38px; }
     body[data-page="casino"] .balance-trigger { min-width: 46px; min-height: 42px; justify-content: center; padding: 4px 8px; font-size: 0.72rem; }
     body[data-page="casino"] .topbar .brand { min-height: 44px; }
-
-    /* The support bubble floats over the table on every game page. The header
-       chat button is still one tap away. */
-    body:has(.casino-game-page) .helpdesk-launcher { display: none; }
 
     /* The offers dock is navigation for the offers catalogue, not part of a
        table. On a casino page it sat across the Play button and the cards. */

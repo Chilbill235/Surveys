@@ -1,5 +1,5 @@
 const pool = require('../config/db');
-const { isOwnerEmail } = require('./owner');
+const roles = require('./roles');
 
 // ---------------------------------------------------------------------------
 // Profile: display name and picture
@@ -295,12 +295,14 @@ function normaliseAvatar(input) {
  * everything else means the whole menu is painted from one answer to one request.
  */
 async function loadProfile(userId) {
+    await roles.ensureRoleColumn();
     const result = await pool.query(
-        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings, created_at FROM users WHERE id = $1',
+        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings, created_at, role FROM users WHERE id = $1',
         [userId]
     );
     const row = result.rows[0];
     if (!row) return null;
+    const role = roles.roleFromRow(row.email, row.role);
     return {
         // The id is the account's own number, returned to the account that owns it. It grants
         // nothing -- every route still resolves the user from the session token -- and it is
@@ -327,8 +329,11 @@ async function loadProfile(userId) {
         // the heavier stats endpoint. The profile card must be able to say "Joined …" even
         // when the stats request is slow or fails, and both surfaces then read the same value.
         joinedAt: row.created_at instanceof Date ? row.created_at.toISOString() : (row.created_at || null),
-        isOwner: isOwnerEmail(row.email),
-        accountStatus: isOwnerEmail(row.email) ? 'owner' : 'member'
+        isOwner: role === 'owner',
+        isModerator: role === 'moderator',
+        isStaff: role === 'owner' || role === 'moderator',
+        role,
+        accountStatus: role
     };
 }
 

@@ -8,10 +8,10 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
     <title>Account | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261206-56">
+    <link rel="stylesheet" href="/style.css?v=20261209-05">
     <link rel="stylesheet" href="/cashier-new.css?v=20261208-06">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261208-06">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261208-03">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-05">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
     <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -28,12 +28,13 @@
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261208-06" defer></script>
+    <script src="/app.js?v=20261209-05" defer></script>
     <script src="/helpdesk.js" defer></script>
+    <script src="/moderation.js" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
     <script src="/account-passkeys.js?v=20261206-49" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-04">
 </head>
 <body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -207,13 +208,6 @@
                 </div>
             </div>
             <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
-            <button type="button" class="button button-ghost button-square casino-header-chat"
-                    data-helpdesk-trigger aria-label="Open help desk">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5v-8Z"/>
-                    <path d="M8 8h8M8 11.5h5"/>
-                </svg>
-            </button>
         </div>
     </header>
 
@@ -244,6 +238,12 @@
                             aria-controls="account-panel-rewards" aria-selected="false" tabindex="-1">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.2 5.6.7-4.2 3.9 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5L4 8.9l5.6-.7z"/></svg>
                         <span>Rewards</span>
+                    </button>
+                    <button type="button" class="account-tab account-tab-staff" role="tab"
+                            id="account-tab-moderation" data-account-tab="moderation"
+                            aria-controls="account-panel-moderation" aria-selected="false" tabindex="-1" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                        <span>Moderation</span>
                     </button>
                 </div>
                 <button type="button" class="account-tabs-logout" id="account-tabs-logout">
@@ -527,6 +527,84 @@
                         <p class="st-status" id="totp-row-status" role="status"></p>
                     </section>
                 </div>
+            </div>
+
+            <!-- MODERATION PANEL (staff only; the tab is revealed by moderation.js) -->
+            <div class="account-panel" id="account-panel-moderation" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-moderation" data-account-panel="moderation" hidden>
+                <section class="moderation-shell" aria-labelledby="moderation-title">
+                    <header class="moderation-head">
+                        <div>
+                            <p class="moderation-eyebrow"><span aria-hidden="true"></span> Staff workspace</p>
+                            <h2 id="moderation-title">Support moderation</h2>
+                            <p class="moderation-sub">Answer player requests here. Every reply is saved to the thread and emailed to the address on the request.</p>
+                        </div>
+                        <div class="moderation-head-side">
+                            <span class="moderation-role" id="moderation-role">Staff</span>
+                            <button class="moderation-refresh" id="moderation-refresh" type="button">Refresh queue</button>
+                        </div>
+                    </header>
+
+                    <div class="moderation-stats" aria-live="polite">
+                        <span><strong id="moderation-count-open">0</strong>Open</span>
+                        <span><strong id="moderation-count-pending">0</strong>Waiting on player</span>
+                        <span><strong id="moderation-count-resolved">0</strong>Resolved</span>
+                        <span><strong id="moderation-count-total">0</strong>Total</span>
+                    </div>
+
+                    <div class="moderation-toolbar">
+                        <form class="moderation-search" id="moderation-search-form" role="search">
+                            <label class="visually-hidden" for="moderation-search">Search requests</label>
+                            <input id="moderation-search" type="search" placeholder="Reference, subject, email or name" autocomplete="off">
+                            <button type="submit">Search</button>
+                        </form>
+                        <label class="moderation-filter">
+                            <span>Status</span>
+                            <select id="moderation-filter">
+                                <option value="">All requests</option>
+                                <option value="open">Open</option>
+                                <option value="pending">Waiting on player</option>
+                                <option value="resolved">Resolved</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <p class="moderation-status" id="moderation-status" role="status"></p>
+
+                    <div class="moderation-grid">
+                        <div class="moderation-list" id="moderation-list" aria-label="Support queue">
+                            <p class="moderation-empty">Loading the support queue…</p>
+                        </div>
+                        <article class="moderation-detail" id="moderation-detail" hidden>
+                            <header class="moderation-detail-head">
+                                <div>
+                                    <p class="moderation-detail-ref" id="moderation-detail-ref">HB-000000</p>
+                                    <h3 id="moderation-detail-subject">Support request</h3>
+                                    <p class="moderation-detail-customer" id="moderation-detail-customer"></p>
+                                </div>
+                                <span class="support-status" id="moderation-detail-status">open</span>
+                            </header>
+                            <div class="moderation-thread" id="moderation-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
+                            <form class="moderation-reply" id="moderation-reply-form">
+                                <label for="moderation-reply-text">Reply to the player</label>
+                                <textarea id="moderation-reply-text" rows="4" maxlength="5000" placeholder="Write the answer that will be emailed to the player…" required></textarea>
+                                <div class="moderation-reply-actions">
+                                    <label class="moderation-reply-status">
+                                        <span>After replying</span>
+                                        <select id="moderation-reply-status">
+                                            <option value="pending">Waiting on player</option>
+                                            <option value="resolved">Resolved</option>
+                                            <option value="closed">Closed</option>
+                                        </select>
+                                    </label>
+                                    <button type="submit" id="moderation-reply-submit">Send reply &amp; email</button>
+                                </div>
+                                <p class="moderation-reply-status-text" id="moderation-reply-result" role="status"></p>
+                            </form>
+                        </article>
+                    </div>
+                </section>
             </div>
 
             <!-- HISTORY PANEL -->

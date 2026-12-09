@@ -359,6 +359,7 @@ app.get(['/account', '/account/'], (req, res) => {
  * `/account/history/deposits` - Deposits filter
  * `/account/history/withdrawals` - Withdrawals filter
  * `/account/history/rewards` - Rewards filter
+ * `/account/moderation` - Staff support queue
  */
 app.get([
     '/account/profile',
@@ -378,7 +379,9 @@ app.get([
     '/account/history/withdrawals',
     '/account/history/withdrawals/',
     '/account/history/rewards',
-    '/account/history/rewards/'
+    '/account/history/rewards/',
+    '/account/moderation',
+    '/account/moderation/'
 ], (req, res) => {
     sendHtml(res, 'account.html');
 });

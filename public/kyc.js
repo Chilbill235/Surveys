@@ -110,6 +110,8 @@
         start: $('kyc-start'),
         startLabel: $('kyc-start-label'),
         providerNote: $('kyc-provider-note'),
+        providerLabel: $('kyc-provider-label'),
+        stepsTitle: $('kyc-steps-title'),
         steps: $('kyc-steps'),
         manual: $('kyc-manual'),
         form: $('kyc-form'),
@@ -237,6 +239,7 @@
         show(els.pending, pending);
         show(els.rejected, rejected);
         show(els.actions, canStart);
+        show(els.stepsTitle, !verified && !pending);
         show(els.steps, !verified && !pending);
         show(els.form, !verified && !pending && !providerConfigured);
 
@@ -248,6 +251,9 @@
             els.providerNote.textContent = providerConfigured
                 ? 'You will be redirected to Didit. Your ID and selfie are processed there, not on Hoodbits.'
                 : 'Secure ID verification is not configured on this deployment. Manual review is the only available path.';
+        }
+        if (els.providerLabel) {
+            els.providerLabel.textContent = providerConfigured ? 'Didit hosted check' : 'Manual review queue';
         }
 
         if (rejected) {
@@ -284,9 +290,16 @@
             const session = data.provider?.sessionId || activeSessionId || storedSession();
             if (session) startPolling(session);
             if (els.pendingCopy) {
+                // Say which queue is actually holding the check. "In progress" was shown for
+                // both a Didit session and a typed manual submission, so an unconfigured
+                // deployment looked as if it had silently stopped using the provider.
+                const provider = String(data.provider?.name || '').toLowerCase();
+                const reviewCopy = provider === 'didit' || providerConfigured
+                    ? 'Didit is reviewing your ID and selfie.'
+                    : 'Our team is reviewing your details.';
                 els.pendingCopy.textContent = data.submittedAt
-                    ? `Started ${formatDate(data.submittedAt)}. This page checks again automatically.`
-                    : 'This page checks again automatically. You can leave it open or come back later.';
+                    ? `${reviewCopy} Started ${formatDate(data.submittedAt)}. This page checks again automatically.`
+                    : `${reviewCopy} This page checks again automatically. You can leave it open or come back later.`;
             }
         } else {
             stopPolling();

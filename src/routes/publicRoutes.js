@@ -8,6 +8,7 @@ const cryptoTicker = require('../services/cryptoTicker');
 const bonusHub = require('../services/bonusHub');
 const didit = require('../services/didit');
 const supportTickets = require('../services/supportTickets');
+const roles = require('../services/roles');
 const requireAuth = require('../middlewares/requireAuth');
 const { rateLimitByIp } = require('../services/security');
 const { register: registerMethod } = require('./methodRegistry');
@@ -313,6 +314,45 @@ async function sendSupportNotification({ ticket, name, email, subject, message, 
     });
 }
 
+/** Emails a staff reply to the player, on the address the request was opened with. */
+async function sendPlayerSupportReply({ ticket, staffName, message }) {
+    const { sendEmail, isEmailConfigured } = require('../services/mailer');
+    const { renderEmail, renderEmailText } = require('../services/emailLayout');
+    if (!isEmailConfigured()) {
+        return { sent: false, reason: 'email is not configured', notConfigured: true };
+    }
+    const appUrl = String(process.env.APP_URL || process.env.PUBLIC_BASE_URL || 'https://hoodbits.com').replace(/\/$/, '');
+    const blocks = [
+        { type: 'paragraph', text: `Hi ${ticket.name || 'there'},` },
+        { type: 'paragraph', text: message },
+        {
+            type: 'details',
+            items: [
+                { label: 'Reference', value: ticket.reference },
+                { label: 'Subject', value: ticket.subject },
+                { label: 'Handled by', value: staffName || 'Hoodbits Support' }
+            ]
+        },
+        {
+            type: 'paragraph',
+            text: 'Reply to this email if you need to add anything. Your request and this conversation stay attached to the reference above.'
+        }
+    ];
+    return sendEmail({
+        to: ticket.email,
+        subject: `Re: [${ticket.reference}] ${ticket.subject}`,
+        html: renderEmail({
+            blocks,
+            heading: 'Hoodbits Support',
+            preheader: `${ticket.reference}: a reply from our support team`,
+            action: { label: 'Open your account', url: `${appUrl}/account` },
+            footerNote: 'You are receiving this because you contacted Hoodbits support.'
+        }),
+        text: renderEmailText({ blocks, action: { label: 'Open your account', url: `${appUrl}/account` } }),
+        replyTo: process.env.CONTACT_EMAIL || process.env.EMAIL_FROM
+    });
+}
+
 /**
  * Creates a support request and its reference.
  *
@@ -449,6 +489,79 @@ router.get('/api/support/tickets/:reference', requireAuth, async (req, res) => {
     } catch (error) {
         console.error('Support ticket lookup error:', error.message);
         return res.status(500).json({ error: 'Could not load this support request.' });
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Staff support queue
+// ---------------------------------------------------------------------------
+
+router.get('/api/staff/support/tickets', requireAuth, roles.requireStaff, async (req, res) => {
+    try {
+        const tickets = await supportTickets.listForStaff({
+            status: req.query?.status,
+            query: req.query?.q
+        });
+        res.set('Cache-Control', 'no-store');
+        return res.json({ tickets, staff: req.staff });
+    } catch (error) {
+        console.error('Staff ticket list error:', error.message);
+        return res.status(500).json({ error: 'Could not load the support queue.' });
+    }
+});
+
+router.get('/api/staff/support/tickets/:reference', requireAuth, roles.requireStaff, async (req, res) => {
+    try {
+        const ticket = await supportTickets.getForStaff(req.params.reference);
+        if (!ticket) return res.status(404).json({ error: 'Support request not found.' });
+        res.set('Cache-Control', 'no-store');
+        return res.json({ ticket });
+    } catch (error) {
+        console.error('Staff ticket lookup error:', error.message);
+        return res.status(500).json({ error: 'Could not load this support request.' });
+    }
+});
+
+router.post('/api/staff/support/tickets/:reference/reply', requireAuth, roles.requireStaff, async (req, res) => {
+    const message = String(req.body?.message || '').trim();
+    if (!message) return res.status(400).json({ error: 'Write a reply first.' });
+    if (message.length > 5000) return res.status(400).json({ error: 'Message length exceeds limit.' });
+    try {
+        const replied = await supportTickets.replyAsStaff({
+            reference: req.params.reference,
+            staffUserId: req.user.id,
+            message,
+            status: req.body?.status
+        });
+        if (!replied.ok) return res.status(replied.status).json({ error: replied.error });
+
+        const delivery = await sendPlayerSupportReply({
+            ticket: replied.ticket,
+            staffName: req.staff.name,
+            message: replied.body
+        });
+        res.set('Cache-Control', 'no-store');
+        return res.status(201).json({
+            success: true,
+            reference: replied.ticket.reference,
+            status: replied.ticket.status,
+            emailSent: delivery.sent === true,
+            emailError: delivery.sent ? null : (delivery.reason || 'The email could not be sent.')
+        });
+    } catch (error) {
+        console.error('Staff ticket reply error:', error.message);
+        return res.status(500).json({ error: 'Could not send this reply.' });
+    }
+});
+
+router.patch('/api/staff/support/tickets/:reference', requireAuth, roles.requireStaff, async (req, res) => {
+    try {
+        const result = await supportTickets.setStatus(req.params.reference, req.body?.status);
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json({ success: true, ticket: result.ticket });
+    } catch (error) {
+        console.error('Staff ticket status error:', error.message);
+        return res.status(500).json({ error: 'Could not update this request.' });
     }
 });
 
@@ -615,5 +728,8 @@ registerMethod(/^\/api\/contact\/?$/, ['POST']);
 registerMethod(/^\/api\/support\/tickets\/?$/, ['GET']);
 registerMethod(/^\/api\/support\/tickets\/[^/]+\/?$/, ['GET']);
 registerMethod(/^\/api\/support\/tickets\/[^/]+\/messages\/?$/, ['POST']);
+registerMethod(/^\/api\/staff\/support\/tickets\/?$/, ['GET']);
+registerMethod(/^\/api\/staff\/support\/tickets\/[^/]+\/?$/, ['GET', 'PATCH']);
+registerMethod(/^\/api\/staff\/support\/tickets\/[^/]+\/reply\/?$/, ['POST']);
 
 module.exports = router;
