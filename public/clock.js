@@ -323,12 +323,16 @@
      * Sep 30" reads cleanly at 0.7rem, and "Wednesday, September 30th" does not.
      */
     function formatShortDate(date) {
-        const formatter = zoneFormatter({
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric'
-        });
+        // The phone header now keeps the date beside the wordmark instead of dropping it, and
+        // there is no room there for the year. Dropping just the year keeps the weekday, month
+        // and day -- the three parts that place the time in the week and month -- in one short
+        // line under the clock. The desktop header, which has the room, still gets the year.
+        const compact = typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(max-width: 900px)').matches;
+        const formatter = zoneFormatter(compact
+            ? { weekday: 'short', month: 'short', day: 'numeric' }
+            : { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
         if (formatter) {
             // `format` already applies the locale's own separators, so for the pinned `en-US`
             // above this is "Wed, Sep 30, 2026". `formatToParts` is only reached if a future

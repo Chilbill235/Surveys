@@ -38,6 +38,22 @@ const ok = (m) => console.log(`  ok   ${m}`);
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
 
+    // The front page is session-gated, so it is served here with the gate script removed. The
+    // clock is the same component on every page, and measuring the sign-in page instead would
+    // report a missing clock on a clock that is fine.
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+        if (new URL(request.url()).pathname !== '/') return request.continue();
+        const html = fs.readFileSync('public/home.html', 'utf8')
+            .replace(/<script src="\/session-gate\.js"[^>]*><\/script>/g, '');
+        request.respond({
+            status: 200,
+            contentType: 'text/html; charset=utf-8',
+            headers: { 'Cache-Control': 'no-store' },
+            body: html
+        });
+    });
+
     console.log(`live clock @ ${BASE}/ (zone ${ZONE})`);
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2' });
 

@@ -165,6 +165,11 @@
     let activeTicket = null;
     let currentTopic = 'other';
     let view = 'home';
+    // On the help home the topic cards are the call to action; the compose form only appears
+    // once a topic is picked. It used to fill half the panel before the reader had chosen
+    // anything, on top of the quick answers, which is what made the panel feel like a form
+    // rather than a help center.
+    let composing = false;
     let staffAccess = null;
     let staffTickets = [];
     let activeStaffTicket = null;
@@ -331,7 +336,7 @@
                         <span class="support-brand-mark" aria-hidden="true">HB</span>
                         <div>
                             <strong>Hoodbits</strong>
-                            <span>Support centre</span>
+                            <span>Support center</span>
                         </div>
                     </div>
 
@@ -342,7 +347,7 @@
 
                     <nav class="support-nav" aria-label="Support sections">
                         <button type="button" class="support-nav-button is-active" data-support-view="home">
-                            ${icon('chat')}<span>Help centre</span>
+                            ${icon('chat')}<span>Help center</span>
                         </button>
                         <button type="button" class="support-nav-button" data-support-view="requests">
                             ${icon('payment')}<span>My requests</span>
@@ -371,7 +376,7 @@
                         <div class="support-heading">
                             <span class="support-mobile-mark" aria-hidden="true">HB</span>
                             <div>
-                                <p class="support-eyebrow">Hoodbits help centre</p>
+                                <p class="support-eyebrow">Hoodbits help center</p>
                                 <h2 id="helpdesk-title">How can we help?</h2>
                             </div>
                         </div>
@@ -385,15 +390,10 @@
 
                     <div class="support-body" id="helpdesk-body">
                         <div class="support-home" id="helpdesk-home">
-                            <div class="support-hero">
-                                <p class="support-hero-eyebrow">Support that keeps a record</p>
-                                <h3>Tell us what happened.<br><span>We’ll take it from there.</span></h3>
+                            <div class="support-home-intro">
+                                <p class="support-eyebrow">Help center</p>
+                                <h3>What do you need help with?</h3>
                                 <p>Pick a topic to start a request. You’ll get a reference, a status and a thread you can come back to.</p>
-                                <div class="support-hero-points">
-                                    <span>${icon('check', 'support-point-icon')} No account needed</span>
-                                    <span>${icon('check', 'support-point-icon')} Live replies in this panel</span>
-                                    <span>${icon('check', 'support-point-icon')} Private reference</span>
-                                </div>
                             </div>
 
                             <section class="support-section">
@@ -592,7 +592,8 @@
         if (requestsView) requestsView.hidden = next !== 'requests';
         const staffView = document.getElementById('helpdesk-staff');
         if (staffView) staffView.hidden = next !== 'staff';
-        if (composer) composer.hidden = next === 'requests' || next === 'staff';
+        if (composer) composer.hidden = next === 'requests' || next === 'staff'
+            || (next === 'home' && !composing);
         document.querySelectorAll('[data-support-view]').forEach((control) => {
             control.classList.toggle('is-active', control.dataset.supportView === next && control.classList.contains('support-nav-button'));
         });
@@ -670,6 +671,7 @@
 
     function startRequest(topicKey, prompt = '') {
         activeTicket = null;
+        composing = true;
         currentTopic = topicKey || 'other';
         const topic = selectedTopic();
         if (subjectInput) subjectInput.value = topic.title;
@@ -1179,6 +1181,7 @@
                 const next = viewButton.dataset.supportView;
                 if (next === 'home') {
                     activeTicket = null;
+                    composing = false;
                     if (messageInput) {
                         messageInput.value = '';
                         messageInput.placeholder = 'Describe what happened…';
@@ -1203,6 +1206,7 @@
             const newRequest = event.target.closest('[data-support-new]');
             if (newRequest) {
                 activeTicket = null;
+                composing = true;
                 if (messageInput) messageInput.value = '';
                 setStatus('');
                 showView('home');
@@ -1291,6 +1295,9 @@
 
         bind();
 
+        // A fresh open starts on the topics, not on the last compose form that was left behind.
+        if (!dialog.open) composing = false;
+
         const draft = readDraft();
         if (emailInput && !emailInput.value.trim()) {
             emailInput.value = rememberedEmail() || draft?.email || '';
@@ -1320,7 +1327,32 @@
         else document.getElementById('helpdesk-search')?.focus();
     }
 
+    /**
+     * Owners and moderators answer support from the moderation tab, so the floating
+     * "Support" button on every page was a second inbox that only ever pointed at
+     * themselves. It is hidden for them -- and removed immediately if the staff answer
+     * arrives after the launcher was built, which is the usual order on a fresh load.
+     */
+    let staffLauncherBlocked = false;
+    window.addEventListener('hoodbits:staffAccess', () => {
+        staffLauncherBlocked = true;
+        document.getElementById('helpdesk-launcher')?.remove();
+        document.body.classList.remove('has-helpdesk');
+    });
+
+    function isStaffAccount() {
+        if (staffLauncherBlocked) return true;
+        if (document.body.classList.contains('is-staff')) return true;
+        const moderationTab = document.getElementById('account-tab-moderation');
+        return Boolean(moderationTab && !moderationTab.hidden);
+    }
+
     function ensureLauncher() {
+        if (isStaffAccount()) {
+            document.getElementById('helpdesk-launcher')?.remove();
+            document.body.classList.remove('has-helpdesk');
+            return;
+        }
         if (document.getElementById('helpdesk-launcher')) return;
         const launcher = document.createElement('div');
         launcher.className = 'helpdesk-launcher';
@@ -1328,7 +1360,12 @@
         launcher.innerHTML = `
             <button type="button" class="helpdesk-launcher-button" aria-label="Open Hoodbits support"
                     data-helpdesk-trigger>
-                <span class="helpdesk-launcher-icon" aria-hidden="true"></span>
+                <span class="helpdesk-launcher-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M20.6 11.6a8.6 8.6 0 0 1-9.2 8.5 9.7 9.7 0 0 1-3.2-.6L3.4 21l1.6-4.9a8.5 8.5 0 0 1-1.6-4.5 8.6 8.6 0 0 1 9.2-8.5 8.6 8.6 0 0 1 8 8.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+                        <path d="M8.3 11.7h.01M12 11.7h.01M15.7 11.7h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+                    </svg>
+                </span>
                 <span class="helpdesk-launcher-label" aria-hidden="true">Support</span>
                 <span class="helpdesk-launcher-live" aria-hidden="true"></span>
             </button>
@@ -1348,6 +1385,14 @@
     function ensurePreFooterSupport() {
         const footer = document.querySelector('.site-footer');
         if (!footer || document.getElementById('support-prefooter')) return;
+        // The help desk already has a permanent launcher, so the strip is only for the two
+        // kinds of page where it earns its space: the home page, where it introduces support,
+        // and the legal policies, which are the pages a reader lands on from a search and
+        // where the footer is the only navigation they have. Everywhere else it repeated the
+        // launcher and pushed the footer down.
+        const path = (window.location.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+        const legal = new Set(['/terms', '/privacy', '/cookies', '/aml', '/kyc']);
+        if (path !== '/' && path !== '/home.html' && !legal.has(path)) return;
         const section = document.createElement('section');
         section.className = 'support-prefooter';
         section.id = 'support-prefooter';
@@ -1364,7 +1409,7 @@
             </div>
             <div class="support-prefooter-actions">
                 <button type="button" class="button button-accent" data-helpdesk-trigger>Help desk</button>
-                <a class="button button-ghost" href="/contact">Contact</a>
+                <button type="button" class="button button-ghost" data-contact-trigger>Contact</button>
             </div>`;
         footer.before(section);
     }

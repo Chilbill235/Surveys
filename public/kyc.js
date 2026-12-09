@@ -263,6 +263,10 @@
         const verified = currentStatus === 'verified';
         const pending = currentStatus === 'pending';
         const rejected = currentStatus === 'rejected';
+        // Once there is a decision the page is a result, not a form: the shell drops the
+        // intro column and centres the panel, so the outcome is the whole page.
+        const shell = document.querySelector('.kyc-v2-shell');
+        if (shell) shell.classList.toggle('is-result', verified || pending || rejected);
         const canStart = providerConfigured && !providerFallback && !verified && !pending;
         const manualAvailable = !verified && !pending && (!providerConfigured || providerFallback);
 
@@ -508,13 +512,31 @@
             return { code, name };
         }).sort((a, b) => a.name.localeCompare(b.name));
 
+        /* A 250-entry flat list is a scroll, not a choice. The countries most
+         * applicants come from are grouped at the top, then everything else in one
+         * alphabetical list; values are the same ISO codes either way, so a saved
+         * selection still resolves after this runs. */
+        const common = ['US', 'GB', 'CA', 'AU', 'DE', 'FR', 'NL', 'IE', 'NZ', 'ES', 'IT', 'PT', 'SE', 'NO', 'DK', 'FI', 'PL', 'CH', 'AT', 'BE', 'BR', 'MX', 'AR', 'IN', 'NG', 'ZA', 'KE', 'PH', 'ID', 'MY', 'SG', 'TH', 'VN', 'JP', 'KR', 'AE', 'SA', 'TR', 'PK', 'BD'];
+        const commonSet = new Set(common);
+        const popular = common
+            .map((code) => entries.find((entry) => entry.code === code))
+            .filter(Boolean);
+        const rest = entries.filter((entry) => !commonSet.has(entry.code));
+
         const fragment = document.createDocumentFragment();
-        for (const entry of entries) {
-            const option = document.createElement('option');
-            option.value = entry.code;
-            option.textContent = entry.name;
-            fragment.append(option);
-        }
+        const addGroup = (label, list) => {
+            const group = document.createElement('optgroup');
+            group.label = label;
+            for (const entry of list) {
+                const option = document.createElement('option');
+                option.value = entry.code;
+                option.textContent = entry.name;
+                group.append(option);
+            }
+            fragment.append(group);
+        };
+        addGroup('Common countries', popular);
+        addGroup('All countries', rest);
         els.country.append(fragment);
     }
 

@@ -296,11 +296,25 @@ function renderFacts(deposit) {
     }
 
     const list = document.createElement('div');
+    const explorer = deposit.explorer || {};
     for (const [term, value] of rows) {
         const dt = document.createElement('dt');
         dt.textContent = term;
         const dd = document.createElement('dd');
-        dd.textContent = value;
+        // The hash is the one fact on this receipt a reader wants to open, so it is the link
+        // itself rather than plain text with a button somewhere below it.
+        if (term === 'Transaction hash' && explorer.transactionUrl) {
+            const tx = document.createElement('a');
+            tx.className = 'receipt-link is-inline';
+            tx.href = explorer.transactionUrl;
+            tx.target = '_blank';
+            tx.rel = 'noopener noreferrer';
+            tx.textContent = value;
+            tx.title = deposit.tx_hash || value;
+            dd.append(tx);
+        } else {
+            dd.textContent = value;
+        }
         // A 40-character wallet address breaks the two-column layout on a phone.
         if (String(value).length > 34) dd.className = 'is-wrappable';
         list.append(dt, dd);
@@ -312,7 +326,6 @@ function renderFacts(deposit) {
     // rather than "did my payment go through", and putting the two side by side is how a reader
     // ends up checking an address and concluding their money is missing when it is sitting in a
     // transaction they never opened.
-    const explorer = deposit.explorer || {};
     const txLink = explorerLink(
         explorer.transactionUrl ? `View ${asset} transaction on ${explorer.explorerName}` : '',
         explorer.transactionUrl

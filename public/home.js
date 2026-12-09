@@ -68,7 +68,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initFragmentTargets();
     initHomeCarousel();
     initHomeLiveBets();
-    initHomeWeeklyRace();
     loadHomeGames();
 
     const retry = document.getElementById('casino-preview-retry');
@@ -383,6 +382,17 @@ function initHomeLiveBets() {
     }, 30_000);
 }
 
+/* The feed stores the API key, not the label: without this the table read `cross_road`
+ * and `outlaw_hoodies` where every other surface shows "Cross the Road" and "Outlaw
+ * Hoodies". Keep the keys in step with `src/services/casino.js` GAMES. */
+const HOME_GAME_LABELS = {
+    dice: 'Dice', coinflip: 'Coinflip', limbo: 'Limbo', crash: 'Crash', plinko: 'Plinko',
+    slots: 'Slots', roulette: 'Roulette', wheel: 'Wheel', keno: 'Keno',
+    dragon_tiger: 'Dragon Tiger', sic_bo: 'Sic Bo', baccarat: 'Baccarat',
+    rps: 'Rock Paper Scissors', cross_road: 'Cross the Road', blackjack: 'Blackjack',
+    auto_roulette: 'Auto Roulette', outlaw_hoodies: 'Outlaw Hoodies', candyhood: 'Candyhood'
+};
+
 function renderHomeLiveBets(body, bets) {
     if (!bets.length) {
         renderHomeLiveBetsMessage(body, 'No live bets right now.');
@@ -400,7 +410,7 @@ function renderHomeLiveBets(body, bets) {
         const row = document.createElement('tr');
         const values = [
             bet.betNumber == null ? '—' : `#${bet.betNumber}`,
-            bet.game || '—',
+            HOME_GAME_LABELS[bet.game] || bet.game || '—',
             bet.player || '—',
             formatHomeMoney(bet.bet),
             Number.isFinite(multiplier) ? `${paidMultiplier.toFixed(2)}x` : '—',
@@ -429,45 +439,40 @@ function renderHomeLiveBetsMessage(body, message) {
     body.replaceChildren(row);
 }
 
-/**
- * The weekly race card: a real prize pool, a real deadline, and the reader's real place.
- *
- * The card used to print a fixed time and rank from the design. That is the one kind of copy
- * a leaderboard cannot have: a race that always ends in seven hours and always puts you 16th
- * is not a race, and the first time a reader compared it to the board they would stop
- * believing both. Everything here comes from `/api/leaderboard`, and until it answers the
- * card says "Ends in —" rather than inventing a number.
- */
-function initHomeWeeklyRace() {
-    const card = document.getElementById('home-weekly-race');
-    const ends = document.getElementById('home-race-ends');
-    const helper = window.hoodbitsWeeklyRace;
-    if (!card || !ends || !helper) return;
-
-    let endsAt = 0;
-    const paintEnds = () => {
-        if (!endsAt) return;
-        ends.textContent = `Ends in ${helper.formatEndsIn(endsAt - Date.now())}`;
-    };
-
-    helper.fetch().then(data => {
-        const period = data?.period || {};
-        const prize = document.getElementById('home-race-prize');
-        if (prize) prize.textContent = `${helper.formatMoney(period.prizePool)} Weekly Race`;
-        endsAt = new Date(period.end).getTime() || 0;
-        paintEnds();
-        const rank = document.getElementById('home-race-rank');
-        if (rank) {
-            rank.textContent = data?.me?.rank ? `You #${data.me.rank}` : 'Join the race';
-        }
-        window.setInterval(paintEnds, 60_000);
-    }).catch(() => {
-        ends.textContent = 'Weekly race';
-    });
-}
-
 function formatHomeMoney(value) {
     if (value == null || value === '') return '—';
     const amount = Number(value);
     return Number.isFinite(amount) ? `$${amount.toFixed(2)}` : '—';
 }
+
+/**
+ * The "How it works" link is an in-page anchor, so opening it leaves #casino-how
+ * in the address bar. That fragment only means something while the section is on
+ * screen: once the reader has scrolled past it the URL still points at a place
+ * they have left, and copying it hands someone a jump link to the wrong spot.
+ * Drop the hash when the section leaves the viewport -- replaceState, so no
+ * history entry is added and Back still goes where it did before.
+ */
+function releaseHowHash() {
+    const section = document.getElementById('casino-how');
+    if (!section) return;
+    const drop = () => {
+        if (window.location.hash !== '#casino-how') return;
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    };
+    if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries) => {
+            for (const entry of entries) if (!entry.isIntersecting) drop();
+        }, { threshold: 0, rootMargin: '-12% 0px -22% 0px' });
+        observer.observe(section);
+    }
+    // The observer batch can run a frame late on a fast flick; this covers the
+    // same condition directly, and only while the hash is still there.
+    window.addEventListener('scroll', () => {
+        if (window.location.hash !== '#casino-how') return;
+        const rect = section.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) drop();
+    }, { passive: true });
+}
+
+releaseHowHash();

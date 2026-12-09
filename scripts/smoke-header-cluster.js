@@ -81,6 +81,8 @@ const measure = () => {
         bell: box('#notification-bell'),
         menu: box('#account-menu'),
         brand,
+        // The menu button, which now sits on the left gutter ahead of the wordmark.
+        sidebarTrigger: box('.site-sidebar-trigger'),
         // How far right the wordmark travelled, and how far it is from the controls it now travels
         // with. A negative gap is an overlap, which no overflow assertion in this project can see:
         // the wordmark is inside the header's own padding box, so the page does not scroll.
@@ -306,9 +308,14 @@ let problems = 0;
                 problems += 1;
             }
             // And the two ends are actually on the gutters, rather than the controls having drifted
-            // inward and left the wordmark flush by accident.
-            if (m.brand && m.brand.x > m.headerPadLeft + 1) {
-                failures.push(`${width}px: the wordmark starts at ${m.brand.x}, not at the header's ${m.headerPadLeft}px gutter`);
+            // inward and left the wordmark flush by accident. The left gutter now belongs to the
+            // menu button; the wordmark follows it at the header's own column gap.
+            if (m.sidebarTrigger && m.sidebarTrigger.x > m.headerPadLeft + 1) {
+                failures.push(`${width}px: the menu button starts at ${m.sidebarTrigger.x}, not at the header's ${m.headerPadLeft}px gutter`);
+                problems += 1;
+            }
+            if (m.brand && m.sidebarTrigger && m.brand.x < m.sidebarTrigger.right + m.headerGap - 1) {
+                failures.push(`${width}px: the wordmark starts at ${m.brand.x}, inside the menu button that ends at ${m.sidebarTrigger.right}`);
                 problems += 1;
             }
             if (m.headerPadRight - m.toolsRight > 1) {

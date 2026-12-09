@@ -17,7 +17,13 @@
         loading: false,
         query: '',
         pollTimer: null,
-        lastSignature: ''
+        lastSignature: '',
+        listSignature: '',
+        // Reference -> the updatedAt the queue last showed. A card whose timestamp moves
+        // forward is a request the player touched, and it gets a dot until it is opened.
+        seen: new Map(),
+        newRefs: new Set(),
+        firstLoad: true
     };
 
     function token() {
@@ -45,6 +51,31 @@
 
     function el(id) {
         return document.getElementById(id);
+    }
+
+    function formatRelative(value) {
+        const date = new Date(value || Date.now());
+        if (Number.isNaN(date.getTime())) return '';
+        const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+        if (seconds < 45) return 'just now';
+        if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))}m ago`;
+        if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
+        if (seconds < 604800) return `${Math.round(seconds / 86400)}d ago`;
+        return formatDate(value);
+    }
+
+    const FILTER_LABELS = {
+        open: 'open',
+        pending: 'waiting on a player',
+        resolved: 'resolved',
+        closed: 'closed'
+    };
+
+    function syncFilterButtons() {
+        const filter = el('moderation-filter')?.value || '';
+        document.querySelectorAll('[data-moderation-filter]').forEach((button) => {
+            button.setAttribute('aria-pressed', String((button.dataset.moderationFilter || '') === filter));
+        });
     }
 
     function setStatus(text, tone = '') {
@@ -132,7 +163,7 @@
 
     function paintCounts() {
         const totals = counts();
-        for (const key of ['open', 'pending', 'resolved', 'total']) {
+        for (const key of ['open', 'pending', 'resolved', 'closed', 'total']) {
             const node = el(`moderation-count-${key}`);
             if (node) node.textContent = String(totals[key] || 0);
         }
@@ -144,22 +175,42 @@
         return state.tickets.filter((ticket) => ticket.status === filter);
     }
 
+    function listSignature(tickets) {
+        return tickets.map((ticket) => [
+            ticket.reference, ticket.status, ticket.priority, ticket.updatedAt,
+            ticket.assignedTo || '', String(ticket.lastMessage || '').length
+        ].join(':')).join('|');
+    }
+
     function renderList() {
         const list = el('moderation-list');
         if (!list) return;
         paintCounts();
+        syncFilterButtons();
         const tickets = visibleTickets();
+        const filter = el('moderation-filter')?.value || '';
+        // The queue polls every four seconds. Replacing the markup each time reset the
+        // list's scroll position and threw away the hovered card, so an unchanged queue
+        // is left alone and a changed one keeps the scroll where the reader left it.
+        const signature = `${state.active?.reference || ''}::${listSignature(tickets)}`;
+        if (signature === state.listSignature) return;
+        state.listSignature = signature;
+        const scrollTop = list.scrollTop;
         if (tickets.length === 0) {
-            list.innerHTML = '<p class="moderation-empty">No requests match this view.</p>';
+            const message = state.query
+                ? `No requests match “${escapeHtml(state.query)}”.`
+                : (filter ? `Nothing is ${FILTER_LABELS[filter] || filter} right now.` : 'The queue is empty.');
+            list.innerHTML = `<p class="moderation-empty">${message}</p>`;
             return;
         }
         list.innerHTML = tickets.map((ticket) => `
-            <button type="button" class="moderation-card${state.active?.reference === ticket.reference ? ' is-active' : ''}"
-                    data-moderation-ticket="${escapeHtml(ticket.reference)}">
+            <button type="button" class="moderation-card${state.active?.reference === ticket.reference ? ' is-active' : ''}${state.newRefs.has(ticket.reference) ? ' is-new' : ''}"
+                    data-moderation-ticket="${escapeHtml(ticket.reference)}"
+                    ${state.active?.reference === ticket.reference ? 'aria-current="true"' : ''}>
                 <span class="moderation-card-top">
                     <span class="support-status support-status-${escapeHtml(ticket.status)}">${escapeHtml(ticket.status)}</span>
                     <span class="moderation-card-priority is-${escapeHtml(ticket.priority)}">${escapeHtml(ticket.priority)}</span>
-                    <span class="moderation-card-date">${escapeHtml(formatDate(ticket.updatedAt || ticket.createdAt))}</span>
+                    <span class="moderation-card-date" title="${escapeHtml(formatDate(ticket.updatedAt || ticket.createdAt))}">${escapeHtml(formatRelative(ticket.updatedAt || ticket.createdAt))}</span>
                 </span>
                 <strong>${escapeHtml(ticket.subject || 'Support request')}</strong>
                 <span class="moderation-card-preview">${escapeHtml(ticket.lastMessage || 'No messages yet.')}</span>
@@ -169,6 +220,7 @@
                 </span>
             </button>
         `).join('');
+        list.scrollTop = scrollTop;
     }
 
     async function loadQueue(options = {}) {
@@ -178,14 +230,29 @@
         try {
             const query = state.query ? `?q=${encodeURIComponent(state.query)}` : '';
             const payload = await api(`/api/staff/support/tickets${query}`);
+            const previous = new Map(state.tickets.map((ticket) => [ticket.reference, ticket.updatedAt]));
             state.tickets = Array.isArray(payload.tickets) ? payload.tickets : [];
+            state.tickets.forEach((ticket) => {
+                const stamp = ticket.updatedAt || ticket.createdAt || '';
+                if (state.firstLoad) { state.seen.set(ticket.reference, stamp); return; }
+                if (ticket.reference === state.active?.reference) return;
+                if (!previous.has(ticket.reference) || previous.get(ticket.reference) !== stamp) {
+                    state.newRefs.add(ticket.reference);
+                }
+            });
+            state.firstLoad = false;
             renderList();
             if (!options.silent) {
                 setStatus(state.tickets.length ? `${state.tickets.length} request${state.tickets.length === 1 ? '' : 's'} in the queue. Live updates on.` : 'The queue is empty.');
             }
-            if (state.active?.reference) {
-                const still = state.tickets.some((ticket) => ticket.reference === state.active.reference);
-                if (still) await openTicket(state.active.reference, { silent: true });
+            // Only re-read the open request when it actually moved. Refetching it on every
+            // four-second poll re-rendered the thread and pulled the reader back to the
+            // bottom while they were still reading.
+            const active = state.active?.reference
+                ? state.tickets.find((ticket) => ticket.reference === state.active.reference)
+                : null;
+            if (active && (active.updatedAt || '') !== (state.active.updatedAt || '')) {
+                await openTicket(active.reference, { silent: true });
             }
         } catch (error) {
             if (!options.silent) setStatus(error.message || 'Could not load the support queue.', 'error');
@@ -202,6 +269,8 @@
             thread.innerHTML = '<p class="moderation-empty">No messages on this request yet.</p>';
             return;
         }
+        const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+        const hadThread = thread.dataset.rendered === 'true';
         thread.innerHTML = messages.map((message) => {
             const isNote = message.author === 'note';
             const isSupport = message.author === 'support';
@@ -215,7 +284,8 @@
                     <span class="moderation-message-time">${escapeHtml(formatDate(message.createdAt))}</span>
                 </div>`;
         }).join('');
-        thread.scrollTop = thread.scrollHeight;
+        thread.dataset.rendered = 'true';
+        if (atBottom || !hadThread) thread.scrollTop = thread.scrollHeight;
     }
 
     function ticketSignature(ticket) {
@@ -409,6 +479,10 @@
         state.lastSignature = signature;
         const detail = el('moderation-detail');
         if (detail) detail.hidden = false;
+        const empty = el('moderation-detail-empty');
+        if (empty) empty.hidden = true;
+        state.seen.set(ticket.reference, ticket.updatedAt || '');
+        state.newRefs.delete(ticket.reference);
         const reference = el('moderation-detail-ref');
         if (reference) reference.textContent = ticket.reference;
         const subject = el('moderation-detail-subject');
@@ -428,7 +502,7 @@
             status.className = `support-status support-status-${ticket.status}`;
         }
         const select = el('moderation-reply-status');
-        if (select && ['pending', 'resolved', 'closed'].includes(ticket.status)) select.value = ticket.status;
+        if (select && ['open', 'pending', 'resolved', 'closed'].includes(ticket.status)) select.value = ticket.status;
         const ticketStatus = el('moderation-ticket-status');
         if (ticketStatus && ['open', 'pending', 'resolved', 'closed'].includes(ticket.status)) {
             ticketStatus.value = ticket.status;
@@ -445,6 +519,8 @@
                 : 'Assign to me';
             assign.disabled = mine;
         }
+        const unassign = el('moderation-unassign');
+        if (unassign) unassign.disabled = !ticket.assignedTo;
         const closeButton = el('moderation-close-ticket');
         if (closeButton) closeButton.disabled = ticket.status === 'closed';
         if (!options.silent || !unchanged) renderThread(ticket);
@@ -476,7 +552,14 @@
             const payload = await api(`/api/staff/support/tickets/${encodeURIComponent(reference)}`);
             paintDetail(payload.ticket, options);
             if (!options.silent) setStatus(`Replying to ${payload.ticket.reference}. Live thread.`);
-            if (!options.silent) el('moderation-reply-text')?.focus();
+            if (!options.silent) {
+                el('moderation-reply-text')?.focus();
+                // On a phone the queue sits above the thread, so tapping a request used to
+                // leave the reader looking at the same list with the answer off-screen.
+                if (window.matchMedia('(max-width: 900px)').matches) {
+                    el('moderation-detail')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                }
+            }
         } catch (error) {
             setStatus(error.message || 'Could not open that request.', 'error');
         }
@@ -543,6 +626,13 @@
 
         el('moderation-refresh')?.addEventListener('click', () => loadQueue());
         el('moderation-filter')?.addEventListener('change', renderList);
+        document.querySelectorAll('[data-moderation-filter]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const select = el('moderation-filter');
+                if (select) select.value = button.dataset.moderationFilter || '';
+                renderList();
+            });
+        });
         el('moderation-search-form')?.addEventListener('submit', (event) => {
             event.preventDefault();
             state.query = String(el('moderation-search')?.value || '').trim();

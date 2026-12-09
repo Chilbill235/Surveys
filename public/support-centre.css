@@ -5,6 +5,11 @@
    ========================================================================== */
 
 .support-dialog {
+    /* Explicitly centred. Relying on the user-agent dialog margins left the panel pinned to
+     * the top of a tall window, which is the placement the support panel was reported for. */
+    position: fixed;
+    inset: 0;
+    margin: auto;
     width: min(1060px, calc(100vw - 32px));
     max-width: 1060px;
     height: min(800px, 92dvh);
@@ -793,6 +798,7 @@
         height: 100dvh;
         max-height: 100dvh;
         margin: 0;
+        inset: 0;
         border: 0;
         border-radius: 0;
     }
@@ -2027,3 +2033,630 @@
     .linked-wallet-add .linked-connect { grid-column: 2; justify-self: start; }
 }
 
+/* --------------------------------------------------------------------------
+   Support home: the topics are the page
+   The dark hero card repeated the same three sentences above the thing the
+   reader actually came for, and pushed the topic options below the fold. It is
+   now a short centred introduction, the options are the first real content, and
+   the whole home view is one centred column instead of a left-hugging stack.
+   -------------------------------------------------------------------------- */
+
+.support-home {
+    max-width: 880px;
+    margin: 0 auto;
+}
+
+.support-home-intro {
+    padding: 4px 0 22px;
+    text-align: center;
+}
+
+.support-home-intro h3 {
+    margin: 7px 0 9px;
+    color: #f3fbf7;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-size: clamp(1.5rem, 3vw, 2.05rem);
+    line-height: 1.12;
+    letter-spacing: -0.045em;
+}
+
+.support-home-intro > p:last-child {
+    max-width: 54ch;
+    margin: 0 auto;
+    color: #9fc3b5;
+    font-size: 0.82rem;
+    line-height: 1.6;
+}
+
+/* Two or three columns depending on the panel, rather than two columns of a
+ * fixed width that leave the right edge looking unfinished. */
+.support-topic-grid {
+    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+}
+
+.support-section-head { margin-bottom: 12px; }
+
+/* The body is the only scroll container, so a second scrollbar inside the staff
+ * list made two scrolls fight each other over the same wheel. */
+.support-dialog .support-staff-list {
+    max-height: none;
+    overflow: visible;
+}
+
+.support-dialog .support-body {
+    padding-bottom: 28px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+}
+
+.history-detail-note {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--step--2);
+    line-height: 1.5;
+}
+
+/* A transaction hash that is the link, not a hash with a link near it. */
+.history-detail-link.is-inline {
+    min-height: 30px;
+    max-width: 100%;
+    margin-top: 2px;
+    padding: 0 10px;
+    font-family: var(--font-mono);
+    font-size: var(--step--2);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+a.tx-hash.is-link {
+    display: inline-block;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    line-height: 28px;
+    vertical-align: middle;
+}
+
+a.tx-hash.is-link::after {
+    content: ' ↗';
+    font-size: 0.85em;
+}
+
+.receipt-link.is-inline {
+    min-height: 32px;
+    max-width: 100%;
+    padding: 0 10px;
+    font-family: var(--font-mono);
+    font-size: var(--step--2);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+    .support-topic-grid { grid-template-columns: minmax(0, 1fr); }
+    .support-home-intro { padding-bottom: 17px; }
+    .support-dialog .support-body { padding-bottom: 20px; }
+}
+
+/* --------------------------------------------------------------------------
+   Contact dialog
+   The contact form was a plain white card with four identical boxes and a note
+   that looked like another box. It is now the same dark material as the rest of
+   the support surfaces: a titled header, a single tinted note, labelled fields,
+   a readable message area and one clear action that cannot scroll away.
+   -------------------------------------------------------------------------- */
+
+.dialog-contact {
+    width: min(560px, calc(100vw - 24px));
+    max-width: 560px;
+    max-height: min(88dvh, 820px);
+    padding: 0;
+    border: 1px solid rgb(110 231 183 / 0.2);
+    border-radius: 22px;
+    background:
+        radial-gradient(36rem 24rem at 108% -12%, rgb(52 211 153 / 0.14), transparent 62%),
+        #07130f;
+    color: #e9f3ee;
+    box-shadow: 0 32px 90px rgb(0 0 0 / 0.6);
+    overflow: hidden;
+}
+
+.dialog-contact::backdrop {
+    background: rgb(3 10 8 / 0.76);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
+.dialog-contact .dialog-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+}
+
+.dialog-contact .dialog-heading {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 22px 22px 17px;
+    border-bottom: 1px solid rgb(148 230 197 / 0.12);
+    background: linear-gradient(180deg, rgb(110 231 183 / 0.07), transparent);
+}
+
+.dialog-contact .dialog-heading .eyebrow { color: #6ee7b7; }
+.dialog-contact #contact-title {
+    margin: 3px 0 0;
+    color: #f7fffb;
+    font-size: 1.55rem;
+    letter-spacing: -0.035em;
+}
+
+.dialog-contact .dialog-heading .icon-button {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgb(148 230 197 / 0.18);
+    border-radius: 11px;
+    background: rgb(255 255 255 / 0.04);
+    color: #c8e8da;
+}
+.dialog-contact .dialog-heading .icon-button:hover {
+    border-color: rgb(110 231 183 / 0.55);
+    background: rgb(110 231 183 / 0.1);
+    color: #f7fffb;
+}
+
+.dialog-contact .contact-form-body {
+    display: grid;
+    gap: 16px;
+    padding: 18px 22px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.dialog-contact #contact-form .form-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid rgb(110 231 183 / 0.16);
+    border-radius: 12px;
+    background: rgb(110 231 183 / 0.07);
+    color: #a9c8ba;
+    font-size: 0.76rem;
+    line-height: 1.5;
+}
+.dialog-contact #contact-form .form-note::before {
+    content: 'i';
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    flex: none;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: #6ee7b7;
+    color: #04130d;
+    font-size: 0.62rem;
+    font-weight: 900;
+}
+
+.dialog-contact .form-field { gap: 7px; }
+.dialog-contact .form-label {
+    color: #b9d6c8;
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+.dialog-contact .form-input {
+    min-height: 48px;
+    padding: 11px 13px;
+    border: 1px solid rgb(148 230 197 / 0.18);
+    border-radius: 12px;
+    background: #0b1d16;
+    color: #f1fbf6;
+    font-size: 0.86rem;
+}
+.dialog-contact .form-input::placeholder { color: #6f9486; opacity: 1; }
+.dialog-contact .form-input:focus {
+    outline: none;
+    border-color: #34d399;
+    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.16);
+}
+.dialog-contact textarea.form-input { min-height: 150px; line-height: 1.55; resize: vertical; }
+.dialog-contact #contact-form .field-hint,
+.dialog-contact #contact-form .field-count { color: #82a596; font-size: 0.68rem; }
+.dialog-contact #contact-form .field-count.is-warning { color: #fbbf24; }
+
+.dialog-contact .contact-form-actions {
+    flex: 0 0 auto;
+    padding: 13px 22px calc(18px + env(safe-area-inset-bottom));
+    border-top: 1px solid rgb(148 230 197 / 0.12);
+    background: rgb(7 20 15 / 0.94);
+}
+.dialog-contact #contact-submit {
+    width: 100%;
+    min-height: 50px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #6ee7b7, #10b981);
+    color: #04130d;
+    font-size: 0.88rem;
+    font-weight: 850;
+    box-shadow: 0 12px 28px rgb(16 185 129 / 0.22);
+}
+.dialog-contact .form-message { margin: 0 0 8px; }
+.dialog-contact .form-message.success { color: #6ee7b7; }
+.dialog-contact .form-message.error { color: #fca5a5; }
+
+@media (min-width: 620px) {
+    .dialog-contact .contact-form-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .dialog-contact #contact-form .form-note,
+    /* Subject and message are full-width; only name and reply-to share the row. */
+    .dialog-contact .contact-form-body > .form-field:nth-child(4),
+    .dialog-contact .contact-form-body .form-field:last-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 619px) {
+    .dialog-contact {
+        width: 100%;
+        max-width: none;
+        max-height: 92dvh;
+        margin: auto 0 0;
+        border-radius: 22px 22px 0 0;
+        border-bottom: 0;
+    }
+    .dialog-contact::before {
+        content: '';
+        display: block;
+        width: 42px;
+        height: 4px;
+        margin: 10px auto 0;
+        border-radius: 999px;
+        background: rgb(148 230 197 / 0.28);
+    }
+    .dialog-contact .dialog-heading { padding: 13px 18px 12px; }
+    .dialog-contact #contact-title { font-size: 1.35rem; }
+    .dialog-contact .contact-form-body { padding: 14px 18px 6px; }
+    .dialog-contact .contact-form-actions {
+        padding: 11px 18px calc(13px + env(safe-area-inset-bottom));
+    }
+    .dialog-contact textarea.form-input { min-height: 132px; }
+}
+
+/* ==========================================================================
+   Moderation queue: filter chips, unread marks, empty detail column
+   ========================================================================== */
+
+/* The counts used to be plain labels that looked like filters. They are filters now,
+   so they get a pressed state and a pointer. */
+.moderation-stats > .moderation-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    min-height: 42px;
+    padding: 0 13px;
+    border: 1px solid rgb(148 230 197 / 0.13);
+    border-radius: 10px;
+    background: #0b1b14;
+    color: #8bae9f;
+    font: inherit;
+    font-size: 0.67rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.moderation-stats > .moderation-stat strong {
+    color: #f3fbf7;
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+}
+.moderation-stats > .moderation-stat:hover {
+    border-color: rgb(110 231 183 / 0.4);
+    color: #c8e8da;
+}
+.moderation-stats > .moderation-stat[aria-pressed="true"] {
+    border-color: rgb(110 231 183 / 0.55);
+    background: rgb(16 185 129 / 0.12);
+    color: #a7f3d0;
+}
+.moderation-stats > .moderation-stat:focus-visible {
+    outline: 2px solid #6ee7b7;
+    outline-offset: 2px;
+}
+
+.moderation-card:focus-visible {
+    outline: 2px solid #6ee7b7;
+    outline-offset: 2px;
+}
+.moderation-card.is-new { border-color: rgb(110 231 183 / 0.42); }
+.moderation-card.is-new .moderation-card-date::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.14);
+    vertical-align: middle;
+}
+.moderation-list {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(110 231 183 / 0.3) transparent;
+    padding-right: 2px;
+}
+
+.moderation-detail-empty {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 7px;
+    min-height: 260px;
+    padding: 32px 24px;
+    border: 1px dashed rgb(148 230 197 / 0.18);
+    border-radius: 12px;
+    color: #8bae9f;
+    text-align: center;
+}
+.moderation-detail-empty[hidden] { display: none; }
+.moderation-detail-empty-art {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    margin-bottom: 2px;
+    color: #6ee7b7;
+    background: rgb(16 185 129 / 0.1);
+    border: 1px solid rgb(52 211 153 / 0.2);
+    border-radius: 13px;
+}
+.moderation-detail-empty-art svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.moderation-detail-empty strong { color: #e9f3ee; font-size: 0.88rem; }
+.moderation-detail-empty p { margin: 0; max-width: 36ch; font-size: 0.74rem; line-height: 1.5; }
+
+/* Keep the thread in view while scrolling a long queue on a wide screen. */
+@media (min-width: 901px) {
+    .moderation-detail { position: sticky; top: 12px; }
+}
+@media (max-width: 900px) {
+    .moderation-stats > .moderation-stat { flex: 1 1 calc(50% - 8px); justify-content: center; }
+    .moderation-detail-empty { min-height: 180px; }
+}
+
+/* ==========================================================================
+   Support launcher: bottom-right, one quiet pill
+
+   It was a bottom-left bubble with a dark green gradient, on the same corner
+   the mobile action bar occupies. It is a convenience, not a primary action:
+   it moves to the bottom-right (clear of the action bar on a phone), keeps one
+   shape at every width, and reads as part of the site's control language
+   instead of a second, differently-lit product.
+   ========================================================================== */
+
+.helpdesk-launcher,
+body .helpdesk-launcher {
+    left: auto;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    align-items: flex-end;
+}
+
+.helpdesk-launcher-button {
+    min-height: 46px;
+    padding: 0 16px 0 13px;
+    gap: 9px;
+    color: #dcfce9;
+    background: linear-gradient(135deg, #0f1a15, #0c2a1e);
+    border: 1px solid rgb(52 211 153 / 0.3);
+    border-radius: 999px;
+    box-shadow: 0 12px 30px rgb(0 0 0 / 0.38);
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+}
+
+.helpdesk-launcher-button:hover {
+    color: #f0fff7;
+    background: linear-gradient(135deg, #14251d, #0f3a29);
+    border-color: rgb(52 211 153 / 0.55);
+    transform: translateY(-1px);
+}
+
+.helpdesk-launcher-icon {
+    width: 18px;
+    height: 15px;
+    border-radius: 5px;
+}
+
+.helpdesk-launcher-icon::after { background: #0c2a1e; }
+.helpdesk-launcher-button:hover .helpdesk-launcher-icon::after { background: #0f3a29; }
+
+.helpdesk-launcher-live {
+    background: #34d399;
+    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.16);
+}
+
+@media (max-width: 900px) {
+    .helpdesk-launcher,
+    body .helpdesk-launcher {
+        right: max(14px, env(safe-area-inset-right));
+        /* Clears the mobile action bar instead of covering it. */
+        bottom: calc(var(--action-bar-h, 68px) + 14px + env(safe-area-inset-bottom));
+        align-items: flex-end;
+    }
+
+    .helpdesk-launcher-button {
+        position: relative;
+        width: 52px;
+        min-width: 52px;
+        height: 52px;
+        min-height: 52px;
+        padding: 0;
+        gap: 0;
+        border-radius: 50%;
+        justify-content: center;
+    }
+
+    .helpdesk-launcher-label { display: none; }
+
+    .helpdesk-launcher-live {
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        margin: 0;
+    }
+}
+
+/* ==========================================================================
+   Limits: the usage a limit is measured against
+   --------------------------------------------------------------------------
+   The cards were already one surface each, but the today/week figures and their
+   bars floated loose inside them. The usage block is a panel of its own now, the
+   field labels are small caps like the rest of the app's control labels, and the
+   inputs line up with the buttons below them.
+   ========================================================================== */
+
+.limits-usage {
+    gap: 8px;
+    padding: 12px 13px;
+    border: 1px solid #1a2620;
+    border-radius: 13px;
+    background: #0a1310;
+}
+
+.limits-usage-row { font-size: 0.78rem; }
+.limits-bar { margin-bottom: 4px; }
+
+.limits-field > span {
+    color: #93a29a;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.limits-field .st-input {
+    min-height: 42px;
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.limits-card { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.02); }
+.limits-actions { padding-top: 4px; }
+
+/* ==========================================================================
+   Support launcher: one clear button, not a second product
+   --------------------------------------------------------------------------
+   The old bubble was drawn in CSS, so the "chat" read as a rounded rectangle
+   with a notch at small sizes. The launcher now carries a real chat glyph on a
+   mint tile, the pill gets an inner highlight and a deeper shadow, and the whole
+   control keeps the same shape as the rest of the site's buttons.
+   ========================================================================== */
+
+.helpdesk-launcher-button,
+body .helpdesk-launcher-button {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    min-height: 56px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border-radius: 50%;
+    color: #e8fff5;
+    font-size: 0.8rem;
+    font-weight: 750;
+    letter-spacing: 0.01em;
+    background: linear-gradient(135deg, #0a1410 0%, #0d251b 55%, #103a29 100%);
+    border: 1px solid rgb(110 231 183 / 0.34);
+    box-shadow: 0 16px 36px rgb(0 0 0 / 0.46), inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+.helpdesk-launcher-button:hover,
+body .helpdesk-launcher-button:hover {
+    color: #ffffff;
+    border-color: rgb(110 231 183 / 0.62);
+    background: linear-gradient(135deg, #0d1b15 0%, #103023 55%, #14503a 100%);
+    transform: translateY(-2px);
+    box-shadow: 0 20px 42px rgb(0 0 0 / 0.5), 0 0 0 3px rgb(52 211 153 / 0.1);
+}
+
+.helpdesk-launcher .helpdesk-launcher-icon,
+body .helpdesk-launcher .helpdesk-launcher-icon {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 11px;
+    background: linear-gradient(140deg, #d1fae5, #4ade80 48%, #10b981);
+    color: #04130d;
+    box-shadow: 0 6px 16px rgb(16 185 129 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.5);
+}
+
+.helpdesk-launcher .helpdesk-launcher-icon::after,
+body .helpdesk-launcher .helpdesk-launcher-icon::after { display: none; content: none; }
+
+.helpdesk-launcher .helpdesk-launcher-icon svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+}
+
+.helpdesk-launcher-live,
+body .helpdesk-launcher-live {
+    width: 8px;
+    height: 8px;
+    background: #34d399;
+    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.16), 0 0 12px rgb(52 211 153 / 0.6);
+}
+
+@media (max-width: 900px) {
+    .helpdesk-launcher-button,
+    body .helpdesk-launcher-button {
+        width: 54px;
+        min-width: 54px;
+        height: 54px;
+        padding: 0;
+        border-radius: 50%;
+        justify-content: center;
+    }
+
+    .helpdesk-launcher .helpdesk-launcher-icon,
+    body .helpdesk-launcher .helpdesk-launcher-icon {
+        width: 34px;
+        height: 34px;
+        flex-basis: 34px;
+        border-radius: 12px;
+    }
+
+    .helpdesk-launcher-live,
+    body .helpdesk-launcher-live {
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        margin: 0;
+    }
+}

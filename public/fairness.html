@@ -7,28 +7,28 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Learn how Hoodbits provably fair crypto casino works. Verify every bet with server seeds, client seeds, and nonces.">
     <title>Provably Fair | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-11">
-    <link rel="stylesheet" href="/fairness-ui.css?v=20261209-11">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
-    <link rel="icon" href="/favicon.ico?v=20261209-11" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261209-34">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261209-34">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-34">
+    <link rel="icon" href="/favicon.ico?v=20261209-34" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
-    <script src="/clock.js?v=20261209-11" defer></script>
+    <script src="/clock.js?v=20261209-34" defer></script>
     <script src="/session-gate.js" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261209-11" defer></script>
-    <script src="/site-sidebar.js?v=20261209-11" defer></script>
-    <script src="/fairness-core.js?v=20261209-11" defer></script>
-    <script src="/helpdesk.js?v=20261209-11" defer></script>
+    <script src="/app.js?v=20261209-34" defer></script>
+    <script src="/site-sidebar.js?v=20261209-34" defer></script>
+    <script src="/fairness-core.js?v=20261209-34" defer></script>
+    <script src="/helpdesk.js?v=20261209-34" defer></script>
     <script src="/contact.js" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-34">
 </head>
 <body class="has-action-bar" data-page="fairness" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -62,27 +62,6 @@
                                 <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
                                 <p class="account-menu-header-email" id="account-menu-header-email"></p>
                             </div>
-                        </div>
-                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-heading">
-                                <div class="account-menu-level-identity">
-                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
-                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                </div>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
-                            </div>
-                            <div class="account-menu-level-progress-labels">
-                                <span id="account-menu-level-current-label">Level —</span>
-                                <span id="account-menu-level-next-label">Level —</span>
-                            </div>
-                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
-                            </div>
-                            <div class="account-menu-level-meta">
-                                <span id="account-menu-level-progress-copy">— / — XP</span>
-                                <span id="account-menu-level-progress-percent">—% complete</span>
-                            </div>
-                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
                         </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
@@ -148,117 +127,11 @@
                 </div>
                 <a class="fairness-workbench-link" href="/casino/originals">Play a round <span aria-hidden="true">&rarr;</span></a>
             </div>
-            <ol class="fairness-path" aria-label="Three steps to check a round">
-                <li>
-                    <span class="fairness-path-num" aria-hidden="true">1</span>
-                    <div><strong>Load the round</strong><p>Pick one from Recent rounds, or type its number, which is on every bet in your account history.</p></div>
-                </li>
-                <li>
-                    <span class="fairness-path-num" aria-hidden="true">2</span>
-                    <div><strong>Check the proof</strong><p>The outcome is recomputed here from the revealed seed and compared with the round that was booked.</p></div>
-                </li>
-                <li>
-                    <span class="fairness-path-num" aria-hidden="true">3</span>
-                    <div><strong>Share or look it up</strong><p>Every round has a link, so a proof can be checked by anyone, later, without you.</p></div>
-                </li>
             </ol>
             <div id="fairness-verifier-mount"></div>
         </section>
 
-        <section class="fairness-section" aria-labelledby="fairness-games-title">
-            <div class="fairness-section-head">
-                <h2 id="fairness-games-title">How each game is drawn</h2>
-                <p class="fairness-section-lead">The same HMAC stream feeds every game. What changes is how a float becomes a card, a reel, or a roll.</p>
-            </div>
-            <div class="fairness-games-grid">
-                <article class="fairness-game-card">
-                    <h3>Dice</h3>
-                    <p>Roll under target. <code>roll = round(float &times; 100, 2)</code>. Win if <code>roll &lt; target</code>.</p>
-                    <code>multiplier = round(99 / target)</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Coinflip</h3>
-                    <p>Heads if <code>float &lt; 0.5</code>, else Tails. 50/50 chance.</p>
-                    <code>multiplier = 1.98&times;</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Limbo</h3>
-                    <p>Target multiplier. Win if <code>float &lt; 0.99 / target</code>.</p>
-                    <code>multiplier = target</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Crash</h3>
-                    <p>1% instant crash at 1.00&times;. Else <code>crash = max(1, round(0.99 / (1 - float)))</code>.</p>
-                    <code>Auto-cashout wins if &le; crash</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Plinko</h3>
-                    <p>Ball drops through rows. Each peg: <code>float &lt; 0.5</code> = left. Bucket determines multiplier from normalized table.</p>
-                    <code>Rows: 8, 12, or 16</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Slots</h3>
-                    <p>3 weighted reels. Triple pays scaled for 99% RTP. Any pair pays 1.5&times;.</p>
-                    <code>Symbols: 7 weighted icons</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Roulette</h3>
-                    <p>Spin 0&ndash;36. Number (1/37), Color (18/37), Parity (18/37). Zero loses color/parity.</p>
-                    <code>Number: 36.63&times;, Even: 2.04&times;</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Wheel</h3>
-                    <p>16 segments. Base multipliers normalized to 99% RTP.</p>
-                    <code>Segments: 0, 1.5, 0, 2, 0, 1.5, 0, 3, 0, 1.5, 0, 2, 0, 1.5, 0, 10</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Keno</h3>
-                    <p>Pick 1&ndash;10 from 1&ndash;80. 20 drawn without replacement using float stream.</p>
-                    <code>Win if all picks hit. Multiplier = round(0.99 / probability)</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Dragon Tiger</h3>
-                    <p>Single card each from 8-deck shoe. Dragon/Tiger pays even (house-edged), Tie pays ~17&times;.</p>
-                    <code>Tie prob: 3/51. Side prob: 24/51</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Sic Bo</h3>
-                    <p>Three dice. Big/Small (excl. triples), Any Triple, Sum, Single bets.</p>
-                    <code>Big/Small: 2.04&times;. Triple: 31&times;.</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Baccarat</h3>
-                    <p>8-deck, standard third-card rules. Player/Banker/Tie with 8-deck probabilities.</p>
-                    <code>Player: 1.97&times;, Banker: 1.91&times;, Tie: 9.36&times;</code>
-                </article>
-                <article class="fairness-game-card">
-                    <h3>Rock Paper Scissors</h3>
-                    <p>Win pays 1.97&times;, Tie refunds stake (push), Loss loses stake.</p>
-                    <code>P(win)=1/3, P(tie)=1/3, P(lose)=1/3</code>
-                </article>
-            </div>
-        </section>
-
-        <section class="fairness-section" aria-labelledby="fairness-edge-title">
-            <div class="fairness-section-head">
-                <h2 id="fairness-edge-title">The 1% edge</h2>
-                <p class="fairness-section-lead">Payouts are the mathematically fair multiplier multiplied by 0.99, applied the same way to every bet on every game.</p>
-            </div>
-            <div class="fairness-edge">
-                <p>Every game has a <strong>flat 1% house edge</strong>. The expected return to player (RTP) is exactly 99% on every bet, on every game.</p>
-                <p>No hidden fees and no variable edges: the only thing the house takes is that one percent, and it is visible in every multiplier on this page.</p>
-                <div class="edge-formula">
-                    <code>playerPayout = fairMultiplier &times; 0.99</code>
-                </div>
-            </div>
-        </section>
-
-        <section class="fairness-section fairness-cta" aria-labelledby="fairness-cta-title">
-            <h2 id="fairness-cta-title">Play, then check the proof</h2>
-            <p class="fairness-section-lead">Every settled bet appears in the recent rounds list above and in your account history. Open its proof, share the link, or copy the round number and look it up later.</p>
-            <a href="/casino/originals" class="button button-accent button-wide">Play at the casino</a>
-        </section>
-    </main>
+        </main>
 
     <footer class="site-footer">
         <div class="site-footer-brand">

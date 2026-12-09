@@ -478,8 +478,10 @@ function isOurOrigin(locationUrl) {
                     && !menu.containsNft,
                 `${route}: the profile dropdown has consistent links and no NFT item`,
                 JSON.stringify(menu.menuItems));
-                check(menu.progressLabelCount === 3,
-                    `${route}: the dropdown shows current level, dynamic progress, and next level`,
+                // The menu's duplicate level card (and its "All Rewards" row) was removed: the
+                // level is shown once, in the profile tab's card. The menu should carry none.
+                check(menu.progressLabelCount === 0,
+                    `${route}: the dropdown carries no duplicate level card`,
                     JSON.stringify(menu.progressLabelCount));
 
                 // Opening it, because a menu that is present but does not open is the same as
@@ -551,8 +553,9 @@ function isOurOrigin(locationUrl) {
                     await page.evaluate(() => document.getElementById('rewards-trigger')?.click());
                 }
 
-                // The persistent rail and the expanded drawer must form one aligned
-                // navigation surface, and the backdrop must prevent clicks reaching games.
+                // The drawer replaces the rail while it is open: it starts at the left edge,
+                // covers the rail and owns the only close control. The rail must not keep a
+                // second X floating beside the panel.
                 const sidebarExists = await page.evaluate(() => Boolean(
                     document.querySelector('.site-sidebar-trigger')
                     && document.querySelector('#site-sidebar-overlay')
@@ -566,29 +569,39 @@ function isOurOrigin(locationUrl) {
                         const overlay = document.getElementById('site-sidebar-overlay');
                         const panel = document.getElementById('site-sidebar');
                         const rail = document.querySelector('.site-sidebar-rail');
-                        const profile = document.querySelector('.site-sidebar-profile-card');
                         const panelRect = panel.getBoundingClientRect();
                         const railRect = rail.getBoundingClientRect();
                         return {
                             open: !overlay.hidden && overlay.classList.contains('is-open'),
                             bodyLocked: document.body.classList.contains('site-sidebar-open'),
-                            panelStartsAfterRail: Math.abs(panelRect.left - railRect.right) < 1,
+                            panelAtLeftEdge: Math.abs(panelRect.left) < 1,
+                            // The panel spans the rail's column: the rail sits underneath it,
+                            // not beside it.
+                            railCovered: railRect.left >= panelRect.left - 1
+                                && railRect.right <= panelRect.right + 1,
+                            railHidden: getComputedStyle(rail).visibility === 'hidden',
+                            closeButtons: Array.from(document.querySelectorAll('.site-sidebar-close'))
+                                .filter((el) => el.offsetWidth || el.offsetHeight).length,
                             panelFitsViewport: panelRect.right <= window.innerWidth + 1,
-                            profileIsCompact: Boolean(profile && getComputedStyle(profile).flexDirection === 'row'),
-                            profileHasCurrentName: Boolean(profile?.textContent.includes(
-                                document.querySelector('#account-menu-trigger-name, #account-menu-name')
-                                    ?.textContent.trim()
-                            ))
+                            // The drawer is navigation only. The name, level and avatar used to be
+                            // duplicated here from the profile dropdown, which meant two places
+                            // to keep in step and a drawer that opened on an identity card
+                            // instead of the links it exists for.
+                            profileBlocks: document.querySelectorAll(
+                                '.site-sidebar-profile, .site-sidebar-profile-card, .site-sidebar-welcome, .site-sidebar-signin'
+                            ).length,
+                            navLinks: document.querySelectorAll('#site-sidebar-menu .site-sidebar-link').length
                         };
                     });
                     check(sidebar.open && sidebar.bodyLocked,
                         `${route}: opening the navigation drawer locks page scrolling`,
                         JSON.stringify(sidebar));
-                    check(sidebar.panelStartsAfterRail && sidebar.panelFitsViewport,
-                        `${route}: the drawer aligns with the rail and fits the viewport`,
+                    check(sidebar.panelAtLeftEdge && sidebar.railCovered && sidebar.railHidden
+                        && sidebar.closeButtons === 1 && sidebar.panelFitsViewport,
+                        `${route}: the drawer sits at the left edge, covers the rail and has one close button`,
                         JSON.stringify(sidebar));
-                    check(sidebar.profileIsCompact && sidebar.profileHasCurrentName,
-                        `${route}: the drawer profile is compact and uses the signed-in identity`,
+                    check(sidebar.profileBlocks === 0,
+                        `${route}: the drawer is navigation only, with no profile card`,
                         JSON.stringify(sidebar));
                     await page.click('.site-sidebar-backdrop');
                     await new Promise((r) => setTimeout(r, 240));
@@ -607,15 +620,15 @@ function isOurOrigin(locationUrl) {
                         const panel = document.getElementById('site-sidebar').getBoundingClientRect();
                         const rail = document.querySelector('.site-sidebar-rail').getBoundingClientRect();
                         return {
-                            panelStartsAfterRail: Math.abs(panel.left - rail.right) < 1,
+                            panelAtLeftEdge: Math.abs(panel.left) < 1,
                             panelFitsViewport: panel.right <= window.innerWidth + 1,
                             searchFitsPanel: document.querySelector('#site-sidebar-search').getBoundingClientRect().right
                                 <= panel.right + 1
                         };
                     });
-                    check(mobileSidebar.panelStartsAfterRail && mobileSidebar.panelFitsViewport
+                    check(mobileSidebar.panelAtLeftEdge && mobileSidebar.panelFitsViewport
                         && mobileSidebar.searchFitsPanel,
-                    `${route}: the mobile drawer fits beside the navigation rail`,
+                    `${route}: the mobile drawer starts at the left edge and fits the viewport`,
                     JSON.stringify(mobileSidebar));
                     await page.keyboard.press('Escape');
                     await new Promise((r) => setTimeout(r, 240));
@@ -683,14 +696,21 @@ function isOurOrigin(locationUrl) {
                     return {
                         panelRight: panel ? panel.right : null,
                         bellRight: bell ? bell.right : null,
+                        viewport: window.innerWidth,
                         withinViewport: panel ? panel.right <= window.innerWidth + 1 : null
                     };
                 });
                 check(notifications.withinViewport === true,
                     `${route}: the notifications panel opens inside the viewport`,
                     JSON.stringify(notifications));
-                check(Math.abs(notifications.panelRight - notifications.bellRight) < 2,
-                    `${route}: the notifications panel is aligned to the bell that opened it`,
+                // The panel used to be anchored to the bell itself, which put a 352px panel under a
+                // 42px button and, on a phone, started it at a negative left edge. It now hangs
+                // from the right edge of the header, so what is asserted is that it reaches past
+                // the bell to that edge -- still anchored to the control that opened it, without
+                // the overflow.
+                check(notifications.panelRight >= notifications.bellRight
+                    && notifications.panelRight >= notifications.viewport - 24,
+                    `${route}: the notifications panel opens from the bell to the header's right edge`,
                     JSON.stringify(notifications));
                 await page.keyboard.press('Escape');
 
@@ -721,15 +741,19 @@ function isOurOrigin(locationUrl) {
                         '/account: the greeting uses the name the user chose, not their address',
                         JSON.stringify(greeting));
 
+                    // The level lives in one card now: the duplicate card in the account menu and
+                    // its "View VIP Rewards" button were removed, so this asserts the profile card
+                    // and that the retired copy is really gone.
                     const level = await page.evaluate(() => ({
                         level: document.getElementById('profile-level-number')?.textContent,
                         profileProgress: document.getElementById('profile-level-progress-copy')?.textContent,
-                        menuProgress: document.getElementById('account-menu-level-progress-copy')?.textContent
+                        menuCard: !!document.getElementById('account-menu-level-card'),
+                        vipButton: !!document.getElementById('profile-vip-btn')
                     }));
                     check(level.level === '2'
                         && level.profileProgress === '$50.00 / $200.00 wagered'
-                        && level.menuProgress === '$50.00 / $200.00 wagered',
-                        '/account: level progress renders in the profile and account menu',
+                        && !level.menuCard && !level.vipButton,
+                        '/account: level progress renders in the profile card only',
                         JSON.stringify(level));
                 }
             } finally {
@@ -833,6 +857,24 @@ function isOurOrigin(locationUrl) {
                                 if (target) target.click();
                             }, dialog.trigger);
                             await new Promise((r) => setTimeout(r, 400));
+                        }
+
+                        // The help desk opens on its topic list; the compose form appears once a
+                        // topic is picked. Follow the path a reader takes before measuring the
+                        // send button, so the assertion still checks the real primary action.
+                        if (dialog.name === 'help desk') {
+                            const sendVisible = await page.evaluate((submitId) => {
+                                const submit = document.querySelector(`dialog[open] ${submitId}`);
+                                if (!submit) return false;
+                                const rect = submit.getBoundingClientRect();
+                                return rect.width > 0 && rect.height > 0;
+                            }, dialog.submit);
+                            if (!sendVisible) {
+                                await page.evaluate(() => {
+                                    document.querySelector('#support-topic-grid [data-support-topic]')?.click();
+                                });
+                                await new Promise((r) => setTimeout(r, 350));
+                            }
                         }
 
                         const result = await page.evaluate((submitId) => {
@@ -969,12 +1011,28 @@ function isOurOrigin(locationUrl) {
                 // redirected would look correct in the signed-out test above and would send
                 // every signed-in visitor to the sign-in form on every page load.
                 //
+                // The stub token is not signed, so the server's session check answers 401,
+                // and a 401 is a sign-out. Stub the API for this last navigation so the
+                // assertion measures the gate accepting a token rather than the token's
+                // signature.
+                await page.setRequestInterception(true);
+                page.on('request', (request) => {
+                    if (request.url().includes('/api/')) {
+                        request.respond({ status: 200, contentType: 'application/json', body: '{}' });
+                        return;
+                    }
+                    request.continue();
+                });
                 // Navigated to a real origin first: after the Back check the page may be on
                 // `about:blank`, which has no `sessionStorage` at all, and writing to it
                 // throws a SecurityError rather than returning anything.
                 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
                 await page.evaluate((token) => sessionStorage.setItem('hoodbitsCasinoSession', token), STUB_TOKEN);
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
+                // The session gate runs at DOMContentLoaded, so a redirect it decides on can
+                // still be committing when `goto` resolves. Let the document settle first,
+                // otherwise this compares the URL against a navigation in flight.
+                await new Promise((resolve) => setTimeout(resolve, 300));
                 check(new URL(page.url()).pathname === route,
                     `${route}: a visitor with a session is not sent to sign in`,
                     `landed on ${new URL(page.url()).pathname}`);

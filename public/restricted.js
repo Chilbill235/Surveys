@@ -25,6 +25,21 @@
     const country = String(params.get('country') || '').toUpperCase();
     const region = String(params.get('region') || '').toUpperCase();
 
+    /*
+     * Only a refusal can land here.
+     *
+     * `geoGuard` forwards a blocked request with the code, country and region it refused on;
+     * a bare /restricted has no refusal behind it, and used to render a "this region is not
+     * served" page to anyone who typed the URL -- a page that could then be read as an
+     * official decision about the visitor rather than a notice for someone who was actually
+     * blocked. A direct visit goes home (and if this network really is blocked, geoGuard
+     * puts the refusal back in the URL and the page is legitimately reachable).
+     */
+    if (!code) {
+        window.location.replace('/');
+        return;
+    }
+
     const countryEl = $('restricted-country');
     const regionEl = $('restricted-region');
     const reasonEl = $('restricted-reason');

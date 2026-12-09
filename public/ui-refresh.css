@@ -9,8 +9,8 @@
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.7fr);
-    min-height: 380px;
-    margin: 0 0 20px;
+    min-height: 320px;
+    margin: 0 0 18px;
     border: 1px solid rgb(110 231 183 / 0.18);
     border-radius: 24px;
     overflow: hidden;
@@ -45,8 +45,8 @@
     position: relative;
     z-index: 2;
     align-self: center;
-    padding: clamp(28px, 4vw, 58px);
-    max-width: 760px;
+    padding: clamp(22px, 3vw, 40px);
+    max-width: 680px;
 }
 
 .hb-hero-eyebrow {
@@ -79,8 +79,8 @@
     margin: 0;
     color: #f8fafc;
     font-family: var(--font-display, system-ui, sans-serif);
-    font-size: clamp(2.6rem, 5.2vw, 4.6rem);
-    line-height: 0.92;
+    font-size: clamp(2rem, 3.6vw, 3.25rem);
+    line-height: 0.98;
     letter-spacing: -0.055em;
     text-wrap: balance;
 }
@@ -95,9 +95,9 @@
 
 .hb-hero-lead {
     max-width: 53ch;
-    margin: 18px 0 0;
+    margin: 14px 0 0;
     color: #c7d2d0;
-    font-size: clamp(0.95rem, 1.1vw, 1.06rem);
+    font-size: clamp(0.9rem, 1vw, 0.98rem);
     line-height: 1.65;
 }
 
@@ -105,8 +105,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-top: 26px;
+    gap: 10px;
+    margin-top: 20px;
 }
 
 .hb-hero-cta {
@@ -185,7 +185,7 @@
 .hb-hero-orbit {
     position: relative;
     z-index: 1;
-    min-height: 260px;
+    min-height: 205px;
     pointer-events: none;
 }
 
@@ -193,8 +193,8 @@
     position: absolute;
     display: grid;
     place-items: center;
-    width: 104px;
-    height: 146px;
+    width: 90px;
+    height: 126px;
     border-radius: 12px;
     background: linear-gradient(150deg, #f8fafc, #cbd5e1);
     border: 1px solid #fff;
@@ -344,14 +344,17 @@ body[data-page="casino"] .casino-carousel-controls { display: none; }
 }
 
 @media (max-width: 780px) {
-    body[data-page="casino"] .casino-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    /* Five across, not four. Four columns at this width made every card 173px wide and
+       242px tall, so a laptop window showed three and a half games and nothing else --
+       the whole page read as zoomed in. */
+    body[data-page="casino"] .casino-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .hb-hero { grid-template-columns: 1fr; min-height: 0; }
     .hb-hero-orbit { display: none; }
     .hb-hero-bg { background-position: 64% center; }
 }
 
 @media (max-width: 600px) {
-    body[data-page="casino"] .casino-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    body[data-page="casino"] .casino-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
     .casino-tile-name { font-size: 0.64rem; min-height: 29px; bottom: 13px; padding: 0 3px 2px; letter-spacing: -0.05em; }
     .hb-hero-inner { padding: 26px 20px 24px; }
     .hb-hero-eyebrow { display: block; font-size: 0.6rem; line-height: 1.8; letter-spacing: 0.1em; }
@@ -361,6 +364,12 @@ body[data-page="casino"] .casino-carousel-controls { display: none; }
     .hb-hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; margin-top: 24px; }
     .hb-hero-cta, .hb-hero-secondary { width: 100%; justify-content: center; }
     .casino-originals-count { display: none; }
+}
+
+/* Three across only on the narrowest phones: four columns at 440px put a game
+   name under a card narrower than the name itself. */
+@media (max-width: 440px) {
+    body[data-page="casino"] .casino-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ==========================================================================
@@ -977,12 +986,12 @@ body[data-casino-home="true"] .site-footer {
 
 /* Hero: trimmed, not redesigned. At 632px it used 70% of a laptop screen before
    a single game was visible, and the phone version was taller still. */
-body[data-casino-home="true"] .hb-hero { min-height: 360px; }
-body[data-casino-home="true"] .hb-hero-inner { padding: clamp(26px, 3.4vw, 46px); }
-body[data-casino-home="true"] .hb-hero h1 { font-size: clamp(2.4rem, 4.7vw, 4.2rem); }
-body[data-casino-home="true"] .hb-hero-lead { margin-top: 16px; }
-body[data-casino-home="true"] .hb-hero-actions { margin-top: 22px; }
-body[data-casino-home="true"] .hb-hero-stats { margin-top: 24px; padding-top: 14px; }
+body[data-casino-home="true"] .hb-hero { min-height: 300px; }
+body[data-casino-home="true"] .hb-hero-inner { padding: clamp(20px, 2.6vw, 32px); }
+body[data-casino-home="true"] .hb-hero h1 { font-size: clamp(1.85rem, 3.2vw, 2.75rem); }
+body[data-casino-home="true"] .hb-hero-lead { margin-top: 12px; }
+body[data-casino-home="true"] .hb-hero-actions { margin-top: 18px; }
+body[data-casino-home="true"] .hb-hero-stats { margin-top: 18px; padding-top: 12px; }
 
 @media (max-width: 900px) {
     /* One gutter for the whole page, on the element that holds the sections. */
@@ -3593,3 +3602,1305 @@ body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(7) { transition-d
     .cashier-withdraw-wallet-chip span { flex: 1 1 auto; }
 }
 
+
+/* ==========================================================================
+   Tip panel: one compact form instead of four stacked sections
+
+   The tip tab had a full-width section for the username, another for the
+   amount, a separate row of quick amounts and a submit block, each with its own
+   padding and a 14px gap between them. On a 680px dialog that read as a form
+   stretched over three screens' worth of rhythm for three fields. The sections
+   are tighter, the quick amounts sit directly under the amount field, and the
+   whole form has one column width so nothing floats apart.
+   ========================================================================== */
+
+#cashier-panel-tip #cashier-tip-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 2px 0 6px;
+}
+
+#cashier-panel-tip .cashier-section {
+    gap: 6px;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 13px;
+}
+
+#cashier-panel-tip .cashier-field-label { margin-bottom: 1px; }
+
+#cashier-panel-tip .cashier-field-hint {
+    margin: 1px 0 0;
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+
+#cashier-panel-tip .cashier-amount-header { gap: 8px; }
+#cashier-panel-tip .cashier-amount-input-wrapper { margin-top: 1px; }
+
+#cashier-panel-tip .cashier-quick-amounts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+
+#cashier-panel-tip .cashier-quick-amount-btn {
+    min-height: 38px;
+    padding: 6px 4px;
+    font-size: 0.8rem;
+}
+
+#cashier-panel-tip .cashier-submit-section {
+    margin: 2px 0 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+#cashier-panel-tip .cashier-submit-btn { min-height: 46px; }
+
+@media (max-width: 560px) {
+    #cashier-panel-tip #cashier-tip-form { gap: 8px; padding-bottom: 2px; }
+    #cashier-panel-tip .cashier-section { padding: 11px 12px; border-radius: 12px; }
+    #cashier-panel-tip .cashier-field-hint { font-size: 0.7rem; }
+    #cashier-panel-tip .cashier-quick-amounts { gap: 6px; }
+    #cashier-panel-tip .cashier-submit-btn { min-height: 44px; }
+}
+
+/* ==========================================================================
+   Casino tools: its own account tab
+
+   The same cards used to sit under the History tab, below a paginated table.
+   They are a destination now, so the tab draws them as a page: a heading row,
+   a two-column grid, and stat tiles that read at a glance.
+   ========================================================================== */
+
+.account-tools-shell { padding: 2px 0 10px; }
+.account-tools-shell .account-casino-tools { margin: 0; }
+
+.account-tools-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+.account-tools-head .eyebrow { margin-bottom: 4px; }
+.account-tools-head h2 { margin: 0; font-size: clamp(1.3rem, 2vw, 1.65rem); }
+
+.account-tools-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+}
+
+.account-tools-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    border-radius: 15px;
+    background: #0c1210;
+    border: 1px solid #1d2822;
+}
+
+.account-tools-card h3 {
+    margin: 0;
+    color: #93a29a;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.account-tools-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+    margin: 0;
+}
+
+.account-tools-stats > div {
+    min-width: 0;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: #101a15;
+    border: 1px solid #1b2a22;
+}
+
+.account-tools-stats dt {
+    color: #8b9a92;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.account-tools-stats dd {
+    margin: 3px 0 0;
+    overflow: hidden;
+    color: #f1f8f4;
+    font-size: 0.9rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+}
+
+.account-tools-facts { display: grid; gap: 7px; margin: 0; }
+
+.account-tools-facts > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid #18211c;
+    font-size: 0.8rem;
+}
+
+.account-tools-facts > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.account-tools-facts dt { color: #8b9a92; }
+
+.account-tools-facts dd {
+    margin: 0;
+    color: #eef6f1;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+.account-tools-card-feed .account-tools-feed { display: grid; gap: 6px; min-height: 96px; }
+
+@media (max-width: 860px) {
+    .account-tools-grid { grid-template-columns: minmax(0, 1fr); }
+    .account-tools-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
+   Withdrawal confirmation code
+
+   One field, six digits, read as one thing. The input is a centred numeric box
+   with spaced glyphs and the two email buttons share a row beneath it, instead
+   of a plain text input with two full-width buttons under it.
+   ========================================================================== */
+
+.cashier-confirm-code {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 14px;
+    background: #0d1411;
+    border: 1px solid #1d2a23;
+    border-radius: 14px;
+}
+
+.cashier-confirm-code .cashier-field-label,
+.cashier-confirm-code .cashier-field-input,
+.cashier-confirm-code .cashier-field-hint { grid-column: 1 / -1; }
+
+.cashier-confirm-code .cashier-field-label { margin: 0; }
+
+#cashier-withdraw-code.cashier-code-input {
+    height: 54px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font-family: var(--font-numeric);
+    font-size: 1.45rem;
+    font-weight: 800;
+    letter-spacing: 0.42em;
+    text-align: center;
+    text-indent: 0.42em;
+}
+
+#cashier-withdraw-code.cashier-code-input::placeholder {
+    color: #43514a;
+    letter-spacing: 0.42em;
+}
+
+.cashier-confirm-code .cashier-btn { min-height: 40px; }
+
+@media (max-width: 560px) {
+    #cashier-withdraw-code.cashier-code-input { height: 50px; font-size: 1.25rem; }
+}
+
+/* ==========================================================================
+   Moderation: the queue's counters as one row of filter cards
+   ========================================================================== */
+
+.moderation-shell { display: grid; gap: 15px; }
+.moderation-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+
+.moderation-stat {
+    display: grid;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: #0c1210;
+    border: 1px solid #1d2822;
+    text-align: left;
+}
+
+.moderation-stat strong { font-size: 1.12rem; }
+
+@media (max-width: 860px) {
+    .moderation-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
+   Deposit in flight: one progress line across the wallet
+
+   A pending deposit had a sentence and nothing else, so for the several minutes
+   the provider takes there was no sign the wallet was doing anything. The line
+   marks the whole surface it is drawn on -- cashier panel and balance panel --
+   and it is open-ended because the provider never quotes a confirmation time:
+   it eases toward 88% while waiting, holds while the network confirms, and
+   completes when the credit lands. It is a hairline, so it never covers a
+   control, and it respects reduced motion.
+   ========================================================================== */
+
+/* The balance panel is already absolutely positioned; giving it a position here
+   would move it into the header flow, so only the cashier panel needs one. */
+.cashier-panel { position: relative; }
+
+.cashier-progress {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 6;
+    height: 3px;
+    overflow: hidden;
+    background: rgb(255 255 255 / 0.06);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease;
+}
+
+.cashier-progress > span {
+    display: block;
+    width: 4%;
+    height: 100%;
+    background: linear-gradient(90deg, #22c55e, #6ee7b7);
+    box-shadow: 0 0 12px rgb(52 211 153 / 0.55);
+    transition: width 600ms ease;
+}
+
+.cashier-panel[data-deposit-state="waiting"] .cashier-progress,
+.cashier-panel[data-deposit-state="confirming"] .cashier-progress,
+.cashier-panel[data-deposit-state="credited"] .cashier-progress,
+.balance-panel[data-deposit-state="waiting"] .cashier-progress,
+.balance-panel[data-deposit-state="confirming"] .cashier-progress,
+.balance-panel[data-deposit-state="credited"] .cashier-progress { opacity: 1; }
+
+@keyframes deposit-wait {
+    from { width: 4%; }
+    to { width: 88%; }
+}
+
+.cashier-panel[data-deposit-state="waiting"] .cashier-progress > span,
+.balance-panel[data-deposit-state="waiting"] .cashier-progress > span {
+    animation: deposit-wait 120s cubic-bezier(0.12, 0.72, 0.2, 1) forwards;
+}
+
+.cashier-panel[data-deposit-state="confirming"] .cashier-progress > span,
+.balance-panel[data-deposit-state="confirming"] .cashier-progress > span {
+    animation: none;
+    width: 94%;
+    transition: width 900ms ease;
+}
+
+.cashier-panel[data-deposit-state="credited"] .cashier-progress > span,
+.balance-panel[data-deposit-state="credited"] .cashier-progress > span {
+    animation: none;
+    width: 100%;
+    background: linear-gradient(90deg, #4ade80, #a7f3d0);
+    transition: width 420ms ease;
+}
+
+/* Also stop the spinner-like crawl for readers who asked for less motion: the
+   line still marks the wait, it just does not travel. */
+@media (prefers-reduced-motion: reduce) {
+    .cashier-panel[data-deposit-state="waiting"] .cashier-progress > span,
+    .balance-panel[data-deposit-state="waiting"] .cashier-progress > span {
+        animation: none;
+        width: 60%;
+    }
+}
+
+/* ==========================================================================
+   Verify: the location picker, and the phone layout
+
+   Country of residence is a 250-option list, so the common ones are grouped at
+   the top (kyc.js) and the field gets a real chevron instead of two clipped
+   gradients. On a phone the page hero is centred, the form stays left-aligned
+   for readability, and every control is a full-width thumb target.
+   ========================================================================== */
+
+.kyc-select {
+    min-height: 48px;
+    padding-right: 44px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238da195' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 14px center;
+    background-size: 15px;
+    background-repeat: no-repeat;
+}
+
+.kyc-select optgroup {
+    color: #8da195;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.kyc-select option {
+    color: #f1f7f3;
+    background: #060e0a;
+}
+
+.kyc-field-hint { display: block; }
+
+@media (max-width: 620px) {
+    .kyc-v2-intro {
+        justify-items: center;
+        text-align: center;
+    }
+
+    .kyc-v2-age { text-align: left; }
+    .kyc-v2-panel { text-align: left; }
+    .kyc-v2-actions { text-align: center; }
+    .kyc-v2-provider { margin-inline: auto; }
+
+    .kyc-v2-panel .kyc-input,
+    .kyc-v2-panel .kyc-select { min-height: 52px; font-size: 0.95rem; }
+
+    .kyc-field-grid { gap: 14px; }
+    .kyc-form { gap: 16px; }
+}
+
+/* ==========================================================================
+   Profile level card: the one level readout on the page, sized to lead it
+
+   The account menu carried a second, smaller level card and a "View VIP
+   Rewards" button that only reopened the rewards route. Both are gone; the
+   profile card is the single place the level lives, and it now reads as the
+   header of the tab instead of a strip above the stats.
+   ========================================================================== */
+
+.profile-level-card .account-level-card {
+    padding: clamp(22px, 3vw, 32px);
+    border-radius: 26px;
+}
+
+.profile-level-card .account-level-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: clamp(16px, 2vw, 24px);
+}
+
+.profile-level-card .account-level-medallion {
+    width: clamp(80px, 10vw, 100px);
+    height: clamp(80px, 10vw, 100px);
+    border-radius: 30px;
+}
+
+.profile-level-card .account-level-emoji { font-size: clamp(1.9rem, 2.6vw, 2.4rem); }
+
+.profile-level-card .account-level-number {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 1rem;
+    border-width: 3px;
+}
+
+.profile-level-card .account-level-title {
+    font-size: clamp(1.7rem, 2.6vw, 2.25rem);
+    letter-spacing: -0.03em;
+}
+
+.profile-level-card .account-level-tier {
+    margin-top: 2px;
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.profile-level-card .account-level-progress { margin-top: 24px; }
+
+.profile-level-card .account-level-progress-labels {
+    margin-bottom: 10px;
+    font-size: 0.88rem;
+    font-weight: 650;
+}
+
+.profile-level-card .account-level-progress-meta {
+    margin-top: 10px;
+    font-size: 0.82rem;
+}
+
+.profile-level-card .account-level-bar {
+    height: 12px;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.profile-level-card .account-level-fill {
+    height: 100%;
+    border-radius: inherit;
+    transition: width 0.6s var(--ease);
+}
+
+@media (max-width: 620px) {
+    .profile-level-card .account-level-card { padding: 20px 16px; border-radius: 20px; }
+    .profile-level-card .account-level-head { gap: 14px; }
+    .profile-level-card .account-level-medallion { width: 76px; height: 76px; border-radius: 24px; }
+    .profile-level-card .account-level-title { font-size: 1.55rem; }
+    .profile-level-card .account-level-progress { margin-top: 18px; }
+}
+
+/* ==========================================================================
+   Cross the Road: the traffic scene
+
+   The old board was a row of ten columns with a runner sliding across it, so
+   the "road" never looked like a road and the only car in existence was the one
+   that hit you. This is a top-down crossing: ten lanes with traffic running both
+   ways, a chicken on the near verge, and the multiplier of every lane printed on
+   its edge. The scene is static art plus CSS animation -- the lane outcomes are
+   still the server's.
+   ========================================================================== */
+
+.cr2 {
+    position: relative;
+    display: grid;
+    gap: 12px;
+    width: 100%;
+    padding: clamp(10px, 1.6vw, 16px);
+    border: 1px solid rgb(251 191 36 / 0.18);
+    border-radius: 20px;
+    background:
+        radial-gradient(34rem 18rem at 50% -10%, rgb(251 191 36 / 0.09), transparent 62%),
+        linear-gradient(160deg, #0a1119, #070b12);
+    overflow: hidden;
+}
+
+.cr2-hud {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.cr2-mode {
+    padding: 6px 11px;
+    border: 1px solid rgb(251 191 36 / 0.32);
+    border-radius: 999px;
+    background: rgb(251 191 36 / 0.1);
+    color: #fcd34d;
+    font-size: 0.66rem;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.cr2-metrics {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.cr2-metric {
+    display: grid;
+    gap: 2px;
+    min-width: 106px;
+    padding: 7px 12px;
+    border: 1px solid rgb(255 255 255 / 0.08);
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.035);
+}
+
+.cr2-metric span {
+    color: #8294a0;
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.cr2-metric strong {
+    color: #f8fafc;
+    font-family: var(--font-numeric, system-ui, sans-serif);
+    font-size: 1.12rem;
+    font-weight: 900;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    transition: color 0.2s var(--ease);
+}
+
+.cr2-metric.is-cash strong { color: #fbbf24; }
+.cr2.is-win .cr2-metric.is-cash strong { color: #6ee7b7; }
+.cr2.is-bust .cr2-metric strong { color: #fca5a5; }
+
+.cr2-scene {
+    position: relative;
+    height: clamp(300px, 42vw, 430px);
+    border: 1px solid rgb(255 255 255 / 0.07);
+    border-radius: 16px;
+    background: linear-gradient(180deg, #0e1a27, #0a1119);
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.cr2.is-bust .cr2-scene { animation: cr-shake 0.48s ease-in-out; }
+
+.cr2-verge.is-start {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 1;
+    height: 9%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        repeating-linear-gradient(90deg, rgb(255 255 255 / 0.06) 0 2px, transparent 2px 14px),
+        linear-gradient(180deg, #14532d, #052e16);
+    border-top: 2px solid rgb(110 231 183 / 0.35);
+}
+
+.cr2-verge.is-start span {
+    color: rgb(167 243 208 / 0.65);
+    font-size: 0.56rem;
+    font-weight: 900;
+    letter-spacing: 0.3em;
+}
+
+.cr2-road {
+    position: absolute;
+    inset: 8% 0 9% 0;
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.cr2-lane {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    border-top: 1px dashed rgb(255 255 255 / 0.14);
+    background: #131c28;
+    transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+
+.cr2-lane:nth-child(even) { background: #111a24; }
+
+.cr2-lane-mult {
+    position: absolute;
+    top: 50%;
+    left: 6px;
+    z-index: 3;
+    padding: 1px 6px;
+    border: 1px solid rgb(148 163 184 / 0.22);
+    border-radius: 5px;
+    background: rgb(6 12 18 / 0.72);
+    color: #94a3b8;
+    font-family: var(--font-numeric, system-ui, sans-serif);
+    font-size: clamp(0.5rem, 0.82vw, 0.62rem);
+    font-weight: 900;
+    line-height: 1.4;
+    transform: translateY(-50%);
+    font-variant-numeric: tabular-nums;
+}
+
+.cr2-lane.is-next {
+    background: linear-gradient(90deg, rgb(251 191 36 / 0.2), rgb(251 191 36 / 0.03));
+    box-shadow: inset 0 0 22px rgb(251 191 36 / 0.14);
+}
+
+.cr2-lane.is-next .cr2-lane-mult {
+    border-color: rgb(251 191 36 / 0.5);
+    color: #fcd34d;
+}
+
+.cr2-lane.is-safe { background: linear-gradient(90deg, rgb(16 185 129 / 0.22), rgb(16 185 129 / 0.03)); }
+.cr2-lane.is-safe .cr2-lane-mult { border-color: rgb(110 231 183 / 0.45); color: #6ee7b7; }
+
+.cr2-lane.is-hazard { background: linear-gradient(90deg, rgb(239 68 68 / 0.32), rgb(239 68 68 / 0.05)); }
+.cr2-lane.is-hazard .cr2-lane-mult { border-color: rgb(248 113 113 / 0.55); color: #fca5a5; }
+
+.cr2-traffic { position: absolute; inset: 0; z-index: 2; }
+
+.cr2-car {
+    position: absolute;
+    top: 50%;
+    left: -16%;
+    width: clamp(30px, 4.6vw, 48px);
+    height: 56%;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #f87171, #b91c1c);
+    box-shadow: 0 4px 10px rgb(0 0 0 / 0.45), inset 0 2px 0 rgb(255 255 255 / 0.22);
+    transform: translateY(-50%);
+    animation: cr2-drive var(--t, 3s) linear var(--d, 0s) infinite;
+    will-change: left;
+}
+
+.cr2-car::before {
+    position: absolute;
+    inset: 16% 22% auto;
+    height: 26%;
+    border-radius: 3px;
+    background: #0b1220;
+    opacity: 0.82;
+    content: '';
+}
+
+.cr2-car::after {
+    position: absolute;
+    inset: auto 26% 14%;
+    height: 16%;
+    border-radius: 2px;
+    background: rgb(255 255 255 / 0.35);
+    content: '';
+}
+
+.cr2-lane:nth-child(3n + 2) .cr2-car { background: linear-gradient(180deg, #60a5fa, #1d4ed8); }
+.cr2-lane:nth-child(3n + 3) .cr2-car { background: linear-gradient(180deg, #fbbf24, #b45309); }
+
+.cr2-car.is-rev { animation-direction: reverse; }
+
+.cr2.is-stop .cr2-car { animation-play-state: paused; }
+
+@keyframes cr2-drive {
+    from { left: -16%; }
+    to { left: 112%; }
+}
+
+.cr2-chicken {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: 0;
+    width: clamp(38px, 5vw, 54px);
+    height: clamp(38px, 5vw, 54px);
+    transform: translate(-50%, 50%);
+    transition: bottom 0.34s cubic-bezier(0.34, 1.3, 0.64, 1);
+    filter: drop-shadow(0 10px 14px rgb(0 0 0 / 0.5));
+    will-change: bottom;
+}
+
+.cr2-chicken svg { display: block; width: 100%; height: 100%; }
+
+.cr2-chicken.is-hop { animation: cr2-hop 0.36s var(--ease); }
+
+@keyframes cr2-hop {
+    0%, 100% { transform: translate(-50%, 50%) scale(1, 1); }
+    40% { transform: translate(-50%, 26%) scale(1.08, 0.92); }
+    72% { transform: translate(-50%, 58%) scale(0.96, 1.05); }
+}
+
+.cr2-chicken.is-safe-hop { animation: cr2-cheer 0.6s var(--ease); }
+
+@keyframes cr2-cheer {
+    0%, 100% { transform: translate(-50%, 50%) rotate(0); }
+    30% { transform: translate(-50%, 22%) rotate(-8deg) scale(1.08); }
+    60% { transform: translate(-50%, 44%) rotate(7deg) scale(1.04); }
+}
+
+.cr2-chicken.is-hit { animation: cr2-hit 0.6s ease both; }
+
+@keyframes cr2-hit {
+    0%, 100% { transform: translate(-50%, 50%) rotate(0); opacity: 1; }
+    30% { transform: translate(-64%, 34%) rotate(-28deg) scale(0.94); opacity: 0.9; }
+    65% { transform: translate(-42%, 62%) rotate(16deg) scale(0.98); }
+}
+
+.cr2-hitcar {
+    position: absolute;
+    z-index: 6;
+    left: 50%;
+    bottom: 0;
+    height: clamp(52px, 9vw, 78px);
+    width: auto;
+    opacity: 0;
+    transform: translate(-50%, 50%) rotate(8deg) scale(0.9);
+    filter: drop-shadow(0 12px 16px rgb(0 0 0 / 0.55));
+}
+
+.cr2-hitcar svg { display: block; height: 100%; width: auto; }
+
+.cr2-hitcar.is-shown { opacity: 1; animation: cr2-crash 0.46s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+
+@keyframes cr2-crash {
+    0% { transform: translate(-160%, 50%) rotate(0) scale(0.9); }
+    70% { transform: translate(-46%, 50%) rotate(10deg) scale(1.04); }
+    100% { transform: translate(-50%, 50%) rotate(8deg) scale(1); }
+}
+
+.cr2-stamp {
+    position: absolute;
+    top: 46%;
+    left: 50%;
+    z-index: 7;
+    padding: 5px 13px;
+    border: 3px solid #ef4444;
+    border-radius: 10px;
+    color: #fca5a5;
+    font-size: clamp(1rem, 2vw, 1.35rem);
+    font-weight: 900;
+    letter-spacing: 0.22em;
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-9deg) scale(0.7);
+    transition: opacity 0.2s var(--ease), transform 0.28s cubic-bezier(0.3, 1.6, 0.6, 1);
+    pointer-events: none;
+}
+
+.cr2-stamp.is-shown { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1); }
+
+.cr2.is-win .cr2-scene { box-shadow: inset 0 0 60px rgb(16 185 129 / 0.22); }
+
+.cr2-caption {
+    margin: 0 2px;
+    min-height: 1.2em;
+    color: #a7b5bd;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.cr2.is-win .cr2-caption { color: #6ee7b7; }
+.cr2.is-bust .cr2-caption { color: #fca5a5; }
+
+.cr2-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.cr2-auto {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid rgb(255 255 255 / 0.09);
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.03);
+}
+
+.cr2-auto-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #a7b5bd;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cr2-auto-label input { accent-color: #34d399; width: 15px; height: 15px; }
+
+.cr2-auto-input { display: inline-flex; align-items: center; gap: 3px; }
+
+.cr2-auto-input input {
+    width: 62px;
+    min-height: 32px;
+    padding: 0 4px;
+    border: 1px solid #22352b;
+    border-radius: 8px;
+    background: #060d14;
+    color: #f8fafc;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 800;
+    text-align: center;
+    outline: 0;
+}
+
+.cr2-auto-input input:focus { border-color: #34d399; box-shadow: 0 0 0 3px rgb(52 211 153 / 0.16); }
+.cr2-auto-input em { color: #64748b; font-style: normal; font-weight: 800; font-size: 0.72rem; }
+
+.cr2-actions { display: flex; gap: 8px; flex: 1 1 260px; }
+
+.cr2-btn {
+    flex: 1 1 0;
+    min-height: 48px;
+    padding: 6px 14px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    border: 0;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 0.92rem;
+    font-weight: 900;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: transform 0.12s var(--ease), filter 0.12s var(--ease), opacity 0.12s var(--ease);
+}
+
+.cr2-btn small { font-size: 0.64rem; font-weight: 800; opacity: 0.75; }
+.cr2-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.05); }
+.cr2-btn:active:not(:disabled) { transform: translateY(0); }
+.cr2-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+.cr2-cross { background: linear-gradient(135deg, #fcd34d, #f59e0b); color: #1a1203; }
+.cr2-cash { background: linear-gradient(135deg, #6ee7b7, #10b981); color: #04130d; }
+.cr2.is-win .cr2-cash { background: linear-gradient(135deg, #a7f3d0, #34d399); }
+
+.cr2-keys {
+    margin: 0;
+    color: #64748b;
+    font-size: 0.66rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.cr2-keys kbd {
+    padding: 1px 5px;
+    border: 1px solid rgb(148 163 184 / 0.3);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 0.04);
+    color: #94a3b8;
+    font: inherit;
+    font-size: 0.62rem;
+    font-weight: 800;
+}
+
+@media (max-width: 720px) {
+    .cr2 { padding: 10px; border-radius: 16px; gap: 10px; }
+    .cr2-scene { height: clamp(280px, 62vw, 360px); }
+    .cr2-metrics { width: 100%; margin-left: 0; }
+    .cr2-metric { flex: 1; min-width: 0; }
+    .cr2-lane-mult { font-size: 0.5rem; padding: 0 4px; left: 4px; }
+    .cr2-controls { gap: 8px; }
+    .cr2-auto { order: 2; }
+    .cr2-actions { order: 1; flex-basis: 100%; }
+    .cr2-btn { min-height: 52px; }
+    .cr2-keys { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cr2-car { animation: none; left: 30%; }
+    .cr2-lane:nth-child(even) .cr2-car { left: 62%; }
+    .cr2-chicken,
+    .cr2-hitcar,
+    .cr2-stamp { transition: none; }
+}
+/* ==========================================================================
+   Chip rack: choose the denomination, then place it
+   --------------------------------------------------------------------------
+   The bet box answered "how much" with a number, which is fine for one stake
+   and wrong for a table: roulette players think in chips. Every game now carries
+   the same rack, and on the roulette board the chosen chip is the amount a click
+   puts down. Colours are the usual casino denominations, so the same chip means
+   the same money on every table.
+   ========================================================================== */
+
+.casino-chip-caption {
+    margin: 6px 0 -4px;
+    color: #8294a0;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.casino-chip-rack {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 10px 2px 2px;
+}
+
+.poker-chip {
+    --chip: #e2e8f0;
+    --chip-ink: #0f172a;
+    position: relative;
+    width: 50px;
+    height: 50px;
+    flex: 0 0 50px;
+    display: grid;
+    place-items: center;
+    border: 3px dashed rgb(255 255 255 / 0.62);
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 34%, #ffffff, var(--chip) 56%, color-mix(in srgb, var(--chip) 72%, #000) 100%);
+    color: var(--chip-ink);
+    box-shadow: 0 7px 16px rgb(0 0 0 / 0.4), inset 0 0 0 4px rgb(0 0 0 / 0.12);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: transform 0.14s var(--ease), box-shadow 0.14s var(--ease), filter 0.14s var(--ease);
+}
+
+.poker-chip::after {
+    position: absolute;
+    inset: 8px;
+    border: 1px solid rgb(0 0 0 / 0.16);
+    border-radius: 50%;
+    content: '';
+    pointer-events: none;
+}
+
+.poker-chip span { position: relative; z-index: 1; }
+
+.poker-chip:hover { transform: translateY(-2px); filter: brightness(1.05); }
+.poker-chip:active { transform: translateY(0); }
+
+.poker-chip:focus-visible {
+    outline: 2px solid #fbbf24;
+    outline-offset: 3px;
+}
+
+.poker-chip.is-on {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 22px rgb(0 0 0 / 0.45), 0 0 0 3px #fbbf24, inset 0 0 0 4px rgb(0 0 0 / 0.12);
+}
+
+.poker-chip[data-chip-value="0.5"] { --chip: #93c5fd; --chip-ink: #082f49; }
+.poker-chip[data-chip-value="1"] { --chip: #e5e7eb; --chip-ink: #0f172a; }
+.poker-chip[data-chip-value="5"] { --chip: #f87171; --chip-ink: #450a0a; }
+.poker-chip[data-chip-value="25"] { --chip: #34d399; --chip-ink: #022c22; }
+.poker-chip[data-chip-value="100"] { --chip: #334155; --chip-ink: #f8fafc; border-color: rgb(255 255 255 / 0.4); }
+.poker-chip[data-chip-value="500"] { --chip: #a78bfa; --chip-ink: #2e1065; }
+
+@media (max-width: 620px) {
+    .casino-chip-rack {
+        gap: 7px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        scrollbar-width: thin;
+    }
+    .poker-chip { width: 45px; height: 45px; flex-basis: 45px; font-size: 0.74rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poker-chip { transition: none; }
+}
+
+/* ==========================================================================
+   Verify: a decision fills the page
+   --------------------------------------------------------------------------
+   While there is something to do the page is a question with the steps beside
+   it. Once the account is verified, pending or rejected there is no question
+   left, and the two-column shell left the outcome sitting in half a page while
+   the other half still advertised signing up. Those states are one centred
+   panel now.
+   ========================================================================== */
+
+.kyc-v2-shell.is-result {
+    grid-template-columns: minmax(0, 680px);
+    justify-content: center;
+    gap: 0;
+}
+
+.kyc-v2-shell.is-result .kyc-v2-intro { display: none; }
+
+.kyc-v2-shell.is-result .kyc-v2-panel {
+    box-shadow: 0 30px 80px rgb(0 0 0 / 0.38), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+.kyc-summary-row dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+    .kyc-v2-shell.is-result { width: calc(100% - 24px); }
+}
+
+/* ==========================================================================
+   Banned and restricted: a closed account is a full-page answer
+   ========================================================================== */
+
+.banned-shell,
+.restricted-shell {
+    align-content: center;
+    min-height: calc(100dvh - 190px);
+}
+
+.restricted-shell { display: grid; }
+
+@media (max-width: 620px) {
+    .banned-actions,
+    .restricted-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .banned-actions .button,
+    .restricted-actions .button {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .banned-reason-head { flex-direction: column; }
+    .banned-status-pill { align-self: flex-start; }
+}
+
+/* The banned card kept the 420px cap it had as a modal overlay, so on a full page
+   it sat left-aligned inside an 800px shell with a centred hero above it. */
+.banned-shell > .banned-card {
+    width: 100%;
+    max-width: 720px;
+    margin-inline: auto;
+}
+/* ==========================================================================
+   Limits: one screen, not three
+
+   The three limit cards were each padded like a landing page, so setting a
+   limit meant scrolling past the card you had already read to find the button
+   that saves it. Everything is tighter, the session row is a line rather than a
+   panel, and the save action is pinned to the bottom of the panel.
+   ========================================================================== */
+
+.limits-shell {
+    width: min(1120px, 100%);
+    margin-inline: auto;
+    display: grid;
+    gap: 14px;
+}
+
+.limits-head { display: grid; gap: 4px; }
+.limits-head .display {
+    margin: 0;
+    font-size: clamp(1.55rem, 2.4vw, 2.05rem);
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+}
+.limits-head .eyebrow { margin: 0 0 2px; }
+.limits-intro {
+    max-width: 86ch;
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.limits-grid { gap: 12px; }
+
+.limits-card {
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 16px;
+}
+.limits-card-wide { padding: 14px 16px; }
+
+.limits-card-head { gap: 10px; align-items: center; }
+.limits-icon { width: 38px; height: 38px; border-radius: 11px; flex: 0 0 38px; }
+.limits-card-head h3 { margin: 0; font-size: 0.95rem; }
+.limits-card-head p { margin: 0; font-size: 0.72rem; line-height: 1.4; }
+
+.limits-usage {
+    gap: 6px;
+    padding: 9px 11px;
+    border-radius: 12px;
+}
+.limits-usage-row { font-size: 0.74rem; }
+.limits-usage-row strong { font-size: 0.78rem; }
+.limits-bar { height: 5px; }
+
+.limits-fields { gap: 10px; }
+.limits-field { gap: 4px; }
+.limits-field > span {
+    font-size: 0.58rem;
+    letter-spacing: 0.08em;
+}
+.limits-card .st-input {
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+}
+
+.limits-fields-inline { max-width: 320px; }
+
+.limits-break-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.limits-break-actions .st-btn {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 0.72rem;
+}
+
+.limits-note { margin: 0; font-size: 0.66rem; line-height: 1.45; }
+
+.limits-actions {
+    position: sticky;
+    bottom: 8px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 2px;
+    padding: 9px 12px;
+    border: 1px solid rgb(255 255 255 / 0.07);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgb(11 18 15 / 0.86), rgb(8 13 11 / 0.96));
+    backdrop-filter: blur(8px);
+}
+.limits-actions .st-status { margin: 0 auto 0 0; font-size: 0.74rem; }
+.limits-actions .st-btn-primary { min-height: 38px; padding: 0 18px; }
+
+@media (max-width: 760px) {
+    .limits-head .display { font-size: 1.5rem; }
+    .limits-intro { font-size: 0.76rem; }
+    .limits-card { padding: 12px 13px; }
+    .limits-fields { grid-template-columns: minmax(0, 1fr); }
+    .limits-actions { position: static; }
+    .limits-actions .st-btn-primary { width: 100%; }
+}
+
+/* ==========================================================================
+   Casino tools: four cards that fit above the fold
+   ========================================================================== */
+
+.account-tools-shell { width: min(1180px, 100%); margin-inline: auto; }
+
+.account-casino-tools { display: grid; gap: 12px; }
+
+.account-tools-head { align-items: center; }
+.account-tools-head .eyebrow { margin: 0 0 2px; }
+.account-tools-head h2 {
+    margin: 0;
+    font-size: clamp(1.35rem, 2vw, 1.7rem);
+    letter-spacing: -0.03em;
+}
+.account-tools-head .st-btn { min-height: 36px; padding: 0 13px; font-size: 0.74rem; }
+
+.account-tools-grid { gap: 12px; }
+
+.account-tools-card {
+    gap: 9px;
+    padding: 14px 16px;
+    border-radius: 16px;
+}
+.account-tools-card h3 {
+    margin: 0;
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+}
+
+.account-tools-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+.account-tools-stats > div {
+    padding: 7px 9px;
+    border-radius: 10px;
+}
+.account-tools-stats dt { font-size: 0.54rem; letter-spacing: 0.07em; }
+.account-tools-stats dd { font-size: 0.9rem; }
+
+.account-tools-facts > div { padding: 5px 0; font-size: 0.76rem; }
+.account-tools-card .st-btn { min-height: 34px; font-size: 0.74rem; }
+.account-tools-card .link-button { font-size: 0.7rem; }
+
+.account-tools-feed {
+    min-height: 72px;
+    max-height: 168px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+@media (min-width: 1080px) {
+    .account-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 700px) {
+    .account-tools-grid { grid-template-columns: minmax(0, 1fr); }
+    .account-tools-card { padding: 12px 13px; }
+}
+
+/* ==========================================================================
+   Cashier: the deposit, withdraw, tip and redeem panels a step tighter
+   ========================================================================== */
+
+.cashier-tabpanel { padding: 14px 18px; gap: 12px; }
+.cashier-tabpanel > form { gap: 12px; }
+.cashier-section { gap: 10px; }
+.cashier-field-label { margin-bottom: 4px; }
+.cashier-amount-input { min-height: 46px; padding: 10px 14px; }
+.cashier-submit-section { margin-top: 10px; padding: 12px; }
+.cashier-submit-section .cashier-submit-btn { min-height: 50px; }
+.cashier-submit-btn { min-height: 48px; }
+.cashier-qr-block { padding: 12px; }
+.cashier-qr-image { max-width: 180px; margin-inline: auto; }
+.cashier-qr-caption { margin-top: 6px; font-size: 0.66rem; }
+
+@media (max-width: 900px) {
+    .cashier-tabpanel { padding: 12px 14px; gap: 10px; }
+    .cashier-amount-input { min-height: 44px; }
+    .cashier-qr-image { max-width: 150px; }
+}
+
+/* ==========================================================================
+   Header profile trigger: a name, a level, no collisions
+   ========================================================================== */
+
+.account-menu-trigger { min-width: 0; }
+.account-menu-identity { min-width: 0; display: grid; gap: 1px; }
+.account-menu-name {
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.account-menu-email {
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.account-menu-trigger-level {
+    width: fit-content;
+    margin-top: 1px;
+    padding: 0 7px;
+    border: 1px solid rgb(52 211 153 / 0.24);
+    border-radius: 999px;
+    background: rgb(52 211 153 / 0.1);
+    color: #a7f3d0;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1.5;
+}
+
+.profile-avatar-edit,
+.profile-view-card-btn {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 0.8rem;
+}
+
+/* A chip the balance cannot cover is visibly out of reach, not a button that
+   silently refuses the press. */
+.poker-chip:disabled {
+    filter: grayscale(1) brightness(0.62);
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: 0 4px 10px rgb(0 0 0 / 0.3), inset 0 0 0 4px rgb(0 0 0 / 0.12);
+}
+.poker-chip:disabled::after { border-color: rgb(255 255 255 / 0.12); }
+/* A final trim so the limits panel ends above the fold on a 900px laptop. */
+.limits-shell { gap: 10px; }
+.limits-head .display { font-size: clamp(1.45rem, 2.1vw, 1.85rem); }
+.limits-intro { font-size: 0.78rem; }
+.limits-card, .limits-card-wide { padding: 12px 14px; gap: 8px; }
+.limits-card-head h3 { font-size: 0.9rem; }
+.limits-usage { padding: 8px 10px; gap: 5px; }
+.limits-card .st-input { min-height: 36px; }
+.limits-actions { padding: 7px 10px; }
+.limits-note { font-size: 0.63rem; }
+
+/* The limits intro is a subtitle, not a hero: one row with the heading so the
+   cards below it start higher and the panel ends above the fold. */
+.limits-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 16px;
+}
+.limits-head .eyebrow { margin: 0; }
+.limits-intro { flex: 1 1 380px; }

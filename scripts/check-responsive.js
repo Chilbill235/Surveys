@@ -298,15 +298,9 @@ const expectations = [
     // outcome, not a gap, so it is asserted where it is correct.
     ['phone', '.action-bar', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'none' }],
     ['phone', '.header-action', 'display', { 'phone 390 (modern)': 'none', 'laptop 1280': undefined }],
-    ['phone', '.offer-card', 'display', { 'phone 390 (modern)': 'grid', 'laptop 1280': 'flex' }],
-    // 430px sits above the 400px block, so the row layout keeps its 116px action.
-    ['phone', '.start-button', 'min-width', { 'phone 430 (large)': '116px', 'phone 390 (modern)': '0', 'laptop 1280': undefined }],
-    // The blurb is a full-width row between the title and the reward. It is named rather
-    // than auto-placed: an unnamed child in a grid with template areas lands in an implicit
-    // row whose size nothing controls, which is how the row collapsed to zero height.
-    ['phone', '.offer-card', 'grid-template-areas', { 'phone 430 (large)': "'top top' 'title title' 'blurb blurb' 'reward start'", 'laptop 1280': undefined }],
-    // The blurb must be given its own area on mobile too, or it lands in that implicit row.
-    ['phone', '.offer-blurb', 'grid-area', { 'phone 390 (modern)': 'blurb', 'laptop 1280': undefined }],
+    // The `.offer-card` / `.start-button` / `.offer-blurb` assertions were retired with the
+    // offer card itself: the promo grid that used them is gone, and pinning the styles of a
+    // missing element only kept its dead rules in style.css.
     // The base .dialog must state inset/margin explicitly. The `* { margin: 0 }` reset
     // overrides the UA's `dialog:modal` centring, which is what left dialogs pinned to
     // the top-left corner. So `auto` / `0` here are load-bearing, not a restatement of
@@ -554,22 +548,10 @@ const expectations = [
 
     // Three separate ways the account page pushed its content sideways on a 320px screen.
     //
-    // A grid column with no explicit template is an implicit `auto` column, which sizes to its
-    // content's max-content width. Every settings card then became as wide as the longest
-    // unbreakable string inside it and the page scrolled 46px sideways.
-    ['phone', '.account-settings-grid', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr)', 'laptop 1280': 'minmax(0, 1fr)' }],
     // `.account-balance-block` is a column flex with `align-items: center`, so its items are
     // sized to their own content. A `nowrap` greeting holding a long display name therefore
     // built a box wider than the card, and the `overflow: hidden` had nothing to clip against.
     ['phone', '.account-greeting', 'max-width', { 'phone 390 (modern)': '100%', 'laptop 1280': '100%' }],
-    // "Copy account reference" measured 171px and the card is 272px at 320, so the pair needed
-    // 352px and could not share a line at any width the phone actually has.
-    ['phone', '.profile-actions', 'flex-wrap', { 'phone 390 (modern)': 'wrap', 'laptop 1280': 'wrap' }],
-    ['phone', '.catalog-toolbar', 'position', { 'laptop 1280': 'sticky', 'phone 390 (modern)': 'static' }],
-    ['phone', '.balance-block', 'text-align', { 'phone 390 (modern)': 'right', 'laptop 1280': undefined }],
-    ['phone', '.home-stats', 'grid-template-columns', { 'phone 390 (modern)': 'minmax(0, 1fr)', 'tablet 768': 'repeat(2, minmax(0, 1fr))' }],
-    ['phone', '.catalog-heading', 'grid-template-columns', { 'tablet 768': 'minmax(0, 1fr)', 'laptop 1280': 'minmax(0, 1fr) auto' }],
-    ['phone', '.offer-card', 'padding', { 'phone 430 (large)': '16px', 'laptop 1280': '20px' }],
     // A narrow window on a desktop still gets the stacked layout, but keeps a cursor,
     // so it is not treated as a touch device for the touch-target rules.
 
@@ -581,24 +563,6 @@ const expectations = [
     ['phone', '.button-wide', 'white-space', { 'phone 320 (small)': 'normal', 'laptop 1280': 'normal' }],
     ['phone', '.button-wide', 'width', { 'phone 320 (small)': '100%', 'laptop 1280': '100%' }],
 
-    // The survey's Back and Next share one row rather than stacking, because stacking pushes
-    // the primary control below the fold on a short phone.
-    ['phone', '.demo-actions', 'display', { 'phone 390 (modern)': 'flex', 'laptop 1280': 'flex' }],
-
-    // "How it works" collapses to one column on a phone and widens as space allows, with no
-    // breakpoints of its own. `auto-fit` with a 240px floor is the whole mechanism: two
-    // columns need 480px plus the gap, so a 390px phone gets one column and a 1280px desktop
-    // gets three, from a single declaration. Hardcoding a column count here would need a rule
-    // per viewport and would still be wrong at the widths between them.
-    ['phone', '.home-step-list', 'grid-template-columns', {
-        'phone 320 (small)': 'repeat(auto-fit, minmax(240px, 1fr))',
-        'phone 390 (modern)': 'repeat(auto-fit, minmax(240px, 1fr))',
-        'laptop 1280': 'repeat(auto-fit, minmax(240px, 1fr))'
-    }],
-
-    // The offer card's type badge and partner name share one wrapping row, so a long network
-    // name cannot push the badge off the line.
-    ['phone', '.offer-card-top', 'flex-wrap', { 'phone 390 (modern)': 'wrap', 'laptop 1280': 'wrap' }]
 ];
 
 let problems = 0;

@@ -21,7 +21,7 @@
     }
 
     function openDialog() {
-        if (!contactDialog) return;
+        if (!contactDialog || contactDialog.open) return;
         contactDialog.showModal();
         const nameInput = contactDialog.querySelector('#contact-name');
         const subjectInput = contactDialog.querySelector('#contact-subject');
@@ -229,22 +229,27 @@
             update();
         }
 
-        // Open from any trigger link
-            document.querySelectorAll('[data-contact-trigger]').forEach((link) => {
-            link.addEventListener('click', (event) => {
-                event.preventDefault();
-                // The signed-in address, if there is a session. Read from the key `app.js`
-                // writes at sign-in rather than a remembered one: a previous visit's address
-                // would pre-fill the form for a visitor who has since signed in as somebody
-                // else, and support would reply to the wrong person.
-                let email = '';
-                try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
-                    // Storage unavailable; the field stays blank and the visitor types it.
-                }
-                const emailInput = contactDialog.querySelector('#contact-email');
-                if (emailInput) emailInput.value = email;
-                openDialog();
-            });
+        // Open from any trigger, delegated to the document.
+        //
+        // Delegation rather than binding each element at load: the "Need a hand?" strip is
+        // inserted by the help-desk script on DOMContentLoaded, which may run after this file,
+        // and a trigger added later would otherwise be a dead button. It is also why the
+        // strip's Contact control used to be a link to a route that does not exist.
+        document.addEventListener('click', (event) => {
+            const trigger = event.target.closest('[data-contact-trigger]');
+            if (!trigger) return;
+            event.preventDefault();
+            // The signed-in address, if there is a session. Read from the key `app.js`
+            // writes at sign-in rather than a remembered one: a previous visit's address
+            // would pre-fill the form for a visitor who has since signed in as somebody
+            // else, and support would reply to the wrong person.
+            let email = '';
+            try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
+                // Storage unavailable; the field stays blank and the visitor types it.
+            }
+            const emailInput = contactDialog.querySelector('#contact-email');
+            if (emailInput) emailInput.value = email;
+            openDialog();
         });
     });
 })();

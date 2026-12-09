@@ -7,12 +7,28 @@
     if (!topbar || document.getElementById('site-sidebar-overlay')) return;
 
     const isRootHome = document.body.dataset.rootHome === 'true';
-    const isLeaderboard = /^\/leaderboard\/?$/.test(window.location.pathname || '');
-    const isCryptoPage = /^\/crypto\/?$/.test(window.location.pathname || '');
+
+    /* Which navigation item the current address belongs to.
+     *
+     * One table for the rail and the drawer, so the correct icon is lit on load -- including
+     * when the page was reached by a bookmark, a redirect, a game link or Back, not only by
+     * clicking that item. A game page is Originals, /account/rewards is VIP Rewards, and
+     * /leaderboard is the weekly race, on every page that draws this navigation. */
+    const routePath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    const activeNav = (() => {
+        if (routePath === '/') return 'home';
+        if (/^\/casino(\/|$)/.test(routePath)) return 'originals';
+        if (/^\/leaderboard(\/|$)/.test(routePath)) return 'leaderboard';
+        if (/^\/(vip|account\/(vip|rewards))(\/|$)/.test(routePath)) return 'vip';
+        if (/^\/referral(\/|$)/.test(routePath)) return 'referral';
+        if (/^\/(crypto|prices)(\/|$)/.test(routePath)) return 'crypto';
+        if (/^\/account\/promotions(\/|$)/.test(routePath)) return 'promotions';
+        return '';
+    })();
+    const navActive = key => (activeNav === key ? ' is-active' : '');
     const rootTopbarSlot = document.getElementById('home-topbar-sidebar-tools');
     const accountMenu = document.getElementById('account-menu');
     const accountPanel = document.getElementById('account-menu-panel');
-    const accountTrigger = document.getElementById('account-menu-trigger');
     const opener = document.createElement('button');
     opener.type = 'button';
     opener.className = 'site-sidebar-trigger';
@@ -21,21 +37,25 @@
     opener.setAttribute('aria-controls', 'site-sidebar');
     opener.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
 
+    /* One stroke grid for every rail and drawer glyph: a 24px box, round joins and a
+     * 1.9px stroke that stays legible at the rail's 20px size. The previous set mixed
+     * filled shapes, odd boxes and a crown drawn from a single spike, so the rail read as
+     * borrowed icons rather than one family. */
     const icons = {
-        home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
-        star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
-        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-        gift: '<path d="M3 10h18v11H3zM2 6h20v4H2zM12 6v15"/><path d="M12 6H7.5a2.5 2.5 0 1 1 2.5-2.5C10 5 12 6 12 6Zm0 0h4.5A2.5 2.5 0 1 0 14 3.5C14 5 12 6 12 6Z"/>',
-        vip: '<path d="m3 8 4 3 5-7 5 7 4-3-2 12H5z"/><path d="M6 17h12"/>',
-        referral: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5h5m-2.5-2.5v5M17 14a5 5 0 0 1 4 5v1"/>',
-        support: '<path d="M4 13v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="12" width="4" height="7" rx="2"/><rect x="17" y="12" width="4" height="7" rx="2"/><path d="M17 20h-5"/>',
-        wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18m-5 5h.01"/>',
-        search: '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>',
-        close: '<path d="m18 6-12 12M6 6l12 12"/>',
-        chevron: '<path d="m9 18 6-6-6-6"/>',
-        originals: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
-        trophy: '<path d="M8 21h8M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v3a3 3 0 0 1-3 3M7 5H4v3a3 3 0 0 0 3 3"/>',
-        crypto: '<circle cx="12" cy="12" r="9"/><path d="M9.5 8.5h4a2.5 2.5 0 0 1 0 5h-4Zm0 5h4.5a2.5 2.5 0 0 1 0 5H9.5Zm2-7v2m0 10v2"/>'
+        home: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+        originals: '<rect x="3.2" y="3.2" width="7.4" height="7.4" rx="2"/><rect x="13.4" y="3.2" width="7.4" height="7.4" rx="2"/><circle cx="6.9" cy="17.1" r="3.7"/><path d="M17.1 13.4v7.4M13.4 17.1h7.4"/>',
+        star: '<path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.9z"/>',
+        clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 1.9"/>',
+        gift: '<rect x="3.2" y="8.4" width="17.6" height="12.4" rx="2.2"/><path d="M3.2 12.6h17.6M12 8.4V20.8"/><path d="M12 8.4H8.3a2.4 2.4 0 1 1 0-4.8c2.4 0 3.7 4.8 3.7 4.8Zm0 0h3.7a2.4 2.4 0 1 0 0-4.8c-2.4 0-3.7 4.8-3.7 4.8Z"/>',
+        vip: '<path d="M3.6 8.6 8 11.1l4-6.1 4 6.1 4.4-2.5-1.8 10.4H5.4z"/><path d="M6.6 21h10.8"/>',
+        referral: '<circle cx="9" cy="8.4" r="3.2"/><path d="M3.4 20c0-3 2.5-5.3 5.6-5.3S14.6 17 14.6 20"/><path d="M16.4 5.4h4.8M18.8 3v4.8"/><path d="M16.9 15.3A4.9 4.9 0 0 1 20.6 20"/>',
+        support: '<path d="M5 13.4v-1.6a7 7 0 0 1 14 0v1.6"/><rect x="3" y="13" width="3.6" height="6.4" rx="1.8"/><rect x="17.4" y="13" width="3.6" height="6.4" rx="1.8"/><path d="M19.2 19.4c0 1.2-1.7 2.1-4.2 2.1"/>',
+        wallet: '<path d="M3.4 7.5A2.5 2.5 0 0 1 5.9 5h12.2a2 2 0 0 1 2 2v1.5"/><rect x="3.4" y="7.5" width="17.2" height="12" rx="2.5"/><path d="M20.6 11.2h-3.2a2 2 0 0 0 0 4h3.2"/>',
+        search: '<circle cx="10.6" cy="10.6" r="6.6"/><path d="m15.4 15.4 4.7 4.7"/>',
+        close: '<path d="m17.5 6.5-11 11M6.5 6.5l11 11"/>',
+        chevron: '<path d="m9.5 18 6-6-6-6"/>',
+        trophy: '<path d="M8.6 21h6.8M12 17.6V21"/><path d="M7 4.2h10v4.1a5 5 0 0 1-10 0z"/><path d="M17 5.2h2.8v2.6a2.8 2.8 0 0 1-2.8 2.8M7 5.2H4.2v2.6A2.8 2.8 0 0 0 7 10.6"/>',
+        crypto: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 8.2h3.9a2.4 2.4 0 0 1 0 4.8H9.7Zm0 4.8h4.5a2.4 2.4 0 0 1 0 4.8H9.7Zm2-6.2v1.6m0 9.4v1.6"/>'
     };
     const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
     const navIcon = name => `<span class="site-sidebar-link-icon" aria-hidden="true">${icon(name)}</span>`;
@@ -54,10 +74,6 @@
     overlay.innerHTML = `
         <button class="site-sidebar-backdrop" type="button" aria-label="Close navigation" tabindex="-1"></button>
         <aside class="site-sidebar" id="site-sidebar" aria-label="Site navigation">
-            <div class="site-sidebar-brand" aria-hidden="true">
-                <span class="site-sidebar-brand-mark">H</span>
-                <span class="site-sidebar-brand-copy"><strong>HOODBITS</strong><small>Casino navigation</small></span>
-            </div>
             <header class="site-sidebar-header">
                 <div class="site-sidebar-search-wrap">
                     ${icon('search')}
@@ -68,37 +84,34 @@
                 </button>
             </header>
             <div class="site-sidebar-search-results" id="site-sidebar-search-results" hidden></div>
-            <div class="site-sidebar-profile" id="site-sidebar-profile"></div>
             <div class="site-sidebar-content">
                 <section class="site-sidebar-view" id="site-sidebar-menu">
                     <p class="site-sidebar-label">Menu</p>
                     <nav class="site-sidebar-links" aria-label="Explore the site">
-                        <a class="site-sidebar-link${isRootHome ? ' is-active' : ''}" href="/">${navIcon('home')}<span>Home</span></a>
+                        <a class="site-sidebar-link${navActive('home')}" href="/">${navIcon('home')}<span>Home</span></a>
                         <button type="button" class="site-sidebar-link" data-sidebar-view="favorites">
                             ${navIcon('star')}<span>Favorites</span><span class="site-sidebar-count" id="site-sidebar-favorite-count">0</span>
                         </button>
                         <button type="button" class="site-sidebar-link" data-sidebar-view="recent">
                             ${navIcon('clock')}<span>Recently played</span>
                         </button>
-                        <button type="button" class="site-sidebar-link site-sidebar-originals-toggle" id="site-sidebar-originals-toggle"
-                                aria-expanded="false" aria-controls="site-sidebar-originals-list">
-                            ${navIcon('originals')}<span>Originals</span><span class="site-sidebar-chevron" aria-hidden="true">${icon('chevron')}</span>
-                        </button>
-                        <nav class="site-sidebar-originals-list" id="site-sidebar-originals-list" aria-label="Original games" hidden></nav>
-                        <a class="site-sidebar-link${isCryptoPage ? ' is-active' : ''}" href="/crypto">
+                        <a class="site-sidebar-link${navActive('originals')}" href="/casino/originals">
+                            ${navIcon('originals')}<span>Originals</span>
+                        </a>
+                        <a class="site-sidebar-link${navActive('crypto')}" href="/crypto">
                             ${navIcon('crypto')}<span>Crypto</span>
                         </a>
                         <div class="site-sidebar-divider"></div>
-                        <a class="site-sidebar-link${isLeaderboard ? ' is-active' : ''}" href="/leaderboard">
+                        <a class="site-sidebar-link${navActive('leaderboard')}" href="/leaderboard">
                             ${navIcon('trophy')}<span>Weekly race</span>
                         </a>
-                        <button type="button" class="site-sidebar-link" id="site-sidebar-promotions">
+                        <button type="button" class="site-sidebar-link${navActive('promotions')}" id="site-sidebar-promotions">
                             ${navIcon('gift')}<span>Promotions</span>
                         </button>
-                        <button type="button" class="site-sidebar-link" id="site-sidebar-vip">
+                        <button type="button" class="site-sidebar-link${navActive('vip')}" id="site-sidebar-vip">
                             ${navIcon('vip')}<span>VIP Rewards</span>
                         </button>
-                        <a class="site-sidebar-link" href="/referral">
+                        <a class="site-sidebar-link${navActive('referral')}" href="/referral">
                             ${navIcon('referral')}<span>Referral</span>
                         </a>
                         <button type="button" class="site-sidebar-link" data-helpdesk-trigger>
@@ -106,9 +119,6 @@
                         </button>
                     </nav>
                     <div class="site-sidebar-divider"></div>
-                    <button class="site-sidebar-link site-sidebar-cashier" id="site-sidebar-cashier" type="button">
-                        ${navIcon('wallet')}<span>Open cashier</span>
-                    </button>
                     <p class="site-sidebar-label" id="site-sidebar-account-label">Account</p>
                     <nav class="site-sidebar-links" id="site-sidebar-account-links" aria-label="Account navigation"></nav>
                 </section>
@@ -118,7 +128,9 @@
                             <p class="site-sidebar-label">Your collection</p>
                             <h2>Favorite games</h2>
                         </div>
-                        <button type="button" data-sidebar-view="menu" aria-label="Back to navigation">Back</button>
+                        <button type="button" class="site-sidebar-view-back" data-sidebar-view="menu" aria-label="Back to navigation">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg><span>Back</span>
+                        </button>
                     </div>
                     <div class="site-sidebar-favorite-list" id="site-sidebar-favorite-list" aria-live="polite"></div>
                 </section>
@@ -128,7 +140,9 @@
                             <p class="site-sidebar-label">Pick up where you left off</p>
                             <h2>Recently played</h2>
                         </div>
-                        <button type="button" data-sidebar-view="menu" aria-label="Back to navigation">Back</button>
+                        <button type="button" class="site-sidebar-view-back" data-sidebar-view="menu" aria-label="Back to navigation">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg><span>Back</span>
+                        </button>
                     </div>
                     <div class="site-sidebar-favorite-list" id="site-sidebar-recent-list" aria-live="polite"></div>
                 </section>
@@ -141,15 +155,12 @@
     const menuView = overlay.querySelector('#site-sidebar-menu');
     const favoritesView = overlay.querySelector('#site-sidebar-favorites');
     const recentView = overlay.querySelector('#site-sidebar-recent');
-    const originalsToggle = overlay.querySelector('#site-sidebar-originals-toggle');
-    const originalsList = overlay.querySelector('#site-sidebar-originals-list');
+
     const accountLinks = overlay.querySelector('#site-sidebar-account-links');
     const accountLabel = overlay.querySelector('#site-sidebar-account-label');
-    const profileSlot = overlay.querySelector('#site-sidebar-profile');
     const favoritesList = overlay.querySelector('#site-sidebar-favorite-list');
     const recentList = overlay.querySelector('#site-sidebar-recent-list');
     const favoriteCount = overlay.querySelector('#site-sidebar-favorite-count');
-    const cashierButton = overlay.querySelector('#site-sidebar-cashier');
     const searchInput = overlay.querySelector('#site-sidebar-search');
     const searchResults = overlay.querySelector('#site-sidebar-search-results');
     const searchWrap = overlay.querySelector('.site-sidebar-search-wrap');
@@ -159,15 +170,16 @@
     rail.setAttribute('aria-label', 'Quick navigation');
     rail.innerHTML = `
         <div class="site-sidebar-rail-head"></div>
-        <a class="site-sidebar-rail-link site-sidebar-rail-featured${isLeaderboard ? ' is-active' : ''}" href="/leaderboard" aria-label="Weekly race" title="Weekly race">${icon('trophy')}</a>
-        <a class="site-sidebar-rail-link${isRootHome ? ' is-active' : ''}" href="/" aria-label="Home" title="Home">${icon('home')}</a>
+                                <a class="site-sidebar-rail-link${navActive('home')}" href="/" aria-label="Home" title="Home">${icon('home')}</a>
+        <a class="site-sidebar-rail-link${navActive('originals')}" href="/casino/originals" aria-label="Originals" title="Originals">${icon('originals')}</a>
         <button type="button" class="site-sidebar-rail-link" data-sidebar-view="favorites" aria-label="Favorites" title="Favorites">${icon('star')}</button>
         <button type="button" class="site-sidebar-rail-link" data-sidebar-view="recent" aria-label="Recently played" title="Recently played">${icon('clock')}</button>
         <span class="site-sidebar-rail-divider"></span>
-        <button type="button" class="site-sidebar-rail-link" data-sidebar-action="promotions" aria-label="Promotions" title="Promotions">${icon('gift')}</button>
-        <button type="button" class="site-sidebar-rail-link" data-sidebar-action="vip" aria-label="VIP Rewards" title="VIP Rewards">${icon('vip')}</button>
-        <a class="site-sidebar-rail-link" href="/referral" aria-label="Referral" title="Referral">${icon('referral')}</a>
-        <a class="site-sidebar-rail-link${isCryptoPage ? ' is-active' : ''}" href="/crypto" aria-label="Crypto" title="Crypto">${icon('crypto')}</a>
+        <a class="site-sidebar-rail-link${navActive('leaderboard')}" href="/leaderboard" aria-label="Weekly race" title="Weekly race">${icon('trophy')}</a>
+        <button type="button" class="site-sidebar-rail-link${navActive('promotions')}" data-sidebar-action="promotions" aria-label="Promotions" title="Promotions">${icon('gift')}</button>
+        <button type="button" class="site-sidebar-rail-link${navActive('vip')}" data-sidebar-action="vip" aria-label="VIP Rewards" title="VIP Rewards">${icon('vip')}</button>
+        <a class="site-sidebar-rail-link${navActive('referral')}" href="/referral" aria-label="Referral" title="Referral">${icon('referral')}</a>
+        <a class="site-sidebar-rail-link${navActive('crypto')}" href="/crypto" aria-label="Crypto" title="Crypto">${icon('crypto')}</a>
         <span class="site-sidebar-rail-divider"></span>
         <button type="button" class="site-sidebar-rail-link" data-helpdesk-trigger aria-label="Live Support" title="Live Support">${icon('support')}</button>
     `;
@@ -226,7 +238,6 @@
     let catalogPromise = null;
     let favoriteRenderId = 0;
     let returnFocusTo = null;
-    let rootDesktopMode = false;
 
     function readFavorites() {
         try {
@@ -257,56 +268,6 @@
         clone.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
         clone.querySelectorAll('[role]').forEach(node => node.removeAttribute('role'));
         return clone;
-    }
-
-    function renderProfile() {
-        profileSlot.replaceChildren();
-        if (isRootHome) {
-            const rewards = document.createElement('a');
-            rewards.className = 'site-sidebar-rewards-promo';
-            rewards.href = '/account/rewards';
-            rewards.innerHTML = `
-                <span class="site-sidebar-rewards-art" aria-hidden="true">${icon('gift')}</span>
-                <span class="site-sidebar-rewards-copy">
-                    <strong>Play &amp; Earn</strong>
-                    <small>Rewards &amp; rakeback</small>
-                </span>
-                <span class="site-sidebar-rewards-action">View rewards <b aria-hidden="true">›</b></span>
-            `;
-            profileSlot.append(rewards);
-            return;
-        }
-        if (!accountMenu || accountMenu.hidden) {
-            const welcome = document.createElement('div');
-            welcome.className = 'site-sidebar-welcome';
-            welcome.innerHTML = '<span class="site-sidebar-avatar" aria-hidden="true">HB</span><span><strong>Welcome to Hoodbits</strong><small>Sign in to manage your account</small></span>';
-            const signIn = document.createElement('a');
-            signIn.className = 'site-sidebar-signin';
-            signIn.href = '/identity/u/login';
-            signIn.textContent = 'Sign in or create account';
-            signIn.addEventListener('click', () => closeSidebar(false));
-            profileSlot.append(welcome, signIn);
-            return;
-        }
-
-        const source = accountTrigger;
-        if (!source) return;
-        const snapshot = document.createElement('button');
-        snapshot.type = 'button';
-        snapshot.className = 'site-sidebar-profile-card';
-        snapshot.title = 'Open your player card';
-        Array.from(source.childNodes).forEach(node => {
-            if (node.nodeType === Node.ELEMENT_NODE
-                && (node.classList.contains('account-menu-caret')
-                    || node.classList.contains('account-menu-trigger-caret'))) return;
-            snapshot.append(cleanClone(node));
-        });
-        snapshot.addEventListener('click', () => {
-            closeSidebar(false, true);
-            if (typeof window.openPlayerModal === 'function') window.openPlayerModal();
-            else window.location.assign('/account/profile');
-        });
-        profileSlot.append(snapshot);
     }
 
     function goTo(path) {
@@ -397,12 +358,14 @@
         requestAnimationFrame(() => {
             if (!overlay.hidden) overlay.classList.add('is-open');
         });
-        searchInput.focus();
+        // Only where there is a keyboard. On a phone this put a bright focus ring around a
+        // search field nobody had asked to type in, as the first thing that appeared, and
+        // raised the soft keyboard over the menu it had just opened.
+        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) searchInput.focus();
         updateFavoriteCount();
     }
 
     function closeSidebar(restoreFocus, immediate) {
-        if (isRootHome && rootDesktopMode) return;
         if (overlay.hidden) return;
         clearTimeout(closeTimer);
         overlay.classList.remove('is-open');
@@ -569,68 +532,6 @@
         }
     }
 
-    async function renderOriginals() {
-        originalsList.replaceChildren();
-        const loading = document.createElement('p');
-        loading.className = 'site-sidebar-loading';
-        loading.textContent = 'Loading games…';
-        originalsList.append(loading);
-        try {
-            const games = await loadCatalog();
-            originalsList.replaceChildren();
-            if (!games.size) {
-                const empty = document.createElement('p');
-                empty.className = 'site-sidebar-search-empty';
-                empty.textContent = 'No original games are available.';
-                originalsList.append(empty);
-                return;
-            }
-            games.forEach((game, slug) => {
-                const link = document.createElement('a');
-                link.className = 'site-sidebar-sublink';
-                link.href = `/casino/originals/${encodeURIComponent(slug)}`;
-                link.textContent = game.name;
-                link.addEventListener('click', () => closeSidebar(false));
-                originalsList.append(link);
-            });
-        } catch (error) {
-            originalsList.replaceChildren();
-            const message = document.createElement('p');
-            message.className = 'site-sidebar-error';
-            message.textContent = 'Could not load original games.';
-            const retry = document.createElement('button');
-            retry.type = 'button';
-            retry.className = 'site-sidebar-retry';
-            retry.textContent = 'Try again';
-            retry.addEventListener('click', renderOriginals);
-            originalsList.append(message, retry);
-            console.error('[SiteSidebar] Could not load the game catalog:', error);
-        }
-    }
-
-    function syncRootSidebarLayout() {
-        if (!isRootHome) return;
-        if (searchWrap.parentElement !== sidebarHeader) sidebarHeader.prepend(searchWrap);
-        const desktop = window.matchMedia('(min-width: 901px)').matches;
-        if (desktop) {
-            overlay.hidden = false;
-            overlay.classList.remove('is-closing');
-            overlay.classList.add('is-open');
-            document.body.classList.remove('site-sidebar-open');
-            if (!rootDesktopMode) document.body.classList.add('site-sidebar-expanded');
-            rootDesktopMode = true;
-            paintOpener(document.body.classList.contains('site-sidebar-expanded'));
-            return;
-        }
-
-        if (searchWrap.parentElement !== sidebarHeader) sidebarHeader.prepend(searchWrap);
-        overlay.hidden = true;
-        overlay.classList.remove('is-open', 'is-closing');
-        document.body.classList.remove('site-sidebar-open', 'site-sidebar-expanded');
-        rootDesktopMode = false;
-        paintOpener(false);
-    }
-
     async function renderRecent() {
         const renderId = ++favoriteRenderId;
         const recent = readRecent();
@@ -735,19 +636,14 @@
             return;
         }
         if (action === 'vip') {
-            const rewardsTrigger = document.getElementById('rewards-trigger');
-            if (rewardsTrigger) rewardsTrigger.click();
-            else window.location.assign('/account/rewards');
+            // Go to the rewards tab by address. Clicking the header's rewards button from the
+            // drawer only toggled a panel that is not on most pages, so the item could open
+            // nothing at all; the route always lands on the page it names.
+            window.location.assign('/account/rewards');
         }
     }
 
     opener.addEventListener('click', () => {
-        if (isRootHome && rootDesktopMode) {
-            const expanded = !document.body.classList.contains('site-sidebar-expanded');
-            document.body.classList.toggle('site-sidebar-expanded', expanded);
-            paintOpener(expanded);
-            return;
-        }
         if (overlay.hidden) openSidebar();
         else closeSidebar(true);
     });
@@ -762,18 +658,6 @@
     });
     overlay.querySelector('#site-sidebar-promotions').addEventListener('click', () => runSidebarAction('promotions'));
     overlay.querySelector('#site-sidebar-vip').addEventListener('click', () => runSidebarAction('vip'));
-    originalsToggle.addEventListener('click', () => {
-        const expanded = originalsToggle.getAttribute('aria-expanded') !== 'true';
-        originalsToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        originalsList.hidden = !expanded;
-        if (expanded && !originalsList.childElementCount) renderOriginals();
-    });
-    cashierButton.addEventListener('click', () => {
-        closeSidebar(false, true);
-        const cashier = document.getElementById('header-wallet-btn');
-        if (cashier && document.getElementById('cashier-dialog')) cashier.click();
-        else window.location.assign('/account');
-    });
     rail.querySelectorAll('[data-sidebar-view]').forEach(button => {
         button.addEventListener('click', () => {
             openSidebar();
@@ -815,15 +699,16 @@
         if (!recentView.hidden) renderRecent();
     });
 
-    renderProfile();
     renderAccountLinks();
     updateFavoriteCount();
-    syncRootSidebarLayout();
-    if (isRootHome) window.addEventListener('resize', syncRootSidebarLayout, { passive: true });
+    // The drawer starts closed on every page, including the lobby. It used to pin itself
+    // open on a wide screen there, which meant the only visible control was the rail's
+    // close icon sitting to the left of the panel, next to the panel's own close icon.
+    paintOpener(false);
+    if (searchWrap.parentElement !== sidebarHeader) sidebarHeader.prepend(searchWrap);
 
     if (accountMenu) {
         new MutationObserver(() => {
-            renderProfile();
             renderAccountLinks();
         }).observe(accountMenu, { attributes: true, attributeFilter: ['hidden'] });
     }
@@ -833,15 +718,6 @@
         new MutationObserver(renderAccountLinks).observe(accountPanel, {
             attributes: true,
             attributeFilter: ['hidden'],
-            subtree: true
-        });
-    }
-    const identitySource = accountTrigger;
-    if (identitySource) {
-        new MutationObserver(renderProfile).observe(identitySource, {
-            attributes: true,
-            childList: true,
-            characterData: true,
             subtree: true
         });
     }

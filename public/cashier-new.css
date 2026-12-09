@@ -1784,3 +1784,77 @@
     .cashier-wallet-quick { gap: 6px; }
     .cashier-wallet-chip { min-height: 36px; font-size: 0.76rem; }
 }
+
+/* --------------------------------------------------------- paused deposits
+ *
+ * A self-exclusion (or an exhausted deposit limit) is a state, not an error message.
+ * The panel becomes one notice: no coin picker, no permanent address, no QR code, and
+ * no incoming-deposit list that could be read as "sending here still works". The
+ * notice itself is created by app.js so every page with a cashier gets it.
+ */
+.cashier-tabpanel.is-deposit-paused > form { display: none !important; }
+
+.cashier-deposit-paused {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    padding: 20px;
+    border: 1px solid rgb(245 158 11 / 0.32);
+    border-radius: 18px;
+    background:
+        radial-gradient(120% 120% at 0% 0%, rgb(245 158 11 / 0.14), transparent 62%),
+        var(--surface-raised, #101d18);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+.cashier-deposit-paused[hidden] { display: none; }
+
+.cashier-deposit-paused-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    color: #fbbf24;
+    background: rgb(245 158 11 / 0.14);
+    border: 1px solid rgb(245 158 11 / 0.3);
+}
+
+.cashier-deposit-paused-icon svg { width: 22px; height: 22px; }
+
+.cashier-deposit-paused-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+.cashier-deposit-paused-copy strong {
+    font-size: 1rem;
+    letter-spacing: -0.01em;
+    color: var(--text-strong, #f4f7f5);
+}
+
+.cashier-deposit-paused-copy p {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--text-muted, #9fb3aa);
+}
+
+.cashier-deposit-paused-copy .cashier-deposit-paused-note { font-size: 0.8rem; opacity: 0.82; }
+
+.cashier-deposit-paused-link {
+    align-self: flex-start;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent, #10b981);
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+    .cashier-deposit-paused { padding: 16px; gap: 12px; border-radius: 16px; }
+    .cashier-deposit-paused-icon { width: 36px; height: 36px; border-radius: 11px; }
+}

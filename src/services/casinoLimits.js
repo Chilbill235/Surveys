@@ -17,8 +17,8 @@
  */
 
 const MIN_BET = 0.1;
-const MAX_BET = 5000;
-const MAX_WIN = 10000;
+const MAX_BET = 25000;
+const MAX_WIN = 250000;
 
 /** Money, to the cent. Kept here so every cap and every payout rounds the same way. */
 function roundMoney(value) {

@@ -22,11 +22,11 @@
 
     <title>Hoodbits | Provably fair crypto casino</title>
 
-    <link rel="stylesheet" href="/style.css?v=20261209-11">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261209-11">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-11">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
-    <link rel="icon" href="/favicon.ico?v=20261209-11" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261209-34">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261209-34">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-34">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-34">
+    <link rel="icon" href="/favicon.ico?v=20261209-34" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
@@ -35,19 +35,19 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-    <script src="/clock.js?v=20261209-11" defer></script>
+    <script src="/clock.js?v=20261209-34" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/kyc-gate.js?v=20261209-11" defer></script>
+    <script src="/kyc-gate.js?v=20261209-34" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261209-11" defer></script>
-    <script src="/site-sidebar.js?v=20261209-11" defer></script>
-    <script src="/game-card-artwork.js?v=20261209-11" defer></script>
-    <script src="/home.js?v=20261209-11" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
+    <script src="/app.js?v=20261209-34" defer></script>
+    <script src="/site-sidebar.js?v=20261209-34" defer></script>
+    <script src="/game-card-artwork.js?v=20261209-34" defer></script>
+    <script src="/home.js?v=20261209-34" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-34">
 </head>
 <body data-page="casino" data-casino-home="true" data-requires-session="true">
     
@@ -190,27 +190,6 @@
                                 <p class="account-menu-header-email" id="account-menu-header-email"></p>
                             </div>
                         </div>
-                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-heading">
-                                <div class="account-menu-level-identity">
-                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
-                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                </div>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
-                            </div>
-                            <div class="account-menu-level-progress-labels">
-                                <span id="account-menu-level-current-label">Level —</span>
-                                <span id="account-menu-level-next-label">Level —</span>
-                            </div>
-                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
-                            </div>
-                            <div class="account-menu-level-meta">
-                                <span id="account-menu-level-progress-copy">— / — XP</span>
-                                <span id="account-menu-level-progress-percent">—% complete</span>
-                            </div>
-                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
-                        </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
                     <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
@@ -268,106 +247,6 @@
                 </div>
             </section>
 
-            <section class="casino-promos" aria-label="Rewards and game fairness">
-                <a class="casino-promo-card casino-promo-rewards" href="/account/rewards">
-                    <span class="casino-promo-art" aria-hidden="true">
-                        <svg viewBox="0 0 280 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <defs>
-                                <linearGradient id="home-gift" x1="92" y1="48" x2="190" y2="164" gradientUnits="userSpaceOnUse">
-                                    <stop stop-color="#6EE7B7"/><stop offset="1" stop-color="#047857"/>
-                                </linearGradient>
-                                <linearGradient id="home-gold" x1="112" y1="20" x2="191" y2="114" gradientUnits="userSpaceOnUse">
-                                    <stop stop-color="#FFF1A8"/><stop offset=".55" stop-color="#FBBF24"/><stop offset="1" stop-color="#B45309"/>
-                                </linearGradient>
-                                <filter id="home-gift-shadow" x="48" y="8" width="208" height="184" filterUnits="userSpaceOnUse">
-                                    <feDropShadow dx="0" dy="12" stdDeviation="9" flood-color="#020806" flood-opacity=".56"/>
-                                </filter>
-                            </defs>
-                            <ellipse cx="166" cy="159" rx="80" ry="12" fill="#020806" fill-opacity=".52"/>
-                            <g fill="url(#home-gold)" stroke="#FFE39A" stroke-width="2">
-                                <ellipse cx="88" cy="123" rx="16" ry="7" transform="rotate(-25 88 123)"/>
-                                <ellipse cx="222" cy="132" rx="17" ry="7" transform="rotate(22 222 132)"/>
-                                <ellipse cx="204" cy="39" rx="14" ry="6" transform="rotate(-35 204 39)"/>
-                            </g>
-                            <g filter="url(#home-gift-shadow)">
-                                <path d="M92 75h143v76a12 12 0 0 1-12 12h-119a12 12 0 0 1-12-12V75Z" fill="url(#home-gift)" stroke="#6EE7B7" stroke-width="3"/>
-                                <path d="M151 75h27v88h-27z" fill="#064E3B" fill-opacity=".8"/>
-                                <path d="M81 63a10 10 0 0 1 10-10h135a10 10 0 0 1 10 10v17H81V63Z" fill="#10B981" stroke="#A7F3D0" stroke-width="3"/>
-                                <path d="M151 53h27v27h-27z" fill="#065F46"/>
-                                <path d="M164 53c-35-9-47-34-31-39 17-5 30 18 31 39Zm0 0c35-9 47-34 31-39-17-5-30 18-31 39Z" fill="url(#home-gold)" stroke="#FFF1A8" stroke-width="3"/>
-                                <circle cx="164" cy="55" r="8" fill="#FDE68A"/>
-                            </g>
-                            <path d="m60 53 4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1 4-9Zm175 18 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z" fill="#FDE68A"/>
-                        </svg>
-                    </span>
-                    <span class="casino-promo-copy">
-                        <span class="casino-promo-eyebrow">Rewards</span>
-                        <strong>Play &amp; Earn</strong>
-                    </span>
-                    <span class="casino-promo-footer">
-                        <span><i class="casino-promo-dot" aria-hidden="true"></i><span>Rewards &amp; rakeback</span></span>
-                        <span class="casino-promo-link">View rewards <b aria-hidden="true">›</b></span>
-                    </span>
-                </a>
-                <a class="casino-promo-card casino-promo-fairness" id="home-weekly-race" href="/leaderboard">
-                    <span class="casino-promo-art" aria-hidden="true">
-                        <svg viewBox="0 0 300 190" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <defs>
-                                <linearGradient id="race-gold" x1="120" y1="36" x2="190" y2="148" gradientUnits="userSpaceOnUse">
-                                    <stop stop-color="#FFF6B0"/><stop offset=".42" stop-color="#FFD84D"/><stop offset="1" stop-color="#C98A05"/>
-                                </linearGradient>
-                                <linearGradient id="race-cup" x1="118" y1="50" x2="196" y2="120" gradientUnits="userSpaceOnUse">
-                                    <stop stop-color="#FFE58A"/><stop offset=".55" stop-color="#F5B92B"/><stop offset="1" stop-color="#B87500"/>
-                                </linearGradient>
-                                <filter id="race-shadow" x="40" y="0" width="230" height="190" filterUnits="userSpaceOnUse">
-                                    <feDropShadow dx="0" dy="12" stdDeviation="9" flood-color="#170029" flood-opacity=".65"/>
-                                </filter>
-                                <pattern id="race-checkers" width="18" height="18" patternUnits="userSpaceOnUse">
-                                    <rect width="18" height="18" fill="#F8FAFC"/>
-                                    <rect width="9" height="9" fill="#17131F"/>
-                                    <rect x="9" y="9" width="9" height="9" fill="#17131F"/>
-                                </pattern>
-                            </defs>
-                            <ellipse cx="160" cy="168" rx="86" ry="13" fill="#16002B" fill-opacity=".55"/>
-                            <g stroke="#D8B4FE" stroke-width="3" stroke-linecap="round">
-                                <path d="M52 156 66 66"/><path d="M248 156 234 66"/>
-                            </g>
-                            <g filter="url(#race-shadow)">
-                                <path d="M60 58h58l-8 46H68l-8-46Z" fill="url(#race-checkers)" stroke="#EDE9FE" stroke-width="2"/>
-                                <path d="M182 58h58l-8 46h-42l-8-46Z" fill="url(#race-checkers)" stroke="#EDE9FE" stroke-width="2"/>
-                            </g>
-                            <g filter="url(#race-shadow)">
-                                <!-- handles -->
-                                <path d="M111 74H91v16c0 17 12 29 28 31" stroke="#F7C53A" stroke-width="10" stroke-linecap="round"/>
-                                <path d="M201 74h20v16c0 17-12 29-28 31" stroke="#F7C53A" stroke-width="10" stroke-linecap="round"/>
-                                <!-- cup -->
-                                <path d="M113 48h86v34c0 35-19 58-43 62-24-4-43-27-43-62V48Z" fill="url(#race-cup)" stroke="#FFF3B0" stroke-width="3"/>
-                                <path d="M122 59h68v25c0 26-14 44-34 48-20-4-34-22-34-48V59Z" fill="#B87500" fill-opacity=".22"/>
-                                <path d="m156 68 7.6 15.4 17 2.5-12.3 12 2.9 16.9-15.2-8-15.2 8 2.9-16.9-12.3-12 17-2.5L156 68Z" fill="#FFF6C2" stroke="#C98A05" stroke-width="1.5"/>
-                                <path d="M147 143h18v13h-18z" fill="#C98A05"/>
-                                <path d="M128 156h56v14h-56z" fill="url(#race-gold)" stroke="#FFF3B0" stroke-width="2"/>
-                            </g>
-                            <g fill="#FDE68A">
-                                <path d="m84 34 3.4 7.6 8.3 1-6 5.7 1.5 8.2-7.2-4-7.2 4 1.5-8.2-6-5.7 8.3-1L84 34Z"/>
-                                <rect x="216" y="28" width="9" height="9" rx="2" transform="rotate(18 216 28)"/>
-                                <rect x="72" y="118" width="7" height="7" rx="2" transform="rotate(-22 72 118)"/>
-                                <rect x="236" y="120" width="8" height="8" rx="2" transform="rotate(30 236 120)"/>
-                                <circle cx="102" cy="96" r="3"/><circle cx="214" cy="86" r="3"/>
-                            </g>
-                            <path d="M30 146c18-10 33-10 46 0m152-22c14-9 27-9 39-2" stroke="#C084FC" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/>
-                        </svg>
-                    </span>
-                    <span class="casino-promo-copy">
-                        <span class="casino-promo-eyebrow">Leaderboard</span>
-                        <strong id="home-race-prize">$500 Weekly Race</strong>
-                    </span>
-                    <span class="casino-promo-footer">
-                        <span><i class="casino-promo-dot is-gold" aria-hidden="true"></i><span id="home-race-ends">Ends in —</span><span class="casino-promo-rank" id="home-race-rank">Join the race</span></span>
-                        <span class="casino-promo-link">View <b aria-hidden="true">›</b></span>
-                    </span>
-                </a>
-            </section>
-
             <section class="casino-originals" aria-labelledby="casino-originals-title">
                 <div class="casino-originals-heading">
                     <div class="casino-originals-title-wrap">
@@ -394,52 +273,36 @@
                     <span id="casino-preview-error-text">Games could not be loaded.</span>
                     <button id="casino-preview-retry" class="inline-action" type="button">Try again</button>
                 </p>
+                <section class="casino-live-bets" aria-labelledby="home-live-bets-title">
+                    <div class="casino-live-bets-header">
+                        <h2 class="casino-live-bets-title" id="home-live-bets-title">Live Bets</h2>
+                        <div class="casino-live-bets-tabs" role="tablist" aria-label="Live bets categories" id="home-live-bets-tabs">
+                            <button class="casino-live-tab is-active" role="tab" aria-selected="true" data-tab="all-bets" type="button">All Bets</button>
+                            <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="high-wins" type="button">High Wins</button>
+                            <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="lucky-wins" type="button">Lucky Wins</button>
+                        </div>
+                    </div>
+                    <div class="casino-live-bets-table-wrapper">
+                        <table class="casino-live-bets-table" aria-live="polite">
+                            <thead>
+                                <tr>
+                                    <th scope="col">#</th>
+                                    <th scope="col">Game</th>
+                                    <th scope="col">Player</th>
+                                    <th scope="col">Bet</th>
+                                    <th scope="col">Multiplier</th>
+                                    <th scope="col">Payout</th>
+                                </tr>
+                            </thead>
+                            <tbody id="home-live-bets-body">
+                                <tr><td colspan="6" class="casino-empty">Loading live bets&hellip;</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             </section>
 
-            <section class="casino-fair" aria-label="Provably fair games">
-                <div class="casino-fair-content">
-                    <span class="casino-fair-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/>
-                            <path d="M9 12l2 2 4-4"/>
-                        </svg>
-                    </span>
-                    <div class="casino-fair-text">
-                        <strong>Provably Fair</strong>
-                        <span>1% house edge &middot; verifiable every round</span>
                     </div>
-                    <a class="casino-fair-link" href="/fairness">Learn how it works <span aria-hidden="true">&rarr;</span></a>
-                </div>
-            </section>
-
-            <section class="casino-live-bets" aria-labelledby="home-live-bets-title">
-                <div class="casino-live-bets-header">
-                    <h2 class="casino-live-bets-title" id="home-live-bets-title">Live Bets</h2>
-                    <div class="casino-live-bets-tabs" role="tablist" aria-label="Live bets categories" id="home-live-bets-tabs">
-                        <button class="casino-live-tab is-active" role="tab" aria-selected="true" data-tab="all-bets" type="button">All Bets</button>
-                        <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="high-wins" type="button">High Wins</button>
-                        <button class="casino-live-tab" role="tab" aria-selected="false" data-tab="lucky-wins" type="button">Lucky Wins</button>
-                    </div>
-                </div>
-                <div class="casino-live-bets-table-wrapper">
-                    <table class="casino-live-bets-table" aria-live="polite">
-                        <thead>
-                            <tr>
-                                <th scope="col">#</th>
-                                <th scope="col">Game</th>
-                                <th scope="col">Player</th>
-                                <th scope="col">Bet</th>
-                                <th scope="col">Multiplier</th>
-                                <th scope="col">Payout</th>
-                            </tr>
-                        </thead>
-                        <tbody id="home-live-bets-body">
-                            <tr><td colspan="6" class="casino-empty">Loading live bets&hellip;</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        </div>
 
         <!-- How it works -->
         <section class="casino-how" id="casino-how" aria-labelledby="casino-how-title">
@@ -944,8 +807,7 @@
 
     <!-- The rewards hub belongs on the landing page, not between a player and an originals
          game grid. It mounts into `.casino-lobby` above the fairness note. -->
-    <script src="/casino-bonus.js?v=20261209-11" defer></script>
-    <script src="/helpdesk.js?v=20261209-11" defer></script>
+    <script src="/helpdesk.js?v=20261209-34" defer></script>
     <script src="/contact.js" defer></script>
 </body>
 </html>

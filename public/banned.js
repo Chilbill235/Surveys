@@ -91,19 +91,16 @@
         if (note) note.hidden = false;
     }
 
-    function paintNoBan(payload) {
-        const title = $('banned-reason-title');
-        const reason = $('banned-reason');
-        const lead = $('banned-lead');
-        if (title) title.textContent = 'No ban on this session';
-        if (lead) lead.textContent = 'This browser is signed in to an account that is not closed.';
-        if (reason) {
-            reason.textContent = payload?.username
-                ? `The account “${payload.username}” is currently ${payload.status || 'active'}.`
-                : 'Sign in to see the account decision.';
-        }
-        const signout = $('banned-signout');
-        if (signout) signout.textContent = 'Go to sign in';
+        /*
+     * This page is a decision, not a destination.
+     *
+     * It used to stay open for an active account and explain that no ban existed, which
+     * meant anyone could type /banned and read an "account decision" page -- and a banned
+     * player's decision was only one hand-typed URL away. An account that is not closed has
+     * nothing to read here, so it is sent back into the product.
+     */
+    function leaveDecisionPage() {
+        window.location.replace('/');
     }
 
     function paintError(message) {
@@ -118,7 +115,9 @@
     async function load() {
         const bearer = token();
         if (!bearer) {
-            paintError('Sign in with the closed account to see its decision. If someone else uses this device, sign out first.');
+            // No session, no decision to show. The sign-in page is the only place that can
+            // establish whether this visitor is actually the closed account.
+            window.location.replace('/identity/u/login');
             return;
         }
         try {
@@ -128,13 +127,17 @@
                 cache: 'no-store'
             });
             if (response.status === 401) {
-                paintError('This session is no longer valid. Sign in with the closed account to see its decision.');
+                for (const key of TOKEN_KEYS) {
+                    try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+                    try { localStorage.removeItem(key); } catch { /* ignore */ }
+                }
+                window.location.replace('/identity/u/login');
                 return;
             }
             const payload = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(payload.error || `Request failed (${response.status})`);
             if (!payload.banned) {
-                paintNoBan(payload);
+                leaveDecisionPage();
                 return;
             }
 

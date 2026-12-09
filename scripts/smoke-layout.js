@@ -346,24 +346,21 @@ function serveWithoutGate(file) {
         console.log(`    brand x=${t.brandX} y=${t.brandY} | clock x=${t.clockX} y=${t.clockY} shown=${t.clockShown} | tools x=${t.toolsX} | nav x=${t.navX}`);
 
         if (width > 720) {
-            // The clock leads the header and the wordmark follows it. This was the other way round:
-            // the wordmark was pinned to the left edge with the clock inboard of it, which put the
-            // site's one fixed thing at the leftmost position and the thing that changes every
-            // second next to it. A reader's eye lands on the leftmost element of a bar.
-            if (t.clockX < t.brandX) ok('the clock is left of the wordmark');
-            else fail(`the clock (${t.clockX}) is not left of the wordmark (${t.brandX})`);
+            // The wordmark leads the header and the clock follows it. This was the other way round
+            // for a while: the clock sat inboard of the wordmark, which put the thing that changes
+            // every second before the site's name. The menu button is the leftmost control, so the
+            // wordmark is the first piece of *content* and the clock reads as a detail beside it.
+            if (t.brandX < t.clockX) ok('the wordmark leads the clock');
+            else fail(`the wordmark (${t.brandX}) is not left of the clock (${t.clockX})`);
             if (Math.abs(t.brandY - t.clockY) < 12) ok('they share a row');
             else fail(`different rows: brand y=${t.brandY} clock y=${t.clockY}`);
             // And they do not touch: the clock is a boxed control and the wordmark is not, so the
             // gap between them is what tells the eye they are two things.
-            if (t.brandX - (t.clockX + t.clockWidth) >= 8) ok('the clock clears the wordmark');
-            else fail(`the clock runs into the wordmark: clock ends at ${t.clockX + t.clockWidth}, wordmark starts at ${t.brandX}`);
-            // And the clock is the leftmost thing in the header, not the wordmark and not the
-            // navigation. This replaced a check that the *wordmark* led the header, which is what
-            // the previous arrangement asserted; with the clock first that is no longer true, and
-            // leaving the old check in place would have been a test passing for the wrong reason.
-            if (t.navX === null || t.clockX < t.navX) ok('the clock leads the header');
-            else fail(`the navigation starts left of the clock (${t.navX})`);
+            if (t.clockX - t.brandRight >= 8) ok('the clock clears the wordmark');
+            else fail(`the clock starts at ${t.clockX}, inside the wordmark that ends at ${t.brandRight}`);
+            // The navigation (the rail on a wide screen) is still the leftmost thing in the bar.
+            if (t.navX === null || t.navX < t.brandX) ok('the navigation leads the header');
+            else fail(`the wordmark starts left of the navigation (${t.navX})`);
         } else {
             // A phone header is the wordmark and the account controls on one row, with the clock on a full-
             // width row underneath. The clock gets its own row because there is no third column to

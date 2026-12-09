@@ -64,8 +64,8 @@
     // surfacing the refusal after the animation has already started. The server remains the
     // rule; this is the page agreeing with it.
     const MIN_BET = 0.1;
-    const MAX_BET = 5000;
-    const MAX_WIN = 10000;
+    const MAX_BET = 25000;
+    const MAX_WIN = 250000;
     const BET_LIMITS_COPY = `Min $${MIN_BET.toFixed(2)} \u00B7 Max bet $${MAX_BET.toLocaleString('en-US')} \u00B7 Max win $${MAX_WIN.toLocaleString('en-US')}`;
 
     function getClientSeed() {
@@ -115,6 +115,11 @@
     // The game key the API expects. Most slugs are the key; the themed slots are not.
     const GAME_API_KEY = { slots_outlaw: 'outlaw_hoodies', slots_candy: 'candyhood' };
     function apiGameFor(slug) { return GAME_API_KEY[slug] || slug; }
+    // The reverse lookup. History and the live feed carry the API key, so a slug-only
+    // lookup showed raw `outlaw_hoodies` / `candyhood` rows with the generic dice icon
+    // next to a game the lobby calls "Outlaw Hoodies".
+    const GAME_SLUG_BY_API = { outlaw_hoodies: 'slots_outlaw', candyhood: 'slots_candy' };
+    function gameMeta(key) { return GAME_META[key] || GAME_META[GAME_SLUG_BY_API[key]] || {}; }
 
     // Original, hoodbit-style 3D game thumbnails (inline SVG, crisp at any size).
     const GAME_ART = {
@@ -697,7 +702,6 @@
             '<svg class="casino-originals-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 5 6 6m8 8-6-6m0-4 6-6m-8 8-6 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="m15 4 5-1-1 5M4 15l-1 5 5-1M20 15l1 5-5-1M4 9 3 4l5 1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<h1 id="casino-originals-title">Originals</h1>' +
             `<span class="casino-originals-count">${ORDER.length} games · 1% edge</span>` +
-            '<a class="casino-originals-view-all" href="/casino/originals#games">View all <span aria-hidden="true">›</span></a>' +
             '</div>' +
             '<div class="casino-carousel-controls" aria-label="Browse games">' +
             '<button type="button" class="casino-carousel-button" id="casino-games-prev" aria-label="Previous games" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>' +
@@ -749,9 +753,10 @@
         }
         viewport.append(grid);
         gamesSection.append(viewport);
+        // The Originals index is the catalogue: the games, the live feed and the footer. The
+        // reward banners, the race and the fairness strip are marketing for other pages and
+        // used to sit between the title and the games, pushing the grid below the fold.
         wrap.append(gamesSection);
-        wrap.append(renderLobbyPromos());
-        wrap.append(renderRaceStrip());
 
         const previousButton = gamesSection.querySelector('#casino-games-prev');
         const nextButton = gamesSection.querySelector('#casino-games-next');
@@ -777,19 +782,6 @@
             carouselObserver.observe(grid);
         }
         requestAnimationFrame(updateCarouselControls);
-
-        // Provably Fair info section - full width below games
-        const fair = el('section', 'casino-fair');
-        fair.innerHTML =
-            '<div class="casino-fair-content">' +
-            '<span class="casino-fair-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>' +
-            '<div class="casino-fair-text">' +
-            '<strong>Provably Fair</strong>' +
-            '<span>1% house edge &middot; verifiable every round</span>' +
-            '</div>' +
-            '<a class="casino-fair-link" href="/fairness">Learn how it works <span aria-hidden="true">&rarr;</span></a>' +
-            '</div>';
-        wrap.append(fair);
 
         // Live Bets section
         const liveBets = el('section', 'casino-live-bets');
@@ -823,14 +815,13 @@
             '<tbody id="live-bets-body"></tbody>' +
             '</table>' +
             '</div>';
+        // The feed sits under the "Originals" heading and above the game carousel, not below
+        // the promos and the fairness strip: it is the proof the site is live, and it used to
+        // need a full page of scrolling to find. It stays below the h1 so the page still opens
+        // with its own name rather than with a table.
         wrap.append(liveBets);
 
-        const hist = el('section', 'casino-history');
-        hist.innerHTML = '<span class="casino-history-title">Recent plays</span><div id="casino-history-list" class="casino-history-list">Loading&hellip;</div>';
-        wrap.append(hist);
-
         root.append(wrap);
-        loadHistory();
         initLiveBets();
     }
 
@@ -1285,6 +1276,55 @@
         betWrap.append(half, dbl, maxBtn);
         betRow.append(el('label', null, 'Bet amount (USD value)'), betWrap);
         controls.append(betRow);
+
+        // A chip rack rather than only a number box: each chip sets the stake, and the
+        // roulette board reads its denomination from this rack (see below). The values
+        // are the table's usual colours, so "green" always means 25 everywhere.
+        const CHIP_VALUES = [0.5, 1, 5, 25, 100, 500, 1000, 5000];
+        const chipListeners = [];
+        const rack = el('div', 'casino-chip-rack');
+        rack.setAttribute('role', 'group');
+        rack.setAttribute('aria-label', 'Chip value');
+        const chipButtons = CHIP_VALUES.map((value) => {
+            const chip = el('button', 'poker-chip');
+            chip.type = 'button';
+            chip.dataset.chipValue = String(value);
+            chip.setAttribute('aria-label', `Bet ${value} per chip`);
+            chip.innerHTML = `<span>${value >= 1 ? value : value.toFixed(2).replace('0.', '.')}</span>`;
+            chip.addEventListener('click', () => {
+                betInput.value = clampBet(value).toFixed(2);
+                chipButtons.forEach((node) => node.classList.toggle('is-on', node === chip));
+                chipListeners.forEach((fn) => fn(value));
+            });
+            rack.append(chip);
+            return chip;
+        });
+        chipButtons[1].classList.add('is-on');
+        const rackCaption = el('p', 'casino-chip-caption', 'Chip value');
+
+        // A chip nobody can cover is not a bet. It is greyed out and disabled instead of
+        // being selected and then refused after the press, and the state follows the
+        // balance as it changes mid-session.
+        const paintChipAffordability = () => {
+            const available = playableBalance();
+            let fallback = null;
+            chipButtons.forEach((chip) => {
+                const value = Number(chip.dataset.chipValue);
+                const affordable = value <= available;
+                chip.disabled = !affordable;
+                chip.title = affordable ? '' : 'Not enough balance for this chip';
+                if (affordable) fallback = chip;
+            });
+            const active = chipButtons.find((chip) => chip.classList.contains('is-on'));
+            if (active && active.disabled && fallback) {
+                chipButtons.forEach((chip) => chip.classList.toggle('is-on', chip === fallback));
+                betInput.value = clampBet(Number(fallback.dataset.chipValue)).toFixed(2);
+                chipListeners.forEach((fn) => fn(Number(fallback.dataset.chipValue)));
+            }
+        };
+        paintChipAffordability();
+        currencyRepaintHandlers.add(paintChipAffordability);
+        controls.append(rackCaption, rack);
         controls.append(el('p', 'casino-bet-limits', BET_LIMITS_COPY));
 
         const currencyNote = el('p', 'casino-currency-note');
@@ -1394,7 +1434,9 @@
             const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
             const chips = new Map();
             const chipNodes = new Map();
-            const chipValue = () => Math.max(0.1, Number(betInput.value) || 0.1);
+            let selectedChip = 1;
+            chipListeners.push((value) => { selectedChip = value; });
+            const chipValue = () => Math.max(0.1, selectedChip);
             const total = () => Math.round([...chips.values()].reduce((sum, n) => sum + n, 0) * 100) / 100;
             const totalRow = el('div', 'casino-rb-total');
             const totalText = el('strong', 'casino-rb-total-amount', money(0));
@@ -1419,6 +1461,12 @@
                 if (chips.has(key)) {
                     chips.delete(key);
                 } else {
+                    if (total() + chipValue() > playableBalance()) {
+                        betError.textContent = 'That chip is more than your available balance.';
+                        betError.style.display = 'block';
+                        return;
+                    }
+                    betError.textContent = '';
                     if (key === 'color:red') chips.delete('color:black');
                     if (key === 'color:black') chips.delete('color:red');
                     chips.set(key, chipValue());
@@ -1451,7 +1499,7 @@
             mk('RED', 'color:red'); mk('BLACK', 'color:black'); mk('EVEN', 'parity:even'); mk('ODD', 'parity:odd');
             board.append(outside, totalRow);
             params.append(el('label', null, 'Place your chips'), board);
-            params.append(el('p', 'casino-rb-hint', 'Chips ride one spin. Each cell takes the current bet amount; pick it again to take its chip back. One colour per spin.'));
+            params.append(el('p', 'casino-rb-hint', 'Pick a chip value, then click a number or outside bet to place it. Chips ride one spin; click a cell again to take its chip back. One colour per spin.'));
             paint();
             bind(() => {
                 if (!chips.size) {
@@ -1994,28 +2042,46 @@
         return ids[Math.floor(Math.random() * ids.length)];
     }
 
-    /**
-     * Cross the Road, played one lane at a time.
+        /**
+     * Cross the Road, played one lane at a time -- the "chicken" format.
      *
      * The stake is held by the server from the first Cross until the player cashes out or a
      * lane hits, so this board is a live round rather than a replay of a result that was
      * already paid. Every click is one request, and the lane the server returns is the one
      * that is drawn; nothing about the sequence is decided in the browser.
+     *
+     * The scene is a top-down road: the chicken starts on the near verge, each lane pays its
+     * multiplier, traffic runs both ways, and the run ends either on the far kerb or under a
+     * car. Crossing is also bound to Space / ArrowUp and cashing out to C, because a
+     * click-a-lane-at-a-time game is exactly the one people play in a hurry.
      */
-    const CROSS_RUNNER_SVG = `
-        <svg viewBox="0 0 44 44" role="img" aria-label="Runner">
-            <ellipse cx="22" cy="38" rx="13" ry="4" fill="#000" opacity=".35"/>
-            <path d="M12 27c0-8 4-14 10-14s10 6 10 14v6H12z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-            <circle cx="23" cy="14" r="7" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
-            <path d="M21 7l3-6 3 6z" fill="#ef4444"/><path d="M29 12l7 2-5 4z" fill="#f97316"/>
-            <circle cx="25.5" cy="13" r="1.3" fill="#111827"/>
-            <path d="M15 33l-3 6M29 33l3 6" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/>
-            <path d="M18 20l5 5 5-5" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+    const CROSS_CHICKEN_SVG = `
+        <svg viewBox="0 0 48 48" role="img" aria-label="Chicken">
+            <ellipse cx="24" cy="41" rx="14" ry="3.4" fill="#000" opacity=".35"/>
+            <path d="M12 30c0-9 5-16 12-16s12 7 12 16v6a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.6"/>
+            <path d="M18 24c2.4-2.6 9.6-2.6 12 0" fill="none" stroke="#e2e8f0" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="24" cy="16" r="8.4" fill="#fef9c3" stroke="#f59e0b" stroke-width="1.8"/>
+            <path d="M24 7.5c1.4 0 2.4 1 2.4 2.4 0 1.2-.8 2-1.8 2.2l-2.6-1.4c.4-1.9 1-3.2 2-3.2Z" fill="#ef4444"/>
+            <path d="M32 13.6 40 16l-7.6 3z" fill="#f97316"/>
+            <circle cx="26.6" cy="14.4" r="1.5" fill="#0f172a"/>
+            <circle cx="22.4" cy="18.6" r="1.2" fill="#fca5a5" stroke="#f87171" stroke-width=".8"/>
+            <path d="M18.6 33l-3.4 6.6M29.4 33l3.4 6.6" stroke="#f59e0b" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M17 37.5h4M27 37.5h4" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"/>
+            <path d="M6 34c-.6-1.6 0-3 1.6-3.4 1.4-.4 2.6.4 3 1.8M42 34c.6-1.6 0-3-1.6-3.4-1.4-.4-2.6.4-3 1.8" fill="none" stroke="#e2e8f0" stroke-width="1.6" stroke-linecap="round"/>
         </svg>`;
     const CROSS_CAR_SVG = `
-        <svg viewBox="0 0 70 40"><rect x="3" y="12" width="64" height="18" rx="8" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/><rect x="16" y="5" width="34" height="12" rx="5" fill="#7f1d1d"/><circle cx="18" cy="32" r="6" fill="#111827" stroke="#64748b" stroke-width="2"/><circle cx="52" cy="32" r="6" fill="#111827" stroke="#64748b" stroke-width="2"/><rect x="5" y="18" width="10" height="4" rx="2" fill="#fde047"/></svg>`;
+        <svg viewBox="0 0 40 72" role="img" aria-label="Car">
+            <rect x="4" y="10" width="32" height="52" rx="10" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/>
+            <rect x="9" y="18" width="22" height="14" rx="5" fill="#0f172a" opacity=".75"/>
+            <rect x="9" y="40" width="22" height="12" rx="5" fill="#7f1d1d"/>
+            <rect x="7" y="6" width="8" height="6" rx="2" fill="#fde047"/>
+            <rect x="25" y="6" width="8" height="6" rx="2" fill="#fde047"/>
+            <rect x="7" y="60" width="8" height="5" rx="2" fill="#7f1d1d"/>
+            <rect x="25" y="60" width="8" height="5" rx="2" fill="#7f1d1d"/>
+            <rect x="15" y="42" width="10" height="3" rx="1.5" fill="#fecaca"/>
+        </svg>`;
 
-    async function startCrossRoadRound(mode, betFn, host, resultEl, playBtn) {
+    function startCrossRoadRound(mode, betFn, host, resultEl, playBtn) {
         if (state.busy) return;
         const errorEl = playBtn.parentElement?.querySelector('.casino-bet-error');
         const showError = (message) => {
@@ -2042,33 +2108,35 @@
         resultEl.textContent = '';
         resultEl.className = 'casino-result';
         host.innerHTML = '<div class="casino-loading" aria-hidden="true"><span class="casino-spinner"></span></div>';
-        try {
-            const start = await api('/api/user/casino/cross-road/start', {
-                method: 'POST',
-                body: JSON.stringify({ bet: wager, mode, currency, clientSeed: getClientSeed() })
-            });
-            state.balance = Number(start.playBalance ?? start.balance ?? state.balance);
-            setBalance(state.balance);
-            if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
-            if (currency === 'USD' && typeof window.previewBalance === 'function') {
-                window.previewBalance(state.balance, 'debit');
+        return (async () => {
+            try {
+                const start = await api('/api/user/casino/cross-road/start', {
+                    method: 'POST',
+                    body: JSON.stringify({ bet: wager, mode, currency, clientSeed: getClientSeed() })
+                });
+                state.balance = Number(start.playBalance ?? start.balance ?? state.balance);
+                setBalance(state.balance);
+                if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
+                if (currency === 'USD' && typeof window.previewBalance === 'function') {
+                    window.previewBalance(state.balance, 'debit');
+                }
+                await playCrossRoadRound(start, host, resultEl);
+            } catch (err) {
+                host.innerHTML = '';
+                if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
+                showError(err.message || 'Cross the Road could not start.');
+                resultEl.textContent = err.message || 'Cross the Road could not start.';
+                resultEl.className = 'casino-result is-error';
+            } finally {
+                state.busy = false;
+                playBtn.classList.remove('is-loading');
+                playBtn.disabled = playableBalance() < MIN_BET;
+                repaintCurrency();
+                refreshCommit();
+                loadHistory();
+                refreshLiveBets();
             }
-            await playCrossRoadRound(start, host, resultEl);
-        } catch (err) {
-            host.innerHTML = '';
-            if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
-            showError(err.message || 'Cross the Road could not start.');
-            resultEl.textContent = err.message || 'Cross the Road could not start.';
-            resultEl.className = 'casino-result is-error';
-        } finally {
-            state.busy = false;
-            playBtn.classList.remove('is-loading');
-            playBtn.disabled = playableBalance() < MIN_BET;
-            repaintCurrency();
-            refreshCommit();
-            loadHistory();
-            refreshLiveBets();
-        }
+        })();
     }
 
     /** A round left open in another tab or before a reload is picked back up, not orphaned. */
@@ -2095,66 +2163,113 @@
             ? start.ladder
             : Array.from({ length: 10 }, (_, i) => ({ lane: i + 1, multiplier: 1 }));
         const total = ladder.length;
-        const root = el('div', 'cross-road is-manual');
-        root.innerHTML = `
-            <div class="cr-hud">
-                <span class="cr-mode">${start.modeLabel || 'Medium'}</span>
-                <span class="cr-hud-mult"><b>1.00x</b><small>multiplier</small></span>
-                <span class="cr-hud-cash"><b>$0.00</b><small>cash out</small></span>
-            </div>
-            <div class="cr-track">
-                <div class="cr-lanes" style="grid-template-columns:repeat(${total},minmax(0,1fr))">${ladder.map((entry, i) =>
-                    `<div class="cr-lane" data-lane="${i + 1}">
-                        <span class="cr-lane-num">${i + 1}</span>
-                        <strong class="cr-lane-mult">${Number(entry.multiplier).toFixed(2)}x</strong>
-                    </div>`).join('')}</div>
-                <div class="cr-runner" aria-hidden="true">${CROSS_RUNNER_SVG}</div>
-                <div class="cr-car" aria-hidden="true">${CROSS_CAR_SVG}</div>
-                <div class="cr-finish" aria-hidden="true">FINISH</div>
-            </div>
-            <div class="cr-caption" aria-live="polite">Bet placed. Click Cross to take lane 1.</div>
-            <div class="cr-actions">
-                <button type="button" class="cr-btn cr-cross" id="cr-cross">Cross</button>
-                <button type="button" class="cr-btn cr-cash" id="cr-cash" disabled>Cash out</button>
+        const multOf = (index) => Number(ladder[index]?.multiplier) || 0;
+
+        const lanes = ladder.map((entry, i) => {
+            const speed = 2.4 + (i % 4) * 0.55;
+            const reverse = i % 2 === 1 ? ' is-rev' : '';
+            const cars = [0, 1, 2].map((n) => (
+                `<span class="cr2-car${reverse}" style="--t:${(speed + n * 0.8).toFixed(2)}s;--d:${(n * 0.9 + i * 0.23).toFixed(2)}s"></span>`
+            )).join('');
+            return `<div class="cr2-lane" data-lane="${i + 1}">
+                <span class="cr2-lane-mult">${Number(entry.multiplier).toFixed(2)}x</span>
+                <div class="cr2-traffic" aria-hidden="true">${cars}</div>
             </div>`;
+        }).join('');
+
+        const root = el('div', 'cr2');
+        root.innerHTML = `
+            <div class="cr2-hud">
+                <span class="cr2-mode">${start.modeLabel || 'Medium'}</span>
+                <div class="cr2-metrics">
+                    <div class="cr2-metric"><span>Multiplier</span><strong data-mult>1.00x</strong></div>
+                    <div class="cr2-metric is-cash"><span>Cash out</span><strong data-cash>${money(0)}</strong></div>
+                </div>
+            </div>
+            <div class="cr2-scene">
+                <div class="cr2-verge is-start" aria-hidden="true"><span>START</span></div>
+                <div class="cr2-road" role="img" aria-label="Traffic lanes">
+                    ${lanes}
+                </div>
+                <div class="cr2-chicken" data-chicken aria-hidden="true">${CROSS_CHICKEN_SVG}</div>
+                <div class="cr2-hitcar" data-hitcar aria-hidden="true">${CROSS_CAR_SVG}</div>
+                <div class="cr2-stamp" aria-hidden="true">BUSTED</div>
+            </div>
+            <div class="cr2-caption" aria-live="polite">Bet placed. Cross into lane 1 for ${Number(multOf(0)).toFixed(2)}x.</div>
+            <div class="cr2-controls">
+                <div class="cr2-auto">
+                    <label class="cr2-auto-label">
+                        <input type="checkbox" data-auto>
+                        <span>Auto cash out at</span>
+                    </label>
+                    <span class="cr2-auto-input">
+                        <input type="number" data-auto-target min="1.01" step="0.1" value="${Math.max(1.5, Number(multOf(Math.min(3, total - 1))).toFixed(2))}">
+                        <em>x</em>
+                    </span>
+                </div>
+                <div class="cr2-actions">
+                    <button type="button" class="cr2-btn cr2-cross" data-cross>Cross</button>
+                    <button type="button" class="cr2-btn cr2-cash" data-cashout disabled>Cash out</button>
+                </div>
+            </div>
+            <p class="cr2-keys"><kbd>Space</kbd> / <kbd>&uarr;</kbd> cross &middot; <kbd>C</kbd> cash out</p>`;
         host.replaceChildren(root);
 
-        const laneEls = [...root.querySelectorAll('.cr-lane')];
-        const runner = root.querySelector('.cr-runner');
-        const car = root.querySelector('.cr-car');
-        const multEl = root.querySelector('.cr-hud-mult b');
-        const cashEl = root.querySelector('.cr-hud-cash b');
-        const caption = root.querySelector('.cr-caption');
-        const crossBtn = root.querySelector('#cr-cross');
-        const cashBtn = root.querySelector('#cr-cash');
+        const laneEls = [...root.querySelectorAll('.cr2-lane')];
+        const chicken = root.querySelector('[data-chicken]');
+        const hitcar = root.querySelector('[data-hitcar]');
+        const stamp = root.querySelector('.cr2-stamp');
+        const multEl = root.querySelector('[data-mult]');
+        const cashEl = root.querySelector('[data-cash]');
+        const caption = root.querySelector('.cr2-caption');
+        const crossBtn = root.querySelector('[data-cross]');
+        const cashBtn = root.querySelector('[data-cashout]');
+        const autoBox = root.querySelector('[data-auto]');
+        const autoTarget = root.querySelector('[data-auto-target]');
         let step = Math.max(0, Math.min(total, Number(start.step) || 0));
         let busy = false;
+        let settled = false;
 
-        const moveTo = (index) => {
-            runner.style.left = (((index + 0.5) / total) * 100) + '%';
+        const placeChicken = (index, instant) => {
+            // 0 is the near verge; lane 1 sits in the first band above it.
+            const percent = index <= 0 ? 2 : 9 + ((index - 0.5) / total) * 83;
+            if (instant) chicken.style.transition = 'none';
+            chicken.style.bottom = percent + '%';
+            if (instant) {
+                void chicken.offsetWidth;
+                chicken.style.transition = '';
+            }
         };
-        moveTo(Math.max(0, step - 1));
+        placeChicken(step, true);
+        for (let i = 0; i < step; i += 1) laneEls[i].classList.add('is-safe');
+
+        const autoTargetValue = () => {
+            const value = Number(autoTarget.value);
+            return Number.isFinite(value) && value > 1 ? value : 0;
+        };
 
         const paint = () => {
             const next = ladder[step];
-            crossBtn.disabled = busy || step >= total;
+            const cleared = step > 0 ? multOf(step - 1) : 1;
+            crossBtn.disabled = busy || step >= total || settled;
             crossBtn.innerHTML = step >= total
                 ? 'All lanes crossed'
-                : `Cross <span class="cr-cross-mult">${Number(next.multiplier).toFixed(2)}x</span>`;
-            cashBtn.disabled = busy || step < 1;
-            cashBtn.textContent = step < 1
+                : `Cross <small>${Number(next.multiplier).toFixed(2)}x</small>`;
+            cashBtn.disabled = busy || step < 1 || settled;
+            cashBtn.innerHTML = step < 1
                 ? 'Cash out'
-                : `Cash out ${money(bet * Number(ladder[step - 1].multiplier))}`;
-            const shown = step > 0 ? Number(ladder[step - 1].multiplier) : 1;
-            multEl.textContent = shown.toFixed(2) + 'x';
-            cashEl.textContent = money(step > 0 ? bet * shown : 0);
-            laneEls.forEach((node, index) => node.classList.toggle('is-next', index === step));
+                : `Cash out <small>${money(bet * cleared)}</small>`;
+            multEl.textContent = cleared.toFixed(2) + 'x';
+            cashEl.textContent = money(step > 0 ? bet * cleared : 0);
+            laneEls.forEach((node, index) => {
+                node.classList.toggle('is-next', index === step && !settled);
+                node.classList.toggle('is-current', index === step - 1);
+            });
         };
-        // A resumed round repaints the lanes it already cleared before waiting for a click.
-        for (let i = 0; i < step; i += 1) laneEls[i].classList.add('is-safe');
         paint();
 
         const settle = (data, win) => {
+            settled = true;
             state.balance = Number(data.playBalance ?? data.balance ?? state.balance);
             setBalance(state.balance);
             if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
@@ -2181,8 +2296,39 @@
             });
         };
 
-        crossBtn.addEventListener('click', async () => {
-            if (busy || step >= total) return;
+        const stopKeys = () => document.removeEventListener('keydown', onKey);
+
+        const cashOut = async (auto) => {
+            if (busy || step < 1 || settled) return;
+            busy = true;
+            paint();
+            try {
+                const res = await api('/api/user/casino/cross-road/cashout', {
+                    method: 'POST',
+                    body: JSON.stringify({ roundId: start.roundId })
+                });
+                root.classList.add('is-win');
+                chicken.classList.add('is-safe-hop');
+                caption.textContent = `${auto ? 'Auto cashed out' : 'Cashed out'} at ${Number(res.multiplier).toFixed(2)}x for ${money(res.payout)}.`;
+                multEl.textContent = Number(res.multiplier).toFixed(2) + 'x';
+                cashEl.textContent = money(res.payout);
+                crossBtn.disabled = true;
+                cashBtn.disabled = true;
+                cashBtn.innerHTML = `Cashed out <small>${money(res.payout)}</small>`;
+                burstConfetti(root);
+                settle(res, true);
+                stopKeys();
+            } catch (error) {
+                caption.textContent = error.message || 'Cash out failed. Try again.';
+            } finally {
+                busy = false;
+            }
+        };
+
+        cashBtn.addEventListener('click', () => cashOut(false));
+
+        const cross = async () => {
+            if (busy || step >= total || settled) return;
             busy = true;
             paint();
             caption.textContent = 'Crossing\u2026';
@@ -2192,26 +2338,36 @@
                     body: JSON.stringify({ roundId: start.roundId })
                 });
                 if (res.safe) {
-                    laneEls[step].classList.add('is-safe');
+                    const laneNode = laneEls[step];
+                    laneNode.classList.add('is-safe');
                     step = Number(res.step) || step + 1;
-                    moveTo(step - 1);
-                    root.classList.remove('is-step');
-                    void root.offsetWidth;
-                    root.classList.add('is-step');
-                    caption.textContent = `Lane ${step} clear. ${step >= total ? 'Cash out now.' : 'Cross again or take the money.'}`;
+                    placeChicken(step, false);
+                    chicken.classList.remove('is-hop');
+                    void chicken.offsetWidth;
+                    chicken.classList.add('is-hop');
+                    const cleared = multOf(step - 1);
+                    caption.textContent = `Lane ${step} clear at ${cleared.toFixed(2)}x. ${step >= total ? 'Take the money.' : 'Cross again or cash out.'}`;
                     paint();
                     busy = false;
-                    if (step >= total) cashBtn.focus({ preventScroll: true });
+                    const target = autoTargetValue();
+                    if (autoBox.checked && target && cleared >= target) {
+                        await cashOut(true);
+                    } else if (step >= total) {
+                        cashBtn.focus({ preventScroll: true });
+                    }
                 } else {
-                    laneEls[step]?.classList.add('is-hazard');
-                    car.style.left = (((Number(res.lane) - 0.5) / total) * 100) + '%';
-                    car.classList.add('is-shown');
-                    runner.classList.add('is-hit');
-                    root.classList.add('is-bust');
+                    const laneIndex = Math.max(0, Math.min(total - 1, (Number(res.lane) || step + 1) - 1));
+                    laneEls[laneIndex].classList.add('is-hazard');
+                    root.classList.add('is-bust', 'is-stop');
+                    hitcar.style.bottom = 9 + ((laneIndex + 0.5) / total) * 83 + '%';
+                    hitcar.classList.add('is-shown');
+                    chicken.classList.add('is-hit');
+                    stamp.classList.add('is-shown');
                     caption.textContent = `Hit at lane ${res.lane}. The round is over.`;
                     crossBtn.disabled = true;
                     cashBtn.disabled = true;
                     settle(res, false);
+                    stopKeys();
                 }
             } catch (error) {
                 caption.textContent = error.message || 'That step could not be taken.';
@@ -2219,38 +2375,28 @@
                 busy = false;
                 paint();
             }
-        });
+        };
+        crossBtn.addEventListener('click', cross);
 
-        cashBtn.addEventListener('click', async () => {
-            if (busy || step < 1) return;
-            busy = true;
-            paint();
-            try {
-                const res = await api('/api/user/casino/cross-road/cashout', {
-                    method: 'POST',
-                    body: JSON.stringify({ roundId: start.roundId })
-                });
-                root.classList.add('is-win');
-                root.querySelector('.cr-finish').style.opacity = '1';
-                caption.textContent = `Cashed out at ${Number(res.multiplier).toFixed(2)}x for ${money(res.payout)}.`;
-                multEl.textContent = Number(res.multiplier).toFixed(2) + 'x';
-                cashEl.textContent = money(res.payout);
-                crossBtn.disabled = true;
-                cashBtn.disabled = true;
-                cashBtn.textContent = `Cashed out ${money(res.payout)}`;
-                burstConfetti(root);
-                settle(res, true);
-            } catch (error) {
-                caption.textContent = error.message || 'Cash out failed. Try again.';
-            } finally {
-                busy = false;
+        const onKey = (event) => {
+            if (event.defaultPrevented) return;
+            const tag = String(event.target?.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+            if (event.code === 'Space' || event.code === 'ArrowUp') {
+                event.preventDefault();
+                cross();
+            } else if (event.key === 'c' || event.key === 'C') {
+                event.preventDefault();
+                cashBtn.click();
             }
-        });
+        };
+        document.addEventListener('keydown', onKey);
 
         return new Promise((resolve) => {
             const observer = new MutationObserver(() => {
-                if (crossBtn.disabled && cashBtn.disabled && (root.classList.contains('is-win') || root.classList.contains('is-bust'))) {
+                if (settled) {
                     observer.disconnect();
+                    stopKeys();
                     resolve();
                 }
             });
@@ -2258,7 +2404,7 @@
         });
     }
 
-    function animateSlots(data, host, slug) {
+function animateSlots(data, host, slug) {
         const r = data.result || {};
         const grid = Array.isArray(r.grid) ? r.grid : [];
         const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -4196,7 +4342,7 @@ function animateWheel(data, host) {
             // something shows its multiplier, a $0 payout shows 0.00x.
             const isWin = !!bet.win;
             const paidMultiplier = Number(bet.payout) > 0 ? Number(bet.multiplier) : 0;
-            const meta = GAME_META[bet.game] || {};
+            const meta = gameMeta(bet.game);
             const gameIcon = meta.icon || '\u{1F3B2}';
             const betNum = bet.betNumber != null ? `#${bet.betNumber}` : '&mdash;';
             const when = liveAge(bet.createdAt);
@@ -4219,7 +4365,7 @@ function animateWheel(data, host) {
         const top = Object.entries(counts)
             .sort((a, b) => b[1] - a[1])
             .slice(0, 2)
-            .map(([game, count]) => `${GAME_META[game]?.name || game} ${count}`)
+            .map(([game, count]) => `${gameMeta(game).name || game} ${count}`)
             .join(' \u00B7 ');
         const scope = isOwnTab(kind) ? 'your last' : 'the last';
         updateLiveBetsMeta(`Updated just now${top ? ` \u00B7 ${top} of ${scope} ${bets.length} bets` : ''}`);
@@ -4245,7 +4391,8 @@ function animateWheel(data, host) {
             if (!items.length) { list.innerHTML = '<div class="casino-empty">No plays yet.</div>'; return; }
             list.innerHTML = '';
             for (const h of items.slice(0, 12)) {
-                const g = GAME_META[h.game] || { name: h.game, icon: '\u{1F3B2}' };
+                const meta = gameMeta(h.game);
+                const g = { name: meta.name || h.game, icon: meta.icon || '\u{1F3B2}' };
                 const row = el('div', 'casino-hist-row');
                 const betNum = h.betNumber != null ? `#${h.betNumber} ` : '';
                 row.innerHTML = `<span class="casino-hist-game">${g.icon} ${g.name}</span>` +
@@ -4456,7 +4603,11 @@ function animateWheel(data, host) {
         if (slug) {
             const verdict = await fastStatusCheck();
             if (verdict && verdict.restricted) {
-                toast(verdict.message, 'warning');
+                // Do not announce here. app.js already shows the restriction once per page
+                // (and at most every five minutes), and a toast fired immediately before this
+                // redirect was never read anyway -- it went away with the page. The player is
+                // sent back to the games they can browse, and the notice is still on screen
+                // from the page load if it was due.
                 window.location.replace('/casino/originals');
                 return;
             }

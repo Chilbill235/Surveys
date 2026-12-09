@@ -353,6 +353,7 @@ app.get(['/account', '/account/'], (req, res) => {
  *
  * `/account/profile` - Profile tab
  * `/account/settings` - Settings tab
+ * `/account/tools` - Casino tools tab (stats, house edge, feeds)
  * `/account/history` - History tab (All activity)
  * `/account/history/all` - All activity
  * `/account/history/bets` - Bets filter
@@ -370,6 +371,8 @@ app.get([
     '/account/rewards/',
     '/account/limits',
     '/account/limits/',
+    '/account/tools',
+    '/account/tools/',
     '/account/history',
     '/account/history/',
     '/account/history/all',

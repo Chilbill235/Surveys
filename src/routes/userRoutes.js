@@ -2878,7 +2878,8 @@ router.get('/stats', async (req, res) => {
             pool.query(
                 `SELECT COALESCE(SUM(amount), 0) AS total
                    FROM balance_transactions
-                  WHERE user_id = $1 AND transaction_type = 'deposit' AND amount > 0`,
+                  WHERE user_id = $1 AND transaction_type = 'deposit' AND amount > 0
+                    AND is_demo = FALSE`,
                 [userId]
             ),
             pool.query(

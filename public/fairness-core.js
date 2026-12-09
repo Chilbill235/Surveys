@@ -726,6 +726,37 @@
         };
     }
 
+    /**
+     * Auto Roulette: the live table's number is drawn from the round's committed seed
+     * with the round id as the nonce, so the proof is reproducible even though the bet
+     * was settled on a timer rather than on the player's click.
+     */
+    async function playAutoRoulette(serverSeed, params) {
+        const p = params || {};
+        const roundId = Number(p.roundId);
+        if (!Number.isInteger(roundId) || roundId <= 0) {
+            return { error: 'Auto Roulette needs the round id stored with the bet.' };
+        }
+        const number = Math.floor((await fairFloat(serverSeed, `roulette:${roundId}`)) * 37);
+        const pick = p.pick;
+        const value = p.value;
+        let win = false;
+        let multiplier = 0;
+        if (pick === 'number') {
+            win = number === Number(value);
+            multiplier = round(0.99 * 37);
+        } else if (pick === 'color') {
+            win = value === 'green'
+                ? number === 0
+                : number !== 0 && ((value === 'red') === ROULETTE_RED.has(number));
+            multiplier = round(value === 'green' ? 0.99 * 37 : (0.99 * 37) / 18);
+        } else if (pick === 'parity') {
+            win = number !== 0 && ((value === 'even') === (number % 2 === 0));
+            multiplier = round((0.99 * 37) / 18);
+        }
+        return { number, pick, value, win, multiplier: win ? multiplier : 0, payout: win ? multiplier : 0 };
+    }
+
     // ------------------------------------------------------------------ compute
     async function compute(game, serverSeed, nonce, params) {
         const p = params || {};
@@ -748,6 +779,7 @@
             case 'baccarat': return playBaccarat(fair, p, await fairStream(serverSeed, nonce, 24));
             case 'rps': return playRps(fair, p);
             case 'blackjack': return playBlackjack(await fairStream(serverSeed, nonce, 48), p);
+            case 'auto_roulette': return playAutoRoulette(serverSeed, p);
             default: return { error: 'Unknown game.' };
         }
     }
@@ -756,7 +788,7 @@
         dice: 'Dice', coinflip: 'Coinflip', limbo: 'Limbo', crash: 'Crash', plinko: 'Plinko',
         slots: 'Slots', roulette: 'Roulette', wheel: 'Wheel', keno: 'Keno',
         dragon_tiger: 'Dragon Tiger', sic_bo: 'Sic Bo', baccarat: 'Baccarat', rps: 'Rock Paper Scissors',
-        blackjack: 'Blackjack', cross_road: 'Cross the Road',
+        blackjack: 'Blackjack', cross_road: 'Cross the Road', auto_roulette: 'Auto Roulette',
         outlaw_hoodies: 'Outlaw Hoodies', candyhood: 'Candyhood'
     };
 
@@ -804,6 +836,10 @@
             case 'baccarat': return `Player ${result.playerTotal} vs Banker ${result.bankerTotal} (${capitalize(result.outcome)})`;
             case 'rps': return `${capitalize(result.pick)} vs ${capitalize(result.cpu)}`;
             case 'blackjack': return `${capitalize(result.outcome)} \u00B7 ${result.playerTotal}\u2013${result.dealerTotal}`;
+            case 'auto_roulette': {
+                const color = result.number === 0 ? 'Green' : ROULETTE_RED.has(result.number) ? 'Red' : 'Black';
+                return `${result.number} ${color} \u00B7 ${capitalize(result.pick || 'bet')}`;
+            }
             default: return '';
         }
     }
@@ -832,6 +868,7 @@
             case 'sic_bo': return { bet: d.bet };
             case 'baccarat': return { bet: d.bet };
             case 'rps': return { pick: d.pick };
+            case 'auto_roulette': return { roundId: d.roundId, pick: d.pick, value: d.value };
             case 'blackjack': return { actions: Array.isArray(d.actions) ? d.actions : [] };
             default: return {};
         }
@@ -848,6 +885,7 @@
         candyhood: ['reels', 'grid', 'lines', 'scatterCount', 'multiplier', 'win'],
         cross_road: ['mode', 'target', 'lanes', 'bustedAt', 'survived', 'multiplier', 'win'],
         roulette: ['spin', 'pick', 'number', 'color', 'parity', 'wheel', 'win', 'bets'],
+        auto_roulette: ['number', 'pick', 'win'],
         wheel: ['segment', 'multiplier', 'win'],
         keno: ['picks', 'drawn', 'hit', 'need', 'win'],
         dragon_tiger: ['dragon', 'tiger', 'bet', 'win'],
@@ -857,8 +895,30 @@
         blackjack: ['player', 'dealer', 'playerTotal', 'dealerTotal', 'outcome', 'natural']
     };
 
+    /*
+     * Key order must never decide a proof.
+     *
+     * A stored roulette round writes each chip as
+     * `{win, pick, value, amount, payout, multiplier}` and the verifier rebuilds it as
+     * `{pick, value, amount, win, multiplier, payout}`. `JSON.stringify` compares the
+     * text, so the same chips in a different order read as two different bets -- every
+     * multi-chip round ended in "Outcome mismatch" while both sides agreed on the money.
+     * Comparing a canonical form (sorted keys, numeric normalisation) is what the field
+     * list was always meant to do.
+     */
+    function stableJson(value) {
+        if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+        if (value && typeof value === 'object') {
+            return '{' + Object.keys(value).sort()
+                .map((key) => JSON.stringify(key) + ':' + stableJson(value[key])).join(',') + '}';
+        }
+        if (typeof value === 'number') return String(Math.round(value * 1e8) / 1e8);
+        if (value === undefined) return 'null';
+        return JSON.stringify(value);
+    }
+
     function normalizeValue(value) {
-        if (Array.isArray(value)) return JSON.stringify(value);
+        if (Array.isArray(value)) return stableJson(value);
         if (typeof value === 'number') return Number(value);
         if (typeof value === 'boolean') return value;
         if (value == null) return value;
@@ -878,8 +938,19 @@
     }
 
     async function verify(input) {
-        const seed = String(input.serverSeed || '').trim().toLowerCase();
-        if (!/^[0-9a-f]{64}$/.test(seed)) throw new Error('The server seed must be exactly 64 hexadecimal characters (32 bytes).');
+        // The seed is verified as published, not as this function would have written it.
+        //
+        // Rounds used to carry a 32-byte hex seed, and this check still required exactly 64
+        // lowercase hex characters. Seeds are readable now -- `HoodBit-Blackjack-1%-<random>` --
+        // so every real round failed here with "The server seed must be exactly 64 hexadecimal
+        // characters (32 bytes)", which reads as though the player mistyped a seed they had
+        // copied. Lowercasing it was a second bug: the HMAC key is the seed string itself, so
+        // `HoodBit-...` and `hoodbit-...` hash and recompute differently.
+        //
+        // What actually decides a round is the SHA-256 commitment and the HMAC replay below.
+        // An empty field is the only thing worth refusing here.
+        const seed = String(input.serverSeed || '').trim();
+        if (!seed) throw new Error('Paste the round\u2019s server seed to verify it.');
         const nonce = String(input.nonce || '').trim();
         if (!nonce) throw new Error('A nonce is required.');
         const game = input.game;
@@ -974,6 +1045,11 @@
             detail: 'Player pays 2.22×, Banker pays 2.16×, Tie pays 10.4×. The shoe is shuffled from the seed stream, so the hand is reproducible.',
             params: 'bet'
         },
+        auto_roulette: {
+            formula: 'number = floor(HMAC(serverSeed, "roulette:" + roundId) × 37).',
+            detail: 'The live table draws its number from the seed committed for that round, not from the player\u2019s click. Number pays 36.63×, red/black and even/odd pay 2.04×, and zero loses the even-money bets.',
+            params: 'roundId, pick, value'
+        },
         rps: {
             formula: 'cpu = options[floor(float × 3)].',
             detail: 'A win pays 1.97×, a tie returns the stake, and a loss loses it. The CPU move is fixed by the committed seed before you choose.',
@@ -1059,7 +1135,7 @@
                 </div>
                 <div class="fairness-grid">
                     <label class="fairness-field fairness-field-wide">Server seed (revealed)
-                        <input data-fair="server-seed" type="text" spellcheck="false" autocomplete="off" placeholder="64-character hex seed">
+                        <input data-fair="server-seed" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the seed exactly as shown">
                     </label>
                     <label class="fairness-field">Client seed
                         <input data-fair="client-seed" type="text" spellcheck="false" autocomplete="off" placeholder="Your client seed">
@@ -1089,7 +1165,7 @@
                         <div><dt>Your bet outcome</dt><dd data-fair="r-expected"></dd></div>
                         <div><dt>HMAC float</dt><dd data-fair="r-floats"></dd></div>
                     </dl>
-                    <p data-fair="note" class="fairness-note"></p>
+                    <div data-fair="note" class="fairness-note" role="status" aria-live="polite"></div>
                 </div>
             </section>
             <section data-fair-panel="how" class="fairness-section-panel" hidden>
@@ -1285,6 +1361,7 @@
             const mismatch = result.comparison && !result.comparison.ok;
             const hashBad = result.hashMatches === false;
             const ok = !mismatch && !hashBad;
+            fields.result.dataset.verdict = ok ? 'verified' : 'mismatch';
             fields.badge.className = 'fairness-badge ' + (ok ? 'is-verified' : 'is-mismatch');
             fields.badge.textContent = ok ? 'Verified' : hashBad ? 'Seed mismatch' : 'Outcome mismatch';
             fields.resultTitle.textContent = ok
@@ -1299,18 +1376,40 @@
             fields.rFloats.textContent = result.floats.map((f) => f.toFixed(10)).join(', ') +
                 (result.floatCount > result.floats.length ? ` … (${result.floatCount} floats in this round)` : '');
             if (mismatch) {
-                fields.note.textContent = 'The recomputed outcome differs from the stored round: ' +
-                    result.comparison.mismatches.map((m) => `${m.field} (stored ${JSON.stringify(m.expected)}, computed ${JSON.stringify(m.computed)})`).join('; ');
+                const mismatches = result.comparison.mismatches;
                 fields.note.className = 'fairness-note is-error';
+                fields.note.innerHTML =
+                    `<strong class="fairness-note-title">${mismatches.length} field${mismatches.length === 1 ? '' : 's'} differ between the stored round and the recomputed one</strong>` +
+                    '<span class="fairness-note-lead">The stored value is what the round was booked with; the computed value is what the revealed seed produces. Nothing on your account has changed.</span>' +
+                    '<ul class="fairness-mismatches">' +
+                    '<li class="fairness-mismatch-head"><span>Field</span><span>Stored</span><span>Computed</span></li>' +
+                    mismatches.map((m) => {
+                        const stored = shortProofValue(m.expected);
+                        const computed = shortProofValue(m.computed);
+                        return `<li><span class="fairness-mismatch-field">${esc(m.field)}</span>` +
+                            `<code class="fairness-mismatch-value" title="${esc(JSON.stringify(m.expected))}">${esc(stored)}</code>` +
+                            `<code class="fairness-mismatch-value is-computed" title="${esc(JSON.stringify(m.computed))}">${esc(computed)}</code></li>`;
+                    }).join('') +
+                    '</ul>';
             } else if (hashBad) {
-                fields.note.textContent = 'The revealed server seed does not hash to the value committed before the round. Do not trust this round; contact support with the round number.';
                 fields.note.className = 'fairness-note is-error';
+                fields.note.innerHTML =
+                    '<strong class="fairness-note-title">The seed does not match the pre-round commitment</strong>' +
+                    '<span class="fairness-note-lead">The revealed server seed does not hash to the value committed before the round. Do not trust this round; contact support with the round number.</span>';
             } else {
                 fields.note.textContent = result.expected
                     ? 'The recomputed result matches the stored round exactly.'
                     : 'The computed result is shown above. Fetch a round number to compare it with the stored bet.';
                 fields.note.className = 'fairness-note';
             }
+        }
+
+        /** Long proof values are clipped for the row and kept whole in the tooltip. */
+        function shortProofValue(value) {
+            if (value === undefined) return '—';
+            const text = typeof value === 'string' ? value : JSON.stringify(value);
+            if (text === undefined || text === null) return '—';
+            return text.length > 180 ? `${text.slice(0, 178)}\u2026` : text;
         }
 
         function setCommit(commit) {

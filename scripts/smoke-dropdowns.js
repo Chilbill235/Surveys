@@ -149,6 +149,10 @@ async function pickWithMouse(page, id, needle, label) {
                     .replace(/<script src="\/session-gate\.js"[^>]*><\/script>/g, '');
                 return request.respond({ status: 200, contentType: 'text/html; charset=utf-8', headers: { 'Cache-Control': 'no-store' }, body: html });
             }
+            // The cashier is behind the identity gate now: an unverified account gets the KYC
+            // prompt instead of the dialog, so the stub has to answer as a verified one or this
+            // script measures a dialog that was never meant to open.
+            if (url.includes('/api/user/kyc')) return json({ status: 'verified' });
             if (url.includes('/api/user/wallet-settings')) return json(settings);
             if (url.includes('/api/user/balance')) return json({ balance: '500.00', demoBalance: '0.00', coins });
             if (url.includes('/api/user/payment-options')) return json(depositOptions);

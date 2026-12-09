@@ -1571,6 +1571,7 @@ function toggleWalletDropdown() {
     walletDropdown.hidden = isOpen;
     walletTrigger.setAttribute('aria-expanded', String(!isOpen));
     if (!isOpen) {
+        announceHeaderPopover('wallet');
         updateWalletDropdownBalance();
     }
 }
@@ -1600,6 +1601,8 @@ function switchWalletTab(tabName) {
 
 function initWalletDropdown() {
     if (!walletDropdown || !walletTrigger) return;
+
+    closeOnOtherHeaderPopover('wallet', closeWalletDropdown);
 
     // Update balance when it changes
     const originalPaintBalanceCluster = paintBalanceCluster;
@@ -1651,6 +1654,30 @@ function initWalletDropdown() {
     }
 }
 
+/**
+ * One header panel open at a time.
+ *
+ * The header carries five popovers -- the balance menu, rewards, notifications, the account
+ * menu and the wallet -- and each of them only knew how to close itself on an outside click.
+ * Every one of their triggers stops propagation on its own click (without that, the outside
+ * handler closes the panel on the click that opened it), so the guard never ran and two panels
+ * stacked on top of each other: the rewards list behind the notification sheet, both anchored
+ * to the same right edge. A single document event, announced by whichever panel is opening,
+ * lets every other panel close without any of them knowing about the rest.
+ */
+const HEADER_POPOVER_EVENT = 'header-popover:open';
+
+function announceHeaderPopover(name) {
+    document.dispatchEvent(new CustomEvent(HEADER_POPOVER_EVENT, { detail: { name } }));
+}
+
+function closeOnOtherHeaderPopover(name, close) {
+    document.addEventListener(HEADER_POPOVER_EVENT, (event) => {
+        if (event.detail?.name === name) return;
+        close();
+    });
+}
+
 function toggleNotificationDropdown() {
     if (!notificationDropdown || notificationBells.length === 0) return;
     const isOpen = !notificationDropdown.hidden;
@@ -1659,6 +1686,7 @@ function toggleNotificationDropdown() {
         bell.setAttribute('aria-expanded', String(!isOpen));
     }
     if (!isOpen) {
+        announceHeaderPopover('notifications');
         renderNotificationList();
         markAllNotificationsRead();
     }
@@ -1674,6 +1702,9 @@ function closeNotificationDropdown() {
 
 function initNotifications() {
     renderNotificationBell();
+
+    // Opening any other header panel closes this one (see `announceHeaderPopover`).
+    closeOnOtherHeaderPopover('notifications', closeNotificationDropdown);
 
     // Pull the server's list in the background. Deliberately after the first render rather than
     // instead of it: the local store is painted immediately so the bell is never blank while a
@@ -2313,14 +2344,6 @@ if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
         updateProfileDirty();
     });
     document.getElementById('profile-nickname-save')?.addEventListener('click', saveProfile);
-    document.getElementById('profile-vip-btn')?.addEventListener('click', () => {
-        const trigger = document.getElementById('rewards-trigger');
-        if (trigger) {
-            trigger.click();
-        } else {
-            window.location.href = '/account/rewards';
-        }
-    });
     document.getElementById('profile-dialog-close')?.addEventListener('click', closeProfileDialog);
     // "Sign out" here only closes this browser tab, because the token lives in sessionStorage. On
     // a shared or borrowed device the previous user reopens the page and is still signed in, and
@@ -2994,6 +3017,30 @@ function scheduleLiveViewRefresh() {
         liveViewRefreshTimer = null;
         loadUserRewards({ silent: true });
         updateAccountMenuLevel();
+
+        // The account tabs show numbers that move with play, and a tab left open used to keep
+        // yesterday's figures until a reload. Only the visible panel is refreshed, so a poll
+        // does not fetch three screens nobody is looking at.
+        const profilePanel = document.getElementById('account-panel-profile');
+        if (profilePanel && !profilePanel.hidden && typeof loadProfileStats === 'function') {
+            loadProfileStats();
+        }
+
+        const limitsPanel = document.getElementById('account-panel-limits');
+        if (limitsPanel && !limitsPanel.hidden) {
+            // Not while the player is typing a limit: rewriting the inputs under the cursor
+            // reads as the form fighting back. The usage bars are still refreshed by the next
+            // poll once the field is left.
+            const active = document.activeElement;
+            const editingLimits = active && active.tagName === 'INPUT'
+                && String(active.id || '').startsWith('limits-');
+            if (!editingLimits) loadLimits();
+        }
+
+        const toolsPanel = document.getElementById('account-panel-tools');
+        if (toolsPanel && !toolsPanel.hidden && casinoToolsLoaded) {
+            loadCasinoToolStats();
+        }
     }, 600);
 }
 
@@ -3387,6 +3434,10 @@ function applyLiveUpdate(payload) {
     // at the end rather than the start, so a payload that throws partway through cannot leave
     // a timestamp claiming the user was told about things the rest of this function never got
     // to announce.
+    // The player card is a live view of money that moves while it is on screen. Refreshing it
+    // here is what makes a settled bet change the card instead of waiting for a reopen.
+    schedulePlayerCardRefresh();
+
     writeLastSeenAt(Date.now());
 }
 
@@ -3398,13 +3449,44 @@ function applyLiveUpdate(payload) {
  * has not arrived, and nothing on the page has changed to say so. The status comes from the
  * deposit rows the live sync already fetched, so it costs no extra request.
  */
+/**
+ * The progress line across the wallet while a deposit is in flight.
+ *
+ * The provider does not quote a confirmation time, so the bar is deliberately
+ * open-ended: it eases toward 88% while waiting, holds there while the network
+ * confirms, and completes when the credit lands. It is painted on the cashier
+ * panel and on the balance panel so the whole wallet shows the same state, and
+ * it is a hairline that never covers a control.
+ *
+ * `state` is one of 'waiting', 'confirming', 'credited', 'failed' or 'idle'.
+ */
+function paintDepositProgress(state) {
+    for (const panel of document.querySelectorAll('.cashier-panel, .balance-panel')) {
+        let bar = panel.querySelector(':scope > .cashier-progress');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'cashier-progress';
+            bar.setAttribute('aria-hidden', 'true');
+            bar.append(document.createElement('span'));
+            panel.prepend(bar);
+        }
+        if (state === 'idle') delete panel.dataset.depositState;
+        else panel.dataset.depositState = state;
+    }
+}
+
 function paintDepositStatus() {
     if (!activeDeposit || !activeDeposit.note) return;
     const cashierDialog = document.getElementById('cashier-dialog');
     if (!cashierDialog?.open || !cashierDialog.querySelector('#cashier-panel-deposit:not([hidden])')) return;
 
     const rows = lastKnownDeposits;
-    if (!rows.length) return;
+    if (!rows.length) {
+        // An address has been generated but nothing has arrived yet: the waiting state is
+        // exactly what the wallet should be showing.
+        paintDepositProgress('waiting');
+        return;
+    }
     // A permanent address shows the newest arrival that is still in flight. Falling back to
     // `rows[0]` there would announce an old, already-credited deposit under a fresh address --
     // and when nothing has arrived yet, the note correctly stays on "waiting".
@@ -3422,6 +3504,7 @@ function paintDepositStatus() {
     if (status === 'confirmed' || status === 'paid') {
         note.classList.add('is-credited');
         note.textContent = `Credited to your balance on ${formatDateTime(deposit.credited_at || deposit.created_at)}.`;
+        paintDepositProgress('credited');
         return;
     }
     if (status === 'failed' || status === 'expired') {
@@ -3429,13 +3512,16 @@ function paintDepositStatus() {
         note.textContent = status === 'expired'
             ? 'This address expired before the payment arrived. Start a new deposit to get a fresh address.'
             : 'The provider reported this payment as failed. Nothing was credited; you can start a new deposit.';
+        paintDepositProgress('idle');
         return;
     }
     if (status === 'confirming') {
         note.textContent = 'The payment arrived and is being confirmed on the network. This usually takes a few minutes.';
+        paintDepositProgress('confirming');
         return;
     }
     note.textContent = 'Waiting for the payment to arrive. Your balance updates automatically once the provider confirms it.';
+    paintDepositProgress('waiting');
 }
 
 function isDialogOpen(id) {
@@ -5128,6 +5214,7 @@ function setAccountMenuOpen(open) {
     if (!trigger || !panel) return;
     trigger.setAttribute('aria-expanded', String(open));
     if (open) {
+        announceHeaderPopover('account');
         cancelAnimateHide(panel);
         panel.hidden = false;
         const first = panel.querySelector('.account-menu-item');
@@ -5156,6 +5243,8 @@ function initAccountMenu() {
     const trigger = document.getElementById('account-menu-trigger');
     const panel = document.getElementById('account-menu-panel');
     if (!trigger || !panel) return;
+
+    closeOnOtherHeaderPopover('account', closeAccountMenu);
 
     panel.addEventListener('click', (event) => {
         const item = event.target instanceof Element ? event.target.closest('.account-menu-item') : null;
@@ -6856,6 +6945,7 @@ function initRewardsPopover() {
         if (!panel) return;
         const opening = panel.hidden;
         if (opening) {
+            announceHeaderPopover('rewards');
             panel.hidden = false;
             trigger.setAttribute('aria-expanded', 'true');
             loadUserRewards();
@@ -6879,6 +6969,8 @@ function initRewardsPopover() {
         if (e.key === 'Escape') closeRewards();
     });
 
+    closeOnOtherHeaderPopover('rewards', closeRewards);
+
     document.getElementById('rewards-redeem-btn')?.addEventListener('click', () => {
         closeRewards();
         if (typeof openCashier === 'function') openCashier('redeem');
@@ -6888,13 +6980,16 @@ function initRewardsPopover() {
 }
 
 async function updateAccountMenuLevel() {
-    const levelCard = document.getElementById('account-menu-level-card');
     const tierBadge = document.getElementById('account-menu-tier-badge');
     const accountLevelCard = document.getElementById('account-level');
     const profileLevelCard = document.getElementById('profile-level');
-    if (!levelCard && !accountLevelCard && !profileLevelCard) return;
+    // The menu's own level card is gone, but the trigger chip and the row under the name
+    // still show the level on every page. Without them in this guard the whole read was
+    // skipped on pages that have no profile card, and the header level went stale.
+    const triggerLevelNode = document.getElementById('account-menu-trigger-level');
+    const userRowLevelNode = document.getElementById('account-menu-user-level');
+    if (!accountLevelCard && !profileLevelCard && !triggerLevelNode && !userRowLevelNode) return;
     if (!getSessionToken()) {
-        if (levelCard) levelCard.hidden = true;
         if (tierBadge) tierBadge.hidden = true;
         if (accountLevelCard) accountLevelCard.hidden = true;
         if (profileLevelCard) profileLevelCard.hidden = true;
@@ -6990,68 +7085,12 @@ async function updateAccountMenuLevel() {
             xpLabelRight.textContent = 'Level ' + Math.min(maxLevel, level + 1);
         }
 
-        const levelTitle = document.getElementById('account-menu-level-title');
-        const levelCurrentLabel = document.getElementById('account-menu-level-current-label');
-        const levelNextLabel = document.getElementById('account-menu-level-next-label');
-        const levelProgressCopy = document.getElementById('account-menu-level-progress-copy');
-        const levelProgressPercent = document.getElementById('account-menu-level-progress-percent');
-        const tierEl = document.getElementById('account-menu-level-tier');
-        const xpEl = document.getElementById('account-menu-level-xp');
-        const fill = document.getElementById('account-menu-level-fill');
-        const bar = document.getElementById('account-menu-level-bar');
-
-        if (levelCard) {
-            levelCard.dataset.tier = tier;
-            // Every tier carries its own colour from the server. The menu used to
-            // rely on a stylesheet list of the retired tier names, so a current
-            // tier such as Ranger fell through to the default and every level
-            // above Rookie looked the same.
-            levelCard.style.setProperty('--tier-accent', tierConfig.color || '#16d96b');
-        }
-        if (levelTitle) levelTitle.textContent = 'Level ' + level;
-        if (levelCurrentLabel) levelCurrentLabel.textContent = 'Level ' + level;
-        if (levelNextLabel) {
-            levelNextLabel.textContent = atMaxLevel
-                ? 'Maximum level'
-                : 'Level ' + Math.min(maxLevel, level + 1);
-        }
-        if (levelProgressCopy) {
-            levelProgressCopy.textContent = atMaxLevel
-                ? formatCurrency(xp) + ' wagered total'
-                : formatCurrency(progressXp) + ' / ' + formatCurrency(progressMax) + ' wagered';
-        }
-        if (levelProgressPercent) {
-            levelProgressPercent.textContent = formatLevelPercent(progressPercent) + '%';
-        }
-
         if (tierBadge) {
             tierBadge.textContent = emoji;
             tierBadge.dataset.tier = tier;
             tierBadge.title = tier + ' · Level ' + level;
             tierBadge.hidden = false;
         }
-        if (tierEl) {
-            tierEl.textContent = emoji + ' ' + tier;
-            tierEl.dataset.tier = tier;
-        }
-        if (xpEl) {
-            xpEl.textContent = formatCurrency(xp) + ' wagered';
-        }
-        if (fill) {
-            fill.style.width = progressPercent + '%';
-            fill.dataset.tier = tier;
-        }
-        if (bar) {
-            bar.dataset.tier = tier;
-            bar.setAttribute('aria-valuenow', String(progressPercent));
-            bar.setAttribute(
-                'aria-valuetext',
-                atMaxLevel
-                    ? 'Level ' + level + ', maximum level reached'
-                    : 'Level ' + level + ', ' + progressPercent + '% to level ' + (level + 1) + ', ' + formatCurrency(xpToNext) + ' remaining'
-            );
-        }
-        if (levelCard) levelCard.hidden = false;
 
         renderAccountLevelCard({
             tier,
@@ -8720,6 +8759,10 @@ const ACCOUNT_TABS = [
     { name: 'profile', label: 'Profile', path: '/account/profile' },
     { name: 'settings', label: 'Settings', path: '/account/settings' },
     { name: 'history', label: 'History', path: '/account/history' },
+    // Casino tools (stats, house edge, hot games, big wins) used to live at the bottom of the
+    // History tab, below a paginated table. It is a destination of its own, so it has a tab and
+    // an address that can be linked to.
+    { name: 'tools', label: 'Casino tools', path: '/account/tools' },
     { name: 'rewards', label: 'Rewards', path: '/account/rewards' },
     { name: 'limits', label: 'Limits', path: '/account/limits' },
     // Staff only. The button ships hidden and is revealed after the server reports the role;
@@ -9279,7 +9322,7 @@ async function exportCasinoBets() {
 
 function initCasinoTools() {
     if (casinoToolsLoaded) return;
-    const panel = document.getElementById('account-panel-history');
+    const panel = document.getElementById('account-panel-tools');
     if (!panel) return;
     casinoToolsLoaded = true;
     document.getElementById('account-tools-stats-refresh')?.addEventListener('click', loadCasinoToolStats);
@@ -9297,10 +9340,10 @@ function initCasinoTools() {
 
 function initAccountToolsSurface() {
     initLimitsPanel();
-    if (!document.getElementById('account-panel-history')?.hidden) initCasinoTools();
+    if (!document.getElementById('account-panel-tools')?.hidden) initCasinoTools();
     window.addEventListener('hoodbits:accountTab', (event) => {
         if (event.detail === 'limits') loadLimits();
-        if (event.detail === 'history') initCasinoTools();
+        if (event.detail === 'tools') initCasinoTools();
     });
 }
 
@@ -9359,8 +9402,12 @@ function renderProfileStats(data) {
     const usernameEl = document.getElementById('profile-username');
     const joinedDateEl = document.getElementById('profile-joined-date');
 
-    if (displayNameEl) displayNameEl.textContent = data.displayName || data.username || 'Your account';
-    if (usernameEl) usernameEl.textContent = data.username ? `@${data.username}` : '';
+    // Only overwrite the identity when this answer actually carries one. The stats document is
+    // refreshed by the live poll, and writing its fallback over the heading is what turned a
+    // signed-in player's name back into "Your account" a second after the page loaded.
+    const name = data.displayName || data.username;
+    if (displayNameEl && name) displayNameEl.textContent = name;
+    if (usernameEl && data.username) usernameEl.textContent = `@${data.username}`;
 
     let joinedDateText = '—';
     let joinedDateTime = '';
@@ -9565,7 +9612,7 @@ function renderActivityTable(tbody, rows) {
         const explorerUrl = row.explorer?.transactionUrl || '';
         const referenceCell = reference
             ? explorerUrl
-                ? `<a class="tx-hash" href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener">${escapeHtml(shortReference)}</a>`
+                ? `<a class="tx-hash is-link" href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(reference)}" aria-label="View ${escapeHtml(row.type === 'deposit' ? 'deposit' : 'transaction')} on the blockchain explorer">${escapeHtml(shortReference)}</a>`
                 : `<span class="tx-hash">${escapeHtml(shortReference)}</span>`
             : '<span class="activity-muted">—</span>';
         const amount = Number(row.amount) || 0;
@@ -11275,6 +11322,7 @@ function wireBalanceCluster() {
     if (!trigger || !panel || !popover) return;
 
     const open = () => {
+        announceHeaderPopover('balance');
         cancelAnimateHide(panel);
         panel.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
@@ -11298,6 +11346,8 @@ function wireBalanceCluster() {
         close();
         trigger.focus();
     };
+
+    closeOnOtherHeaderPopover('balance', close);
 
     // The pill opens the balance panel it names, not the cashier. The header's Wallet
     // button is the deposit shortcut; sending this control there as well left the panel
@@ -11594,8 +11644,87 @@ async function openCashier(target, options = {}) {
 }
 
 /** Loads whatever the given tab needs to be usable. */
+/* ------------------------------------------------------- deposit pause gate */
+
+/*
+ * A paused deposit is a notice, not a form.
+ *
+ * Responsible-gaming self-exclusion refuses the deposit on the server, but the panel used
+ * to keep rendering the coin picker, the permanent address and the incoming-deposit list,
+ * so a paused player could read a deposit address as though sending to it would credit.
+ * The state is fetched whenever the deposit tab loads, which is also what made the notice
+ * vanish on a tab switch or a re-open: it lived only in the last error message.
+ */
+const cashierDepositPause = { active: false, until: null };
+
+function ensureCashierDepositPauseNotice() {
+    const panel = document.getElementById('cashier-panel-deposit');
+    if (!panel) return null;
+    let notice = document.getElementById('cashier-deposit-paused');
+    if (notice) return notice;
+    notice = document.createElement('div');
+    notice.id = 'cashier-deposit-paused';
+    notice.className = 'cashier-deposit-paused';
+    notice.hidden = true;
+    notice.innerHTML = `
+        <span class="cashier-deposit-paused-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>
+            </svg>
+        </span>
+        <div class="cashier-deposit-paused-copy">
+            <strong>Deposits are paused</strong>
+            <p id="cashier-deposit-paused-text"></p>
+            <p class="cashier-deposit-paused-note">Placing a bet is paused for the same period. Your balance and withdrawals are unaffected.</p>
+            <a class="button button-quiet cashier-deposit-paused-link" href="/account/limits">Account &rarr; Limits</a>
+        </div>`;
+    panel.prepend(notice);
+    return notice;
+}
+
+function applyCashierDepositPause() {
+    const panel = document.getElementById('cashier-panel-deposit');
+    if (!panel) return;
+    const paused = cashierDepositPause.active === true;
+    panel.classList.toggle('is-deposit-paused', paused);
+    const notice = ensureCashierDepositPauseNotice();
+    if (!notice) return;
+    notice.hidden = !paused;
+    if (!paused) return;
+    const until = cashierDepositPause.until ? new Date(cashierDepositPause.until) : null;
+    const when = until && Number.isFinite(until.getTime()) ? until.toLocaleString() : 'the end of your pause';
+    const text = document.getElementById('cashier-deposit-paused-text');
+    if (text) {
+        text.textContent = `Deposits are paused until ${when}. You can lift it from Account \u2192 Limits once that time has passed.`;
+    }
+}
+
+async function loadCashierDepositGate() {
+    if (!getSessionToken()) {
+        cashierDepositPause.active = false;
+        applyCashierDepositPause();
+        return;
+    }
+    try {
+        const snapshot = await requestJson('/api/user/limits', { headers: authHeaders(), cache: 'no-store' });
+        const exclusion = snapshot && snapshot.selfExclusion;
+        cashierDepositPause.active = Boolean(exclusion && exclusion.active && exclusion.until);
+        cashierDepositPause.until = exclusion && exclusion.until ? exclusion.until : null;
+    } catch (err) {
+        // The server refuses the deposit either way; keep the last known state rather than
+        // flashing the form back on for a blip in a read-only request.
+        console.warn('Could not read responsible-gaming limits:', err);
+    }
+    applyCashierDepositPause();
+}
+
 async function loadCashierTab(target) {
     if (target === 'deposit') {
+        await loadCashierDepositGate();
+        if (cashierDepositPause.active) {
+            updateCashierBalance();
+            return;
+        }
         await Promise.all([loadCashierDepositOptions(), syncCashierLinkedWallet()]);
         showExistingCashierAddressIfAny();
         loadCashierDepositHistory();
@@ -13153,6 +13282,49 @@ const accountStatusState = {
     reason: ''
 };
 
+/*
+ * Account status is a state, not an event.
+ *
+ * `initAccountStatus` runs on page load and again whenever the cashier opens, and the
+ * casino's own status check runs when a game is entered. Each of them announced the same
+ * restriction, so a restricted player who opened a game could get two stacked "Account
+ * restricted" toasts from two scripts, then another pair after the redirect. The notice is
+ * shown once per page and then at most every five minutes, which is often enough to be
+ * read and rare enough to stay out of the way.
+ */
+const ACCOUNT_STATUS_NOTICE_KEY = 'hoodbitsAccountStatusNoticeAt';
+const ACCOUNT_STATUS_NOTICE_GAP = 5 * 60 * 1000;
+let accountStatusNoticeAt = 0;
+
+function showAccountStatusNoticeOnce(status, message) {
+    if (!status || status === 'active' || typeof showToast !== 'function') return false;
+    const now = Date.now();
+    if (now - accountStatusNoticeAt < ACCOUNT_STATUS_NOTICE_GAP) return false;
+    try {
+        const previous = Number(sessionStorage.getItem(ACCOUNT_STATUS_NOTICE_KEY)) || 0;
+        if (previous && now - previous < ACCOUNT_STATUS_NOTICE_GAP) {
+            // Remember when the next one becomes due, so the in-memory guard keeps
+            // suppressing calls on this page without reading storage each time.
+            accountStatusNoticeAt = previous + ACCOUNT_STATUS_NOTICE_GAP;
+            return false;
+        }
+        sessionStorage.setItem(ACCOUNT_STATUS_NOTICE_KEY, String(now));
+    } catch {
+        // Storage can be disabled; the in-memory guard still applies.
+    }
+    accountStatusNoticeAt = now;
+    showToast(
+        status === 'banned' ? 'Account disabled' : 'Account restricted',
+        message || (status === 'banned'
+            ? 'This account is banned and cannot access the site.'
+            : 'This account is restricted. Withdrawals remain available only if you have a balance.'),
+        { tone: status === 'banned' ? 'error' : 'warning' }
+    );
+    return true;
+}
+// Shared with casino.js, which checks the same status before painting a game.
+window.showAccountStatusNoticeOnce = showAccountStatusNoticeOnce;
+
 /** Returns true when the named feature's UI should be visible. */
 function isFeatureEnabled(featureName) {
     return Boolean(siteFeatureState[featureName] ?? true);
@@ -13171,14 +13343,11 @@ async function initAccountStatus() {
         });
         accountStatusState.status = data?.accountStatus || 'active';
         accountStatusState.balance = data?.balance != null ? Number(data.balance) : null;
-        if (accountStatusState.status !== 'active' && typeof showToast === 'function') {
-            if (accountStatusState.status === 'banned') {
-                showToast('Account disabled', 'This account is banned and cannot access the site.', { tone: 'error' });
-            } else {
-                showToast('Account restricted',
-                    'This account is restricted. Withdrawals remain available only if you have a balance.',
-                    { tone: 'warning' });
-            }
+        if (accountStatusState.status !== 'active') {
+            showAccountStatusNoticeOnce(accountStatusState.status,
+                accountStatusState.status === 'banned'
+                    ? 'This account is banned and cannot access the site.'
+                    : 'This account is restricted. Withdrawals remain available only if you have a balance.');
         }
     } catch (err) {
         // ignore
@@ -15425,6 +15594,7 @@ function renderDepositInstructions(result) {
         note,
         permanent: Boolean(result.permanent || result.isPermanent),
     };
+    paintDepositProgress('waiting');
     instructions.hidden = false;
 
     if (countdown) startCountdown();
@@ -15575,6 +15745,7 @@ async function loadSavedAddresses() {
 function resetDepositForAnother() {
     window.clearInterval(depositCountdownTimer);
     depositCountdownTimer = undefined;
+    paintDepositProgress('idle');
 
     const instructions = document.getElementById('deposit-instructions');
     if (instructions) {
@@ -16639,18 +16810,30 @@ function buildWithdrawalDetails(item) {
 
     const list = document.createElement('dl');
     list.className = 'history-detail-list';
+    // The hash itself is the link, not a plain run of text sitting above a separate button.
+    const explorer = item.explorer || {};
     for (const [name, value] of rows) {
         const term = document.createElement('dt');
         term.className = 'history-detail-label';
         term.textContent = name;
         const definition = document.createElement('dd');
         definition.className = 'history-detail-value';
-        // A destination address and a transaction reference are both unbreakable runs of
-        // 40-90 characters. Left as plain text they overflow the row and push the badge out
-        // of alignment, so they wrap; the full value is still in the DOM for copying.
-        definition.textContent = value;
-        if (name === 'Destination' || name === 'Transaction reference') {
-            definition.classList.add('history-detail-mono');
+        const mono = name === 'Destination' || name === 'Transaction reference';
+        if (mono) definition.classList.add('history-detail-mono');
+        if (name === 'Transaction reference' && explorer.transactionUrl) {
+            const link = document.createElement('a');
+            link.className = 'history-detail-link is-inline';
+            link.href = explorer.transactionUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = value;
+            link.title = value;
+            definition.append(link);
+        } else {
+            // A destination address and a transaction reference are both unbreakable runs of
+            // 40-90 characters. Left as plain text they overflow the row and push the badge out
+            // of alignment, so they wrap; the full value is still in the DOM for copying.
+            definition.textContent = value;
         }
         list.append(term, definition);
     }
@@ -16688,8 +16871,9 @@ function buildWithdrawalDetails(item) {
     // The transaction, and only the transaction. The destination address is already on the
     // withdrawal's own field, and offering it as a peer to a transaction link is how a reader
     // checks an address, does not find it, and concludes the payout is missing.
-    const explorer = item.explorer || {};
-    if (explorer.transactionUrl) {
+    // Only when the reference row above could not carry the link itself, so the same
+    // transaction is never offered twice.
+    if (explorer.transactionUrl && !item.provider_reference) {
         const tx = document.createElement('a');
         tx.className = 'history-detail-link';
         tx.href = explorer.transactionUrl;
@@ -16745,6 +16929,9 @@ function buildDepositDetails(item) {
             ? ['Actually received', `${item.actually_paid} ${item.pay_currency || item.asset_code || ''}`.trim()]
             : null,
         ['Network', item.network || ''],
+        // The deposit reference is the on-chain hash, the same fact a withdrawal exposes, and
+        // the row below turns it into the explorer link itself.
+        ['Transaction reference', item.tx_hash || item.reference || ''],
         ['Address', item.deposit_address || ''],
         ['Created', detailTime(item.created_at)],
         status === 'confirmed' || status === 'paid' ? ['Credited', detailTime(item.credited_at)] : null
@@ -16766,18 +16953,29 @@ function buildDepositDetails(item) {
 
     const list = document.createElement('dl');
     list.className = 'history-detail-list';
+    const explorer = item.explorer || {};
     for (const [name, value] of rows) {
         const term = document.createElement('dt');
         term.className = 'history-detail-label';
         term.textContent = name;
         const definition = document.createElement('dd');
         definition.className = 'history-detail-value';
-        // A wallet address or a transaction hash is one unbreakable run of 40-90 characters. Left
-        // as plain text they overflow the row, so they wrap; the full value is still in the DOM
-        // for copying.
-        definition.textContent = value;
-        if (name === 'Address' || name === 'Transaction reference') {
-            definition.classList.add('history-detail-mono');
+        const mono = name === 'Address' || name === 'Transaction reference';
+        if (mono) definition.classList.add('history-detail-mono');
+        if (name === 'Transaction reference' && explorer.transactionUrl) {
+            const link = document.createElement('a');
+            link.className = 'history-detail-link is-inline';
+            link.href = explorer.transactionUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = value;
+            link.title = value;
+            definition.append(link);
+        } else {
+            // A wallet address or a transaction hash is one unbreakable run of 40-90 characters.
+            // Left as plain text they overflow the row, so they wrap; the full value is still in
+            // the DOM for copying.
+            definition.textContent = value;
         }
         list.append(term, definition);
     }
@@ -16793,8 +16991,8 @@ function buildDepositDetails(item) {
     //
     // The urls are the server's, not built here: the chain table lives in one place and a
     // client-side copy is a second one to get wrong.
-    const explorer = item.explorer || {};
-    if (explorer.transactionUrl) {
+    const hasReferenceRow = rows.some(([name, value]) => name === 'Transaction reference' && value);
+    if (explorer.transactionUrl && !hasReferenceRow) {
         const actions = document.createElement('div');
         actions.className = 'history-detail-links';
         const link = document.createElement('a');
@@ -16806,6 +17004,23 @@ function buildDepositDetails(item) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         actions.append(link);
+        details.append(actions);
+    } else if (!explorer.transactionUrl && explorer.addressUrl) {
+        // Some providers (NOWPayments among them) never publish an incoming transaction hash.
+        // There is nothing to link the reference to, so the deposit address is the button
+        // instead of pretending an id is a hash -- and the note says which one it is.
+        const actions = document.createElement('div');
+        actions.className = 'history-detail-links';
+        const link = document.createElement('a');
+        link.className = 'history-detail-link';
+        link.href = explorer.addressUrl;
+        link.textContent = `View deposit address on ${explorer.explorerName || 'blockchain'}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        const note = document.createElement('p');
+        note.className = 'history-detail-note';
+        note.textContent = 'The payment provider has not published a transaction hash for this deposit. The deposit address is the verifiable record of where it was sent.';
+        actions.append(link, note);
         details.append(actions);
     }
 
@@ -17410,6 +17625,31 @@ function renderPlayerModal() {
 
     const rakebackEl = document.getElementById('player-modal-rakeback');
     if (rakebackEl) rakebackEl.textContent = formatCurrency(profileState.rakeback);
+
+    // The money tracker. A signed amount reads as a gain or a loss at a glance, which a plain
+    // figure with two decimals does not; the class is what turns it green or red.
+    const formatSignedCurrency = (num) => {
+        const n = Number(num) || 0;
+        const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+        return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const paintSigned = (id, value) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const n = Number(value) || 0;
+        el.textContent = formatSignedCurrency(n);
+        el.classList.toggle('is-positive', n > 0);
+        el.classList.toggle('is-negative', n < 0);
+    };
+
+    paintSigned('player-modal-profit', profileState.totalProfit);
+    paintSigned('player-modal-net', profileState.netDeposits);
+
+    const depositedEl = document.getElementById('player-modal-deposited');
+    if (depositedEl) depositedEl.textContent = formatCurrency(profileState.totalDeposited);
+
+    const withdrawnEl = document.getElementById('player-modal-withdrawn');
+    if (withdrawnEl) withdrawnEl.textContent = formatCurrency(profileState.totalWithdrawn);
 }
 
 /**
@@ -17436,6 +17676,69 @@ async function fetchPlayerStats() {
         playerModalStatsLoading = false;
     }
 }
+
+/**
+ * Copies the `/api/user/stats` document into the state the player card paints from.
+ *
+ * One function because three paths land the same answer -- the profile load, opening the card,
+ * and the live refresh -- and each used to map the fields itself. The money tracker was added
+ * to the endpoint after those copies existed, so a field added in one mapper and not the
+ * others is how a card ends up live in one place and stale in another.
+ */
+function applyPlayerStats(data) {
+    if (!data || typeof data !== 'object') return;
+    const num = (value) => {
+        const n = Number(value);
+        return Number.isFinite(n) ? n : 0;
+    };
+    profileState.totalBets = num(data.totalBets);
+    profileState.totalWagered = num(data.totalWagered);
+    profileState.highestWin = num(data.highestWin);
+    profileState.totalProfit = num(data.totalProfit);
+    profileState.totalDeposited = num(data.totalDeposited);
+    profileState.totalWithdrawn = num(data.totalWithdrawn);
+    // Derived on the server, but computed here too so a cached or older payload still shows a
+    // coherent figure rather than leaving the tile at zero.
+    profileState.netDeposits = data.netDeposits == null
+        ? profileState.totalDeposited - profileState.totalWithdrawn
+        : num(data.netDeposits);
+    // Older API answers only had `rakebackEarned`; both are accepted so the tile cannot go back
+    // to reading $0.00 for every account.
+    profileState.rakeback = num(data.rakeback ?? data.rakebackEarned);
+    if (data.joinedAt) profileState.joinedAt = data.joinedAt;
+}
+
+/**
+ * Keeps an open player card current without a reload.
+ *
+ * The card is a snapshot of money that moves while it is on screen -- a bet settles, a deposit
+ * credits, a payout goes out. Refetching it on the live poll is cheap (one indexed read), and it
+ * is throttled so a burst of balance changes produces one request rather than one per event.
+ */
+let playerCardRefreshTimer = null;
+
+function playerCardIsOpen() {
+    const overlay = document.getElementById('player-modal-overlay');
+    return Boolean(overlay && !overlay.hidden);
+}
+
+async function refreshPlayerCardLive() {
+    if (!playerCardIsOpen() || playerModalStatsLoading) return;
+    await fetchPlayerStats();
+    if (playerCardIsOpen()) renderPlayerModal();
+}
+
+function schedulePlayerCardRefresh() {
+    if (!playerCardIsOpen() || playerCardRefreshTimer) return;
+    playerCardRefreshTimer = window.setTimeout(() => {
+        playerCardRefreshTimer = null;
+        refreshPlayerCardLive();
+    }, 400);
+}
+
+// A bet, a deposit or a payout that lands while the card is open updates it immediately; the
+// live poll below catches changes made on another device.
+window.addEventListener('wallet:balance-changed', schedulePlayerCardRefresh);
 
 function ensurePlayerModal() {
     if (document.getElementById('player-modal-overlay')) return;
@@ -17499,6 +17802,37 @@ function ensurePlayerModal() {
                             <svg class="player-modal-stat-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 4v6"></path><path d="M17 20v-6"></path><path d="M1 18h18M1 14h18M1 10h18M1 6h18"></path></svg>
                         </div>
                         <span class="player-modal-stat-value" id="player-modal-rakeback">$0.00</span>
+                    </article>
+                </div>
+                <p class="player-modal-section-title">Money tracker</p>
+                <div class="player-modal-stats player-modal-money" role="list">
+                    <article class="player-modal-stat-card" role="listitem">
+                        <div class="player-modal-stat-header">
+                            <span class="player-modal-stat-label">PROFIT / LOSS</span>
+                            <svg class="player-modal-stat-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7"></path><path d="M17 8h3v3"></path></svg>
+                        </div>
+                        <span class="player-modal-stat-value" id="player-modal-profit">$0.00</span>
+                    </article>
+                    <article class="player-modal-stat-card" role="listitem">
+                        <div class="player-modal-stat-header">
+                            <span class="player-modal-stat-label">DEPOSITED</span>
+                            <svg class="player-modal-stat-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M4 21h16"></path></svg>
+                        </div>
+                        <span class="player-modal-stat-value" id="player-modal-deposited">$0.00</span>
+                    </article>
+                    <article class="player-modal-stat-card" role="listitem">
+                        <div class="player-modal-stat-header">
+                            <span class="player-modal-stat-label">WITHDRAWN</span>
+                            <svg class="player-modal-stat-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"></path><path d="m7 14 5-5 5 5"></path><path d="M4 3h16"></path></svg>
+                        </div>
+                        <span class="player-modal-stat-value" id="player-modal-withdrawn">$0.00</span>
+                    </article>
+                    <article class="player-modal-stat-card" role="listitem">
+                        <div class="player-modal-stat-header">
+                            <span class="player-modal-stat-label">NET DEPOSITS</span>
+                            <svg class="player-modal-stat-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>
+                        </div>
+                        <span class="player-modal-stat-value" id="player-modal-net">$0.00</span>
                     </article>
                 </div>
             </div>
@@ -17700,6 +18034,31 @@ function renderPlayerModal() {
 
     const rakebackEl = document.getElementById('player-modal-rakeback');
     if (rakebackEl) rakebackEl.textContent = formatCurrency(profileState.rakeback);
+
+    // The money tracker. A signed amount reads as a gain or a loss at a glance, which a plain
+    // figure with two decimals does not; the class is what turns it green or red.
+    const formatSignedCurrency = (num) => {
+        const n = Number(num) || 0;
+        const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+        return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const paintSigned = (id, value) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const n = Number(value) || 0;
+        el.textContent = formatSignedCurrency(n);
+        el.classList.toggle('is-positive', n > 0);
+        el.classList.toggle('is-negative', n < 0);
+    };
+
+    paintSigned('player-modal-profit', profileState.totalProfit);
+    paintSigned('player-modal-net', profileState.netDeposits);
+
+    const depositedEl = document.getElementById('player-modal-deposited');
+    if (depositedEl) depositedEl.textContent = formatCurrency(profileState.totalDeposited);
+
+    const withdrawnEl = document.getElementById('player-modal-withdrawn');
+    if (withdrawnEl) withdrawnEl.textContent = formatCurrency(profileState.totalWithdrawn);
 }
 
 /**
@@ -17889,6 +18248,31 @@ function renderPlayerModal() {
 
     const rakebackEl = document.getElementById('player-modal-rakeback');
     if (rakebackEl) rakebackEl.textContent = formatCurrency(profileState.rakeback);
+
+    // The money tracker. A signed amount reads as a gain or a loss at a glance, which a plain
+    // figure with two decimals does not; the class is what turns it green or red.
+    const formatSignedCurrency = (num) => {
+        const n = Number(num) || 0;
+        const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+        return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const paintSigned = (id, value) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const n = Number(value) || 0;
+        el.textContent = formatSignedCurrency(n);
+        el.classList.toggle('is-positive', n > 0);
+        el.classList.toggle('is-negative', n < 0);
+    };
+
+    paintSigned('player-modal-profit', profileState.totalProfit);
+    paintSigned('player-modal-net', profileState.netDeposits);
+
+    const depositedEl = document.getElementById('player-modal-deposited');
+    if (depositedEl) depositedEl.textContent = formatCurrency(profileState.totalDeposited);
+
+    const withdrawnEl = document.getElementById('player-modal-withdrawn');
+    if (withdrawnEl) withdrawnEl.textContent = formatCurrency(profileState.totalWithdrawn);
 }
 
 /**
@@ -19010,7 +19394,9 @@ async function requestWalletAccount(entry) {
     return key ? String(key.toString()) : '';
 }
 
-async function walletChainName(address) {
+// Deliberately synchronous. It was `async` with nothing to await, so every template that
+// interpolated it printed "[object Promise]" instead of the chain name.
+function walletChainName(address) {
     if (/^0x[a-fA-F0-9]{40}$/.test(String(address || ''))) return 'EVM';
     if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(address || ''))) return 'Solana';
     return 'Wallet';

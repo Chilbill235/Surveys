@@ -8,10 +8,10 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
     <title>Account | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-11">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261209-11">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-11">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
+    <link rel="stylesheet" href="/style.css?v=20261209-34">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261209-34">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-34">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-34">
     <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -20,21 +20,21 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <script src="/clock.js" defer></script>
-    <script src="/site-sidebar.js?v=20261209-11" defer></script>
+    <script src="/site-sidebar.js?v=20261209-34" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/kyc-gate.js?v=20261209-11" defer></script>
+    <script src="/kyc-gate.js?v=20261209-34" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261209-11" defer></script>
-    <script src="/helpdesk.js?v=20261209-11" defer></script>
-    <script src="/moderation.js?v=20261209-11" defer></script>
+    <script src="/app.js?v=20261209-34" defer></script>
+    <script src="/helpdesk.js?v=20261209-34" defer></script>
+    <script src="/moderation.js?v=20261209-34" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
-    <script src="/account-passkeys.js?v=20261209-11" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
+    <script src="/account-passkeys.js?v=20261209-34" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-34">
 </head>
 <body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -159,27 +159,6 @@
                                 <p class="account-menu-header-email" id="account-menu-header-email"></p>
                             </div>
                         </div>
-                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
-                            <div class="account-menu-level-heading">
-                                <div class="account-menu-level-identity">
-                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
-                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
-                                </div>
-                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
-                            </div>
-                            <div class="account-menu-level-progress-labels">
-                                <span id="account-menu-level-current-label">Level —</span>
-                                <span id="account-menu-level-next-label">Level —</span>
-                            </div>
-                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
-                            </div>
-                            <div class="account-menu-level-meta">
-                                <span id="account-menu-level-progress-copy">— / — XP</span>
-                                <span id="account-menu-level-progress-percent">—% complete</span>
-                            </div>
-                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
-                        </div>
                     </div>
                     <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
                     <a class="account-menu-item" id="account-menu-settings" href="/account/settings" role="menuitem">Settings</a>
@@ -234,16 +213,22 @@
                         <span>History</span>
                     </button>
                     <button type="button" class="account-tab" role="tab"
-                            id="account-tab-rewards" data-account-tab="rewards"
-                            aria-controls="account-panel-rewards" aria-selected="false" tabindex="-1">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.2 5.6.7-4.2 3.9 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5L4 8.9l5.6-.7z"/></svg>
-                        <span>Rewards</span>
+                            id="account-tab-tools" data-account-tab="tools"
+                            aria-controls="account-panel-tools" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-6M22 20H2"/><path d="m15 4 2-2 2 2-2 2z"/></svg>
+                        <span>Casino tools</span>
                     </button>
                     <button type="button" class="account-tab" role="tab"
                             id="account-tab-limits" data-account-tab="limits"
                             aria-controls="account-panel-limits" aria-selected="false" tabindex="-1">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v6c0 4.6-3.3 7.9-8 9-4.7-1.1-8-4.4-8-9V6Z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>
                         <span>Limits</span>
+                    </button>
+                    <button type="button" class="account-tab" role="tab"
+                            id="account-tab-rewards" data-account-tab="rewards"
+                            aria-controls="account-panel-rewards" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.2 5.6.7-4.2 3.9 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5L4 8.9l5.6-.7z"/></svg>
+                        <span>Rewards</span>
                     </button>
                     <button type="button" class="account-tab account-tab-staff" role="tab"
                             id="account-tab-moderation" data-account-tab="moderation"
@@ -322,11 +307,6 @@
                                     <span id="profile-level-progress-copy">$0.00 / $0.00 wagered</span>
                                     <span id="profile-level-progress-percent">0% completed</span>
                                 </div>
-                            </div>
-                            <div class="account-level-actions">
-                                <button type="button" class="button profile-vip-btn" id="profile-vip-btn">
-                                    <span class="profile-vip-ico" aria-hidden="true">&#9733;</span> View VIP Rewards
-                                </button>
                             </div>
                         </header>
                     </div>
@@ -619,7 +599,7 @@
                 </section>
             </div>
 
-            <!-- MODERATION PANEL (staff only; the tab is revealed by moderation.js?v=20261209-11) -->
+            <!-- MODERATION PANEL (staff only; the tab is revealed by moderation.js?v=20261209-34) -->
             <div class="account-panel" id="account-panel-moderation" role="tabpanel" tabindex="0"
                  aria-labelledby="account-tab-moderation" data-account-panel="moderation" hidden>
                 <section class="moderation-shell" aria-labelledby="moderation-title">
@@ -636,11 +616,12 @@
                         </div>
                     </header>
 
-                    <div class="moderation-stats" aria-live="polite">
-                        <span><strong id="moderation-count-open">0</strong>Open</span>
-                        <span><strong id="moderation-count-pending">0</strong>Waiting on player</span>
-                        <span><strong id="moderation-count-resolved">0</strong>Resolved</span>
-                        <span><strong id="moderation-count-total">0</strong>Total</span>
+                    <div class="moderation-stats" role="group" aria-label="Filter the queue by status">
+                        <button type="button" class="moderation-stat" data-moderation-filter="open" aria-pressed="false"><strong id="moderation-count-open">0</strong>Open</button>
+                        <button type="button" class="moderation-stat" data-moderation-filter="pending" aria-pressed="false"><strong id="moderation-count-pending">0</strong>Waiting on player</button>
+                        <button type="button" class="moderation-stat" data-moderation-filter="resolved" aria-pressed="false"><strong id="moderation-count-resolved">0</strong>Resolved</button>
+                        <button type="button" class="moderation-stat" data-moderation-filter="closed" aria-pressed="false"><strong id="moderation-count-closed">0</strong>Closed</button>
+                        <button type="button" class="moderation-stat" data-moderation-filter="" aria-pressed="true"><strong id="moderation-count-total">0</strong>All requests</button>
                     </div>
 
                     <div class="moderation-toolbar">
@@ -666,6 +647,13 @@
                     <div class="moderation-grid">
                         <div class="moderation-list" id="moderation-list" aria-label="Support queue">
                             <p class="moderation-empty">Loading the support queue…</p>
+                        </div>
+                        <div class="moderation-detail-empty" id="moderation-detail-empty">
+                            <span class="moderation-detail-empty-art" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8 11h8M8 15h5"/></svg>
+                            </span>
+                            <strong>Pick a request</strong>
+                            <p>Choose a request from the queue to read the thread, change its status and reply live.</p>
                         </div>
                         <article class="moderation-detail" id="moderation-detail" hidden>
                             <header class="moderation-detail-head">
@@ -713,6 +701,7 @@
                                     <label class="moderation-reply-status">
                                         <span>After replying</span>
                                         <select id="moderation-reply-status">
+                                            <option value="open">Still open</option>
                                             <option value="pending">Waiting on player</option>
                                             <option value="resolved">Resolved</option>
                                             <option value="closed">Closed</option>
@@ -850,54 +839,62 @@
                         </div>
                     </div>
 
+
+                </div>
+            </div>
+
+            <!-- CASINO TOOLS PANEL -->
+            <div class="account-panel" id="account-panel-tools" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-tools" data-account-panel="tools" hidden>
+                <div class="account-tools-shell">
                     <section class="account-casino-tools" aria-labelledby="account-tools-title">
-                        <header class="account-tools-head">
-                            <div>
-                                <p class="eyebrow">Casino tools</p>
-                                <h2 id="account-tools-title">Your numbers</h2>
-                            </div>
-                            <button type="button" class="st-btn st-btn-quiet" id="account-tools-export">Export CSV</button>
-                        </header>
-                        <div class="account-tools-grid">
-                            <div class="account-tools-card">
-                                <h3>Statistics</h3>
-                                <dl class="account-tools-stats" id="account-tools-stats">
-                                    <div><dt>Bets settled</dt><dd id="account-stat-bets">&mdash;</dd></div>
-                                    <div><dt>Wagered</dt><dd id="account-stat-wagered">&mdash;</dd></div>
-                                    <div><dt>RTP</dt><dd id="account-stat-rtp">&mdash;</dd></div>
-                                    <div><dt>Biggest win</dt><dd id="account-stat-biggest">&mdash;</dd></div>
-                                    <div><dt>Best multiplier</dt><dd id="account-stat-multiplier">&mdash;</dd></div>
-                                    <div><dt>Favourite game</dt><dd id="account-stat-favourite">&mdash;</dd></div>
-                                </dl>
-                                <button type="button" class="st-btn st-btn-quiet" id="account-tools-stats-refresh">Refresh numbers</button>
-                            </div>
-                            <div class="account-tools-card">
-                                <h3>House edge</h3>
-                                <dl class="account-tools-facts">
-                                    <div><dt>Return to player</dt><dd>99.00%</dd></div>
-                                    <div><dt>House edge</dt><dd>1.00%</dd></div>
-                                    <div><dt>Max win</dt><dd>$10,000</dd></div>
-                                    <div><dt>Min / max bet</dt><dd>$0.10 / $5,000</dd></div>
-                                </dl>
-                                <a class="st-btn st-btn-quiet" href="/fairness">Verify a round</a>
-                                <a class="st-btn st-btn-quiet" href="/crypto">Crypto and prices</a>
-                            </div>
-                            <div class="account-tools-card account-tools-card-feed">
-                                <div class="account-tools-card-head">
-                                    <h3>Hot games</h3>
-                                    <button type="button" class="link-button" id="account-tools-hot">Show</button>
+                            <header class="account-tools-head">
+                                <div>
+                                    <p class="eyebrow">Casino tools</p>
+                                    <h2 id="account-tools-title">Your numbers</h2>
                                 </div>
-                                <div class="account-tools-feed" id="account-tools-hot-list"><p class="st-empty">Load the last 24 hours.</p></div>
-                            </div>
-                            <div class="account-tools-card account-tools-card-feed">
-                                <div class="account-tools-card-head">
-                                    <h3>Big wins</h3>
-                                    <button type="button" class="link-button" id="account-tools-wins">Show</button>
+                                <button type="button" class="st-btn st-btn-quiet" id="account-tools-export">Export CSV</button>
+                            </header>
+                            <div class="account-tools-grid">
+                                <div class="account-tools-card">
+                                    <h3>Statistics</h3>
+                                    <dl class="account-tools-stats" id="account-tools-stats">
+                                        <div><dt>Bets settled</dt><dd id="account-stat-bets">&mdash;</dd></div>
+                                        <div><dt>Wagered</dt><dd id="account-stat-wagered">&mdash;</dd></div>
+                                        <div><dt>RTP</dt><dd id="account-stat-rtp">&mdash;</dd></div>
+                                        <div><dt>Biggest win</dt><dd id="account-stat-biggest">&mdash;</dd></div>
+                                        <div><dt>Best multiplier</dt><dd id="account-stat-multiplier">&mdash;</dd></div>
+                                        <div><dt>Favourite game</dt><dd id="account-stat-favourite">&mdash;</dd></div>
+                                    </dl>
+                                    <button type="button" class="st-btn st-btn-quiet" id="account-tools-stats-refresh">Refresh numbers</button>
                                 </div>
-                                <div class="account-tools-feed" id="account-tools-wins-list"><p class="st-empty">Load the latest payouts.</p></div>
+                                <div class="account-tools-card">
+                                    <h3>House edge</h3>
+                                    <dl class="account-tools-facts">
+                                        <div><dt>Return to player</dt><dd>99.00%</dd></div>
+                                        <div><dt>House edge</dt><dd>1.00%</dd></div>
+                                        <div><dt>Max win</dt><dd>$250,000</dd></div>
+                                        <div><dt>Min / max bet</dt><dd>$0.10 / $25,000</dd></div>
+                                    </dl>
+                                    <a class="st-btn st-btn-quiet" href="/fairness">Verify a round</a>
+                                    <a class="st-btn st-btn-quiet" href="/crypto">Crypto and prices</a>
+                                </div>
+                                <div class="account-tools-card account-tools-card-feed">
+                                    <div class="account-tools-card-head">
+                                        <h3>Hot games</h3>
+                                        <button type="button" class="link-button" id="account-tools-hot">Show</button>
+                                    </div>
+                                    <div class="account-tools-feed" id="account-tools-hot-list"><p class="st-empty">Load the last 24 hours.</p></div>
+                                </div>
+                                <div class="account-tools-card account-tools-card-feed">
+                                    <div class="account-tools-card-head">
+                                        <h3>Big wins</h3>
+                                        <button type="button" class="link-button" id="account-tools-wins">Show</button>
+                                    </div>
+                                    <div class="account-tools-feed" id="account-tools-wins-list"><p class="st-empty">Load the latest payouts.</p></div>
+                                </div>
                             </div>
-                        </div>
-                    </section>
+                        </section>
                 </div>
             </div>
 

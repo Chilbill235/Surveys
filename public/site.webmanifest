@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "HoodBits Casino",
+  "name": "HoodBits",
   "short_name": "HoodBits",
-  "description": "Play provably fair crypto casino games and track your rewards.",
+  "description": "Provably fair crypto casino with a 1% house edge.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
@@ -13,8 +13,8 @@
     "browser"
   ],
   "orientation": "any",
-  "background_color": "#0b0f0d",
-  "theme_color": "#16d96b",
+  "background_color": "#0b1b14",
+  "theme_color": "#10b981",
   "lang": "en",
   "dir": "ltr",
   "categories": [
@@ -45,23 +45,10 @@
   ],
   "shortcuts": [
     {
-      "name": "Open casino",
-      "short_name": "Casino",
-      "description": "Play the provably fair Originals",
+      "name": "Browse games",
+      "short_name": "Games",
+      "description": "See every original game",
       "url": "/casino/originals?source=shortcut",
-      "icons": [
-        {
-          "src": "/icon-192.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Weekly race",
-      "short_name": "Race",
-      "description": "See the weekly leaderboard, prize pool and your place",
-      "url": "/leaderboard?source=shortcut",
       "icons": [
         {
           "src": "/icon-192.png",

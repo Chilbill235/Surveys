@@ -57,6 +57,21 @@ const band = (w) => (w > 900 ? 'wide' : w > 360 ? 'two-up' : 'single');
         await page.setViewport({ width, height: 900 });
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
+        // The front page is session-gated, so it is served with the gate script removed. The
+        // footer is the same component on every page, and measuring the sign-in page instead
+        // reported a missing footer on a footer that was fine.
+        await page.setRequestInterception(true);
+        page.on('request', (request) => {
+            if (new URL(request.url()).pathname !== '/') return request.continue();
+            const html = fs.readFileSync('public/home.html', 'utf8')
+                .replace(/<script src="\/session-gate\.js"[^>]*><\/script>/g, '');
+            request.respond({
+                status: 200,
+                contentType: 'text/html; charset=utf-8',
+                headers: { 'Cache-Control': 'no-store' },
+                body: html
+            });
+        });
 
         let first = true;
         for (const route of PAGES) {

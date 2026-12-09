@@ -1026,3 +1026,313 @@
         padding: 18px;
     }
 }
+
+/* ------------------------------------------------------------ proof verdict
+ *
+ * The result card is the answer, so it reads as one: a verdict rail on the left, a
+ * status chip with an icon, and each proof row in its own band instead of a plain
+ * list. A mismatch is now a small table (field / stored / computed) rather than a
+ * paragraph with JSON in it, which is the one place a reader actually needs to
+ * compare two values.
+ */
+.fairness-result {
+    position: relative;
+    overflow: hidden;
+    padding: 18px 18px 16px;
+    border-radius: 16px;
+    background:
+        linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent 42%),
+        var(--surface-2, #0b1220);
+    box-shadow: 0 18px 40px -32px rgb(0 0 0 / 0.9);
+}
+.fairness-result::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: #475569;
+}
+.fairness-result[data-verdict="verified"]::before { background: linear-gradient(#34d399, #059669); }
+.fairness-result[data-verdict="mismatch"]::before { background: linear-gradient(#f87171, #b91c1c); }
+.fairness-result[data-verdict="mismatch"] {
+    border-color: rgb(239 68 68 / 0.34);
+    background:
+        radial-gradient(120% 120% at 0% 0%, rgb(239 68 68 / 0.1), transparent 58%),
+        var(--surface-2, #0b1220);
+}
+.fairness-result[data-verdict="verified"] {
+    border-color: rgb(16 185 129 / 0.3);
+    background:
+        radial-gradient(120% 120% at 0% 0%, rgb(16 185 129 / 0.09), transparent 58%),
+        var(--surface-2, #0b1220);
+}
+
+.fairness-result-head { margin-bottom: 14px; gap: 12px; }
+.fairness-result-head strong { font-size: var(--step-1, 1.05rem); letter-spacing: -0.01em; }
+.fairness-result-head strong::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 9px;
+    border-radius: 999px;
+    vertical-align: 1px;
+    background: #475569;
+    box-shadow: 0 0 0 4px rgb(71 85 105 / 0.18);
+}
+.fairness-result[data-verdict="verified"] .fairness-result-head strong::before {
+    background: #34d399;
+    box-shadow: 0 0 0 4px rgb(52 211 153 / 0.16);
+}
+.fairness-result[data-verdict="mismatch"] .fairness-result-head strong::before {
+    background: #f87171;
+    box-shadow: 0 0 0 4px rgb(248 113 113 / 0.16);
+}
+
+.fairness-badge { padding: 5px 12px; letter-spacing: 0.07em; }
+.fairness-badge.is-verified { background: rgb(16 185 129 / 0.12); }
+.fairness-badge.is-mismatch { background: rgb(239 68 68 / 0.12); }
+
+.fairness-result-rows {
+    gap: 8px;
+    padding: 4px;
+    border: 1px solid var(--border, #263244);
+    border-radius: 12px;
+    background: var(--card, #0b1220);
+}
+.fairness-result-rows > div {
+    grid-template-columns: minmax(120px, 0.32fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 14px;
+    padding: 10px 12px;
+    border-top: 0;
+    border-radius: 9px;
+    background: rgb(148 163 184 / 0.045);
+}
+.fairness-result-rows > div + div { margin-top: 6px; }
+.fairness-result-rows dt { letter-spacing: 0.08em; }
+.fairness-result-rows dd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.6;
+    color: var(--heading, #e2e8f0);
+}
+.fairness-result-rows dd:first-letter { text-transform: none; }
+
+.fairness-note {
+    margin: 14px 0 0;
+    padding: 14px 16px;
+    border: 1px solid var(--border, #263244);
+    border-radius: 12px;
+    background: var(--card, #0b1220);
+    font-size: var(--step--1, 0.85rem);
+    line-height: 1.6;
+    color: var(--muted, #94a3b8);
+}
+.fairness-note.is-error {
+    border-color: rgb(239 68 68 / 0.32);
+    background: rgb(239 68 68 / 0.06);
+    color: #fca5a5;
+}
+.fairness-note:empty { display: none; }
+.fairness-note-title { display: block; margin-bottom: 4px; color: inherit; font-size: 0.92rem; }
+.fairness-note[data-verdict="verified"] { color: #a7f3d0; }
+.fairness-note-lead { display: block; }
+
+.fairness-mismatches {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+}
+.fairness-mismatches > li {
+    display: grid;
+    grid-template-columns: minmax(90px, 0.28fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgb(239 68 68 / 0.05);
+    overflow-wrap: anywhere;
+}
+.fairness-mismatches .fairness-mismatch-head {
+    background: none;
+    color: var(--muted, #94a3b8);
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+.fairness-mismatch-field { color: #fda4a4; font-weight: 700; }
+.fairness-mismatch-value { color: #fecaca; }
+.fairness-mismatch-value.is-computed { color: #a7f3d0; }
+
+@media (max-width: 640px) {
+    .fairness-result { padding: 15px 14px; border-radius: 14px; }
+    .fairness-result-rows > div { grid-template-columns: 1fr; gap: 3px; }
+    .fairness-result-rows dd { font-size: 0.78rem; }
+    .fairness-mismatches > li,
+    .fairness-mismatches .fairness-mismatch-head { grid-template-columns: 1fr; gap: 2px; }
+    .fairness-mismatch-head span:nth-child(n+2) { display: none; }
+    .fairness-mismatch-value::before {
+        display: block;
+        font-size: 0.62rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: rgb(148 163 184 / 0.7);
+    }
+    .fairness-mismatch-value::before { content: "stored"; }
+    .fairness-mismatch-value.is-computed::before { content: "computed"; }
+}
+/* ==========================================================================
+   Provably fair: one workbench screen
+
+   The page used to spend two screens of scrolling on a hero, a three-step
+   explainer and thirteen formula cards before the verifier, then repeat the
+   house edge in a section of its own. The verifier already has a "How it works"
+   tab, so the explanation lives there; this page is now the hero, the workbench
+   and the rounds, and it fits a laptop screen.
+   ========================================================================== */
+
+.fairness-shell {
+    width: min(1040px, calc(100% - 40px));
+    padding: 16px 0 48px;
+    gap: 16px;
+}
+
+.fairness-hero {
+    padding: clamp(18px, 2.6vw, 32px);
+    gap: clamp(16px, 3vw, 32px);
+    border-radius: 18px;
+}
+
+.fairness-hero h1 {
+    font-size: clamp(1.65rem, 2.8vw, 2.3rem);
+    line-height: 1.05;
+}
+
+.fairness-hero .fairness-lead {
+    max-width: 64ch;
+    margin: 10px 0 0;
+    font-size: 0.86rem;
+    line-height: 1.55;
+}
+
+.fairness-hero-points {
+    gap: 6px;
+    margin-top: 14px;
+}
+
+.fairness-hero-points span {
+    padding: 5px 10px;
+    font-size: 0.74rem;
+}
+
+.fairness-hero-points strong { font-size: 0.86rem; }
+
+.fairness-hero-visual .fairness-svg {
+    width: clamp(110px, 14vw, 165px);
+    height: auto;
+}
+
+.fairness-workbench {
+    padding: 16px;
+    border-radius: 18px;
+}
+
+.fairness-workbench-head {
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.fairness-workbench-head h2 {
+    margin: 2px 0 4px;
+    font-size: clamp(1.2rem, 2vw, 1.55rem);
+}
+
+.fairness-workbench-lead {
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+.fairness-workbench-link {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 0.76rem;
+}
+
+#fairness-verifier-mount .fairness-panel { padding: 0; }
+
+.fairness-tabs {
+    gap: 6px;
+    padding: 4px;
+    border-radius: 12px;
+}
+
+.fairness-tabs button {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+}
+
+.fairness-fetch {
+    padding: 12px;
+    gap: 8px;
+    border-radius: 13px;
+}
+
+.fairness-fetch-copy h3 { margin: 0 0 2px; font-size: 0.95rem; }
+.fairness-fetch-copy p { margin: 0; font-size: 0.76rem; line-height: 1.45; }
+.fairness-fetch-row { gap: 8px; }
+
+.fairness-grid { gap: 10px; }
+.fairness-field { gap: 5px; font-size: 0.72rem; font-weight: 700; }
+
+.fairness-fetch-row input,
+.fairness-field input,
+.fairness-field select,
+.fairness-field textarea {
+    min-height: 42px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: #070f16;
+    font-size: 0.82rem;
+}
+
+.fairness-field select {
+    appearance: none;
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 12px center;
+    background-repeat: no-repeat;
+    background-size: 14px;
+    cursor: pointer;
+}
+
+.fairness-actions { margin-top: 10px; gap: 8px; }
+.fairness-actions .button { min-height: 40px; }
+
+.fairness-rounds-head { margin-bottom: 8px; }
+.fairness-rounds-head h3 { font-size: 0.95rem; }
+.fairness-rounds-head p { font-size: 0.76rem; }
+.fairness-rounds { gap: 6px; }
+
+.fairness-result { margin-top: 12px; padding: 12px; }
+
+@media (max-width: 760px) {
+    .fairness-shell { width: calc(100% - 24px); padding: 12px 0 36px; gap: 12px; }
+    .fairness-hero { padding: 16px 14px; }
+    .fairness-hero h1 { font-size: 1.5rem; }
+    .fairness-hero .fairness-lead { font-size: 0.8rem; }
+    .fairness-workbench { padding: 12px; }
+    .fairness-workbench-link { align-self: stretch; justify-content: center; }
+    .fairness-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .fairness-tabs button { padding: 8px 6px; font-size: 0.72rem; }
+    .fairness-fetch-row { flex-direction: column; }
+    .fairness-fetch-row .button { width: 100%; }
+    .fairness-actions .button { flex: 1 1 auto; }
+}
