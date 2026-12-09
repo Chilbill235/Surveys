@@ -20,9 +20,14 @@ const projectRoot = path.resolve(__dirname, '..');
  * code alone -- so every attempt is retried, and the last output is shown either way. The
  * cost of retrying a genuine SQL error is a slower failed build; the cost of not retrying
  * a cold database is an undeployable site.
+ *
+ * The budget is deliberately small. These retries are for a database that is asleep for a
+ * couple of seconds, not for one that is down: the waits total 8s, and each attempt's own
+ * lock wait is bounded inside `migrate.js`, so a failing migration is reported in under a
+ * minute instead of the several minutes it took when each attempt could block for five.
  */
-const MIGRATION_ATTEMPTS = 4;
-const MIGRATION_BACKOFF_MS = [0, 3000, 8000, 15000];
+const MIGRATION_ATTEMPTS = 3;
+const MIGRATION_BACKOFF_MS = [0, 2000, 6000];
 
 function wait(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,8 +67,13 @@ async function migrateWithRetries() {
             console.log(`Retrying migrations in ${backoff}ms (attempt ${attempt + 1}/${MIGRATION_ATTEMPTS})...`);
             await wait(backoff);
         }
+        const attemptStartedAt = Date.now();
         const exitCode = await runMigrations();
-        if (exitCode === 0) return 0;
+        if (exitCode === 0) {
+            const seconds = (Date.now() - attemptStartedAt) / 1000;
+            console.log(`Migrations completed in ${seconds.toFixed(1)}s.`);
+            return 0;
+        }
         console.warn(`Migrations exited with code ${exitCode}.`);
     }
     return 1;
