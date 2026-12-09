@@ -41,8 +41,35 @@ function webhookSecret() {
     return String(process.env.DIDIT_WEBHOOK_SECRET || '').trim();
 }
 
-function isConfigured() {
+// A provider account with no credits fails every session with the same billing error.
+// Keeping that state in memory stops the page advertising a check that cannot start and,
+// more importantly, lets the zero-cost manual review path accept the player instead of
+// refusing the fallback because "a provider is configured".
+let creditsBlockedUntil = 0;
+let providerUnavailableUntil = 0;
+
+function hasCredentials() {
     return Boolean(apiKey() && workflowId());
+}
+
+function isCreditsBlocked() {
+    return creditsBlockedUntil > Date.now();
+}
+
+function isTemporarilyUnavailable() {
+    return providerUnavailableUntil > Date.now();
+}
+
+function isConfigured() {
+    return hasCredentials() && !isCreditsBlocked() && !isTemporarilyUnavailable();
+}
+
+function blockForCredits() {
+    creditsBlockedUntil = Date.now() + 6 * 60 * 60 * 1000;
+}
+
+function blockForFallback() {
+    providerUnavailableUntil = Date.now() + 10 * 60 * 1000;
 }
 
 function availability() {
@@ -54,6 +81,8 @@ function availability() {
         name: 'Didit',
         configured: isConfigured(),
         webhookConfigured: Boolean(webhookSecret()),
+        creditsBlocked: isCreditsBlocked(),
+        temporarilyUnavailable: isTemporarilyUnavailable(),
         missing
     };
 }
@@ -234,8 +263,11 @@ async function createSession(userId, req, deviceId = null) {
         return {
             ok: false,
             statusCode: 503,
-            code: 'KYC_PROVIDER_UNAVAILABLE',
-            error: 'Secure ID verification is not configured yet. Contact support.'
+            code: 'KYC_MANUAL_REQUIRED',
+            fallback: 'manual',
+            error: isCreditsBlocked()
+                ? 'The instant ID check is temporarily unavailable. Use the free review form below and our team will verify you.'
+                : 'The instant ID check is not configured. Use the free review form below.'
         };
     }
 
@@ -272,21 +304,36 @@ async function createSession(userId, req, deviceId = null) {
 
     if (created.error) {
         console.error('Didit session request failed:', created.error.message);
+        blockForFallback();
         return {
             ok: false,
             statusCode: 502,
             code: 'KYC_PROVIDER_ERROR',
-            error: 'The verification provider could not be reached. Try again in a moment.'
+            fallback: 'manual',
+            error: 'The instant ID check is temporarily unavailable. Use the free review form below.'
         };
     }
     const body = created.body || {};
     if (!created.response.ok) {
         console.error('Didit session error:', created.response.status, created.text.slice(0, 300));
+        const providerText = String(created.text || '').toLowerCase();
+        if (created.response.status === 402 || providerText.includes('credit') || providerText.includes('business.didit.me')) {
+            blockForCredits();
+            return {
+                ok: false,
+                statusCode: 503,
+                code: 'KYC_MANUAL_REQUIRED',
+                fallback: 'manual',
+                error: 'The instant ID check is temporarily unavailable. Use the free review form below and our team will verify you.'
+            };
+        }
+        blockForFallback();
         return {
             ok: false,
             statusCode: 502,
             code: 'KYC_PROVIDER_ERROR',
-            error: body?.detail || body?.message || 'The verification provider refused to start a check.'
+            fallback: 'manual',
+            error: 'The instant ID check is temporarily unavailable. Use the free review form below.'
         };
     }
 
@@ -664,7 +711,9 @@ function verifyWebhook(req) {
 
 module.exports = {
     availability,
+    hasCredentials,
     isConfigured,
+    isCreditsBlocked,
     createSession,
     fetchDecision,
     applyDecision,

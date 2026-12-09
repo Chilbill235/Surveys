@@ -17,6 +17,7 @@
  */
 
 const kyc = require('../services/kyc');
+const roles = require('../services/roles');
 
 const MESSAGES = {
     unverified: 'Verify your identity before you can deposit, withdraw or play.',
@@ -42,6 +43,20 @@ async function requireVerified(req, res, next) {
     }
 
     if (status === 'verified') return next();
+
+    // The platform owner does not complete a player identity check. The owner email is
+    // verified server-side here, not from a client role, so this bypass cannot be copied to
+    // another account by editing a database row.
+    try {
+        const access = await roles.getRole(req.user.id);
+        if (access.isOwner) return next();
+    } catch (error) {
+        console.error('KYC gate could not resolve the owner exemption:', error.message);
+        return res.status(503).json({
+            error: 'Could not confirm your verification status. Try again.',
+            code: 'KYC_UNAVAILABLE'
+        });
+    }
 
     res.set('Cache-Control', 'no-store');
     return res.status(403).json({

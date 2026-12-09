@@ -1,10 +1,10 @@
 /**
  * Hoodbits support centre.
  *
- * The old widget was a chat-shaped form that sent one email and forgot it. This is a small
+ * The old widget was a chat-shaped form that sent one email and forgot it. This is a live
  * support desk: searchable topics, a ticket reference, a status, a request list, and a
- * thread that can be continued after the first message. Email remains the reply channel, and
- * the interface says that plainly rather than pretending an agent is online.
+ * thread that updates while it is open. A staff reply appears in the thread within a few
+ * seconds; email is only an optional copy.
  *
  * The dialog is built here and injected into every page, so a page with a
  * `data-helpdesk-trigger` cannot disagree with the thing it opens.
@@ -169,6 +169,9 @@
     let staffTickets = [];
     let activeStaffTicket = null;
     let staffQuery = '';
+    let liveTimer = null;
+    let ticketSignature = '';
+    let staffSignature = '';
 
     function icon(name, className = 'support-icon') {
         return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.chat}</svg>`;
@@ -264,7 +267,7 @@
             sendButton.disabled = busy;
             sendButton.innerHTML = busy
                 ? '<span class="support-spinner" aria-hidden="true"></span> Sending…'
-                : `${icon('arrow', 'support-send-icon')} Send`;
+                : `${icon('arrow', 'support-send-icon')} ${activeTicket ? 'Send reply' : 'Create request'}`;
         }
         if (messageInput) messageInput.disabled = busy;
     }
@@ -305,6 +308,15 @@
         if (subjectInput && !subjectInput.value.trim()) {
             subjectInput.value = topic.title;
         }
+        const signedIn = Boolean(token());
+        const emailField = emailInput?.closest('.support-field-email');
+        if (emailField) emailField.hidden = signedIn;
+        const subjectField = subjectInput?.closest('.support-field-subject');
+        if (subjectField) subjectField.hidden = Boolean(activeTicket);
+        if (composer) composer.classList.toggle('is-thread', Boolean(activeTicket));
+        if (sendButton) {
+            sendButton.innerHTML = `${icon('arrow', 'support-send-icon')} ${activeTicket ? 'Send reply' : 'Create request'}`;
+        }
     }
 
     function buildDialog() {
@@ -343,8 +355,8 @@
                     <div class="support-rail-note">
                         <span class="support-rail-note-icon" aria-hidden="true">◆</span>
                         <div>
-                            <strong>Replies by email</strong>
-                            <p>Usually within one business day. Include a transaction hash for payment issues.</p>
+                            <strong>Live support thread</strong>
+                            <p>Keep this panel open and replies appear here. Include a transaction hash for payment issues.</p>
                         </div>
                     </div>
 
@@ -379,7 +391,7 @@
                                 <p>Pick a topic to start a request. You’ll get a reference, a status and a thread you can come back to.</p>
                                 <div class="support-hero-points">
                                     <span>${icon('check', 'support-point-icon')} No account needed</span>
-                                    <span>${icon('check', 'support-point-icon')} Reply by email</span>
+                                    <span>${icon('check', 'support-point-icon')} Live replies in this panel</span>
                                     <span>${icon('check', 'support-point-icon')} Private reference</span>
                                 </div>
                             </div>
@@ -412,6 +424,7 @@
                                 </button>
                             </div>
                             <div class="support-ticket-summary" id="helpdesk-ticket-summary"></div>
+                            <div class="support-live-note" id="helpdesk-live-note"><span aria-hidden="true"></span> Live thread — staff replies appear here automatically</div>
                             <div class="support-thread" id="helpdesk-thread" role="log" aria-live="polite" aria-label="Support conversation"></div>
                         </div>
 
@@ -453,14 +466,14 @@
                                     <div class="support-thread support-staff-thread" id="helpdesk-staff-thread" role="log" aria-live="polite"></div>
                                     <form class="support-staff-reply" id="helpdesk-staff-form">
                                         <label class="visually-hidden" for="helpdesk-staff-message">Reply to the player</label>
-                                        <textarea class="support-textarea" id="helpdesk-staff-message" maxlength="5000" placeholder="Write the reply that will be emailed to the player…" required></textarea>
+                                        <textarea class="support-textarea" id="helpdesk-staff-message" maxlength="5000" placeholder="Write a live reply to the player…" required></textarea>
                                         <div class="support-staff-reply-actions">
                                             <select class="support-input" id="helpdesk-staff-reply-status" aria-label="Status after replying">
                                                 <option value="pending">Waiting on player</option>
                                                 <option value="resolved">Resolved</option>
                                                 <option value="closed">Closed</option>
                                             </select>
-                                            <button class="support-send" type="submit" id="helpdesk-staff-send">${icon('arrow', 'support-send-icon')} Send reply</button>
+                                            <button class="support-send" type="submit" id="helpdesk-staff-send">${icon('arrow', 'support-send-icon')} Send live reply</button>
                                         </div>
                                         <p class="support-compose-status" id="helpdesk-staff-reply-status-text" role="status"></p>
                                     </form>
@@ -479,16 +492,16 @@
                                 </button>
                                 <span class="support-ticket-chip" id="helpdesk-ticket-chip" hidden></span>
                             </div>
-                            <span class="support-composer-response">${icon('lock', 'support-inline-icon')} Replies by email, usually within 1 business day</span>
+                            <span class="support-composer-response"><span class="support-live-dot" aria-hidden="true"></span> Live replies appear in this panel</span>
                         </div>
 
                         <form class="support-form" id="helpdesk-form" novalidate>
                             <div class="support-fields">
-                                <label class="support-field">
-                                    <span>Reply-to email</span>
+                                <label class="support-field support-field-email">
+                                    <span>Email <small>(only used if you are signed out)</small></span>
                                     <input class="support-input" type="email" id="helpdesk-email" name="email" maxlength="254" autocomplete="email" placeholder="you@example.com">
                                 </label>
-                                <label class="support-field">
+                                <label class="support-field support-field-subject">
                                     <span>Subject</span>
                                     <input class="support-input" type="text" id="helpdesk-subject" name="subject" maxlength="200" autocomplete="off" placeholder="What is this about?">
                                 </label>
@@ -648,7 +661,7 @@
         if (activeTicket.status !== 'closed') {
             const note = document.createElement('div');
             note.className = 'support-system-note';
-            note.innerHTML = `<strong>We reply by email.</strong><span>You can add more details below. The thread and reference stay attached to this request.</span>`;
+            note.innerHTML = `            <strong>This thread is live.</strong><span>Staff replies show up here without a refresh. You can add more details below.</span>`;
             nodes.push(note);
         }
         thread.replaceChildren(...nodes);
@@ -679,6 +692,7 @@
 
     function openTicket(ticket) {
         activeTicket = ticket;
+        ticketSignature = playerThreadSignature(ticket);
         currentTopic = ticket.topic || currentTopic;
         if (subjectInput) subjectInput.value = ticket.subject || selectedTopic().title;
         if (messageInput) {
@@ -689,6 +703,78 @@
         showView('ticket');
         updateCount();
         setStatus('');
+    }
+
+    function playerThreadSignature(ticket) {
+        return `${ticket?.reference || ''}|${ticket?.status || ''}|${ticket?.updatedAt || ''}|${(ticket?.messages || []).length}`;
+    }
+
+    async function refreshPlayerThread() {
+        if (!activeTicket?.reference) return;
+        const session = token();
+        try {
+            const response = await fetch(`/api/support/tickets/${encodeURIComponent(activeTicket.reference)}/thread`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    ...(session ? { Authorization: `Bearer ${session}` } : {})
+                },
+                credentials: 'same-origin',
+                cache: 'no-store',
+                body: JSON.stringify({ accessToken: activeTicket.accessToken || undefined })
+            });
+            if (!response.ok) return;
+            const payload = await response.json().catch(() => ({}));
+            const fresh = payload.ticket;
+            if (!fresh) return;
+            const next = { ...activeTicket, ...fresh, accessToken: activeTicket.accessToken || null };
+            const signature = playerThreadSignature(next);
+            if (signature === ticketSignature) return;
+            ticketSignature = signature;
+            activeTicket = next;
+            saveTicket(activeTicket);
+            if (view === 'ticket') renderThread();
+        } catch {
+            // The panel stays usable; the next live tick retries.
+        }
+    }
+
+    async function refreshStaffLive() {
+        if (!staffAccess) return;
+        await loadStaffTickets({ silent: true });
+        const reference = activeStaffTicket?.reference;
+        if (!reference) return;
+        try {
+            const session = token();
+            const response = await fetch(`/api/staff/support/tickets/${encodeURIComponent(reference)}`, {
+                headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                credentials: 'same-origin',
+                cache: 'no-store'
+            });
+            if (!response.ok) return;
+            const payload = await response.json().catch(() => ({}));
+            const ticket = payload.ticket;
+            if (!ticket) return;
+            const signature = `${ticket.reference}|${ticket.status}|${ticket.updatedAt}|${(ticket.messages || []).length}`;
+            if (signature === staffSignature) return;
+            staffSignature = signature;
+            await openStaffTicket(reference, { silent: true });
+        } catch { /* next tick */ }
+    }
+
+    function startLive() {
+        if (liveTimer) return;
+        liveTimer = setInterval(() => {
+            if (!dialog?.open || document.hidden) return;
+            if (view === 'ticket') refreshPlayerThread();
+            else if (view === 'staff') refreshStaffLive();
+        }, 3500);
+    }
+
+    function stopLive() {
+        if (liveTimer) clearInterval(liveTimer);
+        liveTimer = null;
     }
 
     async function loadRequests() {
@@ -837,11 +923,11 @@
         `).join('');
     }
 
-    async function loadStaffTickets() {
+    async function loadStaffTickets(options = {}) {
         const session = token();
         const summary = document.getElementById('helpdesk-staff-summary');
         if (!session || !staffAccess) return;
-        if (summary) summary.textContent = 'Loading the queue…';
+        if (summary && !options.silent) summary.textContent = 'Loading the queue…';
         try {
             const response = await fetch(`/api/staff/support/tickets${staffQuery ? `?q=${encodeURIComponent(staffQuery)}` : ''}`, {
                 headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
@@ -852,8 +938,8 @@
             staffTickets = Array.isArray(payload.tickets) ? payload.tickets : [];
             renderStaffList();
             if (summary) summary.textContent = staffTickets.length
-                ? `${staffTickets.length} request${staffTickets.length === 1 ? '' : 's'} in the queue. Replying here emails the player.`
-                : 'The queue is empty.';
+                ? `${staffTickets.length} request${staffTickets.length === 1 ? '' : 's'} in the queue. Live replies enabled.`
+                : 'The queue is empty. New requests appear here automatically.';
         } catch (error) {
             if (summary) summary.textContent = error.message || 'Could not load the queue.';
         }
@@ -868,10 +954,14 @@
             return;
         }
         threadNode.innerHTML = messages.map((message) => {
+            const isNote = String(message.author || '').toLowerCase() === 'note';
             const isSupport = String(message.author || '').toLowerCase() === 'support';
+            const who = isNote
+                ? `Internal note · ${message.staffName || 'Staff'}`
+                : (isSupport ? (message.staffName || 'Hoodbits Support') : (ticket.name || 'Player'));
             return `
-                <div class="support-message ${isSupport ? 'is-support' : 'is-player'}">
-                    <span class="support-message-who">${escapeHtml(isSupport ? (message.staffName || 'Hoodbits Support') : (ticket.name || 'Player'))}</span>
+                <div class="support-message ${isNote ? 'is-note' : (isSupport ? 'is-support' : 'is-player')}">
+                    <span class="support-message-who">${escapeHtml(who)}</span>
                     <p class="support-message-body">${escapeHtml(message.body || message.message || '')}</p>
                     <span class="support-message-time">${escapeHtml(formatDate(message.createdAt || message.created_at))}</span>
                 </div>`;
@@ -879,7 +969,7 @@
         threadNode.scrollTop = threadNode.scrollHeight;
     }
 
-    async function openStaffTicket(reference) {
+    async function openStaffTicket(reference, options = {}) {
         const session = token();
         if (!session || !reference) return;
         try {
@@ -891,6 +981,7 @@
             if (!response.ok) throw new Error(payload.error || 'Could not open that request.');
             const ticket = payload.ticket;
             activeStaffTicket = ticket;
+            staffSignature = `${ticket.reference}|${ticket.status}|${ticket.updatedAt}|${(ticket.messages || []).length}`;
             const detail = document.getElementById('helpdesk-staff-detail');
             if (detail) detail.hidden = false;
             const ref = document.getElementById('helpdesk-staff-reference');
@@ -905,7 +996,7 @@
             if (select && ['pending', 'resolved', 'closed'].includes(ticket.status)) select.value = ticket.status;
             renderStaffThread(ticket);
             renderStaffList();
-            document.getElementById('helpdesk-staff-message')?.focus();
+            if (!options.silent) document.getElementById('helpdesk-staff-message')?.focus();
         } catch (error) {
             const summary = document.getElementById('helpdesk-staff-summary');
             if (summary) summary.textContent = error.message || 'Could not open that request.';
@@ -933,20 +1024,34 @@
                 credentials: 'same-origin',
                 body: JSON.stringify({
                     message,
-                    status: document.getElementById('helpdesk-staff-reply-status')?.value || 'pending'
+                    status: document.getElementById('helpdesk-staff-reply-status')?.value || 'pending',
+                    notifyEmail: false
                 })
             });
             const payload = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(payload.error || 'The reply could not be sent.');
             if (input) input.value = '';
-            if (statusLineNode) {
-                statusLineNode.className = `support-compose-status ${payload.emailSent ? 'is-success' : 'is-error'}`;
-                statusLineNode.textContent = payload.emailSent
-                    ? 'Reply saved and emailed to the player.'
-                    : `Reply saved; email failed: ${payload.emailError || 'unknown error'}`;
+            if (activeStaffTicket) {
+                activeStaffTicket = {
+                    ...activeStaffTicket,
+                    status: payload.status || activeStaffTicket.status,
+                    updatedAt: new Date().toISOString(),
+                    messages: [...(activeStaffTicket.messages || []), {
+                        author: 'support',
+                        body: message,
+                        createdAt: new Date().toISOString(),
+                        staffName: staffAccess?.isOwner ? 'Owner' : 'Hoodbits Support'
+                    }]
+                };
+                staffSignature = `${activeStaffTicket.reference}|${activeStaffTicket.status}|${activeStaffTicket.updatedAt}|${(activeStaffTicket.messages || []).length}`;
+                renderStaffThread(activeStaffTicket);
             }
-            await loadStaffTickets();
-            await openStaffTicket(activeStaffTicket.reference);
+            if (statusLineNode) {
+                statusLineNode.className = 'support-compose-status is-success';
+                statusLineNode.textContent = 'Sent live. The player sees it in their support panel.';
+            }
+            await loadStaffTickets({ silent: true });
+            await openStaffTicket(activeStaffTicket.reference, { silent: true });
         } catch (error) {
             if (statusLineNode) {
                 statusLineNode.className = 'support-compose-status is-error';
@@ -965,21 +1070,25 @@
         event.preventDefault();
         if (submitting) return;
         const message = String(messageInput?.value || '').trim();
-        const email = String(emailInput?.value || '').trim();
+        const session = token();
+        // Email is how an anonymous visitor gets a reference and a copy. A signed-in account
+        // already has an identity on the ticket, so the support panel no longer asks for an
+        // address or makes it a gate on sending a live message.
+        const typedEmail = String(emailInput?.value || '').trim();
+        const email = typedEmail || (session ? `account-${session.slice(-12)}@players.hoodbits.local` : '');
         const subject = String(subjectInput?.value || '').trim() || selectedTopic().title;
         if (!message) {
             setStatus('Write your message first.', 'error');
             messageInput?.focus();
             return;
         }
-        if (!validateEmail(email)) {
-            setStatus('Add an email address we can reply to.', 'error');
+        if (!session && !validateEmail(email)) {
+            setStatus('Add an email address so we can keep you updated.', 'error');
             emailInput?.focus();
             return;
         }
 
-        rememberEmail(email);
-        const session = token();
+        if (typedEmail) rememberEmail(typedEmail);
         setBusy(true);
         setStatus(activeTicket ? 'Adding your details…' : 'Creating your request…');
 
@@ -1008,7 +1117,7 @@
                 messageInput.value = '';
                 autoResize();
                 updateCount();
-                setStatus(`Added to ${activeTicket.reference}. We’ll reply to ${email}.`, 'success');
+                setStatus(`Added to ${activeTicket.reference}. Staff see it live in the support queue.`, 'success');
             } else {
                 const response = await fetch('/api/contact', {
                     method: 'POST',
@@ -1017,7 +1126,9 @@
                         ...(session ? { Authorization: `Bearer ${session}` } : {})
                     },
                     body: JSON.stringify({
-                        name: email.split('@')[0] || 'Player',
+                        name: session
+                            ? (rememberedEmail().split('@')[0] || 'Player')
+                            : (email.split('@')[0] || 'Player'),
                         email,
                         subject,
                         topic: currentTopic,
@@ -1043,7 +1154,7 @@
                 messageInput.placeholder = 'Add more details to this request…';
                 autoResize();
                 updateCount();
-                setStatus(`Request ${created.reference} created. We’ll reply to ${email}.`, 'success');
+                setStatus(`Request ${created.reference} is live. Keep this panel open for a reply.`, 'success');
             }
         } catch (error) {
             setStatus(error.message || 'That did not send. Your message is still in the box.', 'error');
@@ -1134,6 +1245,7 @@
 
         dialog.addEventListener('close', () => {
             if (messageInput) messageInput.style.height = '';
+            stopLive();
         });
     }
 
@@ -1202,6 +1314,7 @@
         else showView('home');
 
         if (!dialog.open) dialog.showModal();
+        startLive();
         if (isStaff) document.getElementById('helpdesk-staff-list')?.focus();
         else if (activeTicket) messageInput?.focus();
         else document.getElementById('helpdesk-search')?.focus();
@@ -1224,8 +1337,41 @@
         document.body.appendChild(launcher);
     }
 
+    /**
+     * The "Need a hand?" strip above the footer.
+     *
+     * One place, on every page that has a footer, rather than the same card rewritten into a
+     * dozen documents. It sits immediately before `<footer>` and not inside it: the footer is a
+     * grid of link columns, and a support card in one of those tracks is what made the footer
+     * look out of alignment on a phone.
+     */
+    function ensurePreFooterSupport() {
+        const footer = document.querySelector('.site-footer');
+        if (!footer || document.getElementById('support-prefooter')) return;
+        const section = document.createElement('section');
+        section.className = 'support-prefooter';
+        section.id = 'support-prefooter';
+        section.setAttribute('aria-labelledby', 'support-prefooter-title');
+        section.innerHTML = `
+            <div class="support-prefooter-copy">
+                <span class="support-prefooter-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="12" width="4" height="7" rx="2"/><rect x="17" y="12" width="4" height="7" rx="2"/><path d="M17 20h-5"/></svg>
+                </span>
+                <div>
+                    <h2 id="support-prefooter-title">Need a hand?</h2>
+                    <p>Support can see the same transaction you can. Open a ticket from the help desk, or send a message.</p>
+                </div>
+            </div>
+            <div class="support-prefooter-actions">
+                <button type="button" class="button button-accent" data-helpdesk-trigger>Help desk</button>
+                <a class="button button-ghost" href="/contact">Contact</a>
+            </div>`;
+        footer.before(section);
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         ensureLauncher();
+        ensurePreFooterSupport();
         document.addEventListener('click', (event) => {
             const trigger = event.target.closest('[data-helpdesk-trigger]');
             if (!trigger) return;

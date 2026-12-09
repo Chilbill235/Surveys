@@ -368,6 +368,8 @@ app.get([
     '/account/settings/',
     '/account/rewards',
     '/account/rewards/',
+    '/account/limits',
+    '/account/limits/',
     '/account/history',
     '/account/history/',
     '/account/history/all',
@@ -513,6 +515,13 @@ app.get(['/aml', '/aml/'], (req, res) => {
     sendHtml(res, 'aml.html');
 });
 
+// Live prices, the converter and every linked wallet on one page of their own. The casino
+// lobby used to carry a crypto card between the games; a page can go in the sidebar, a card in
+// a game grid cannot.
+app.get(['/crypto', '/crypto/'], (req, res) => {
+    sendHtml(res, 'crypto.html');
+});
+
 app.get(['/fairness', '/fairness/'], (req, res) => {
     sendHtml(res, 'fairness.html');
 });
@@ -540,6 +549,12 @@ app.get('/history.html', (req, res) => res.redirect(301, '/account'));
 app.use(
     express.static(publicDirectory, {
         index: false,
+        // `/crypto` is a page and `public/crypto/` is the folder of coin icons it uses.
+        // `express.static` redirects a request that names a directory to the same path with a
+        // trailing slash, which would answer the page's own URL with a 301 before the route
+        // below is ever reached. Turning the redirect off lets the route claim the path and
+        // leaves `/crypto/btc.svg` served as a normal file.
+        redirect: false,
         maxAge: process.env.NODE_ENV === 'production' ? '1d' : '0'
     })
 );

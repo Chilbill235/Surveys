@@ -8,19 +8,19 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="description" content="Verify your ID, selfie and age to unlock deposits, withdrawals and every Hoodbits game.">
     <title>Verify your identity | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-05">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-05">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
-    <link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261209-11">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-11">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
+    <link rel="icon" href="/favicon.ico?v=20261209-11" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
-    <script src="/clock.js?v=20261209-02" defer></script>
+    <script src="/clock.js?v=20261209-11" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/helpdesk.js?v=20261209-02" defer></script>
-    <script src="/kyc.js?v=20261209-05" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
+    <script src="/helpdesk.js?v=20261209-11" defer></script>
+    <script src="/kyc.js?v=20261209-11" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
 </head>
 <body class="kyc-page" data-page="verify" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -54,8 +54,9 @@
             <p class="kyc-v2-eyebrow"><span class="kyc-v2-eyebrow-dot" aria-hidden="true"></span> Identity verification</p>
             <h1 class="kyc-v2-title" id="kyc-intro-title">Prove it once.<span>Play without limits.</span></h1>
             <p class="kyc-v2-lede">
-                We check a real government ID, a live selfie and your age before money moves.
-                It takes about two minutes and unlocks every deposit, withdrawal and game.
+                We check a real government ID and your age before money moves. Use the instant
+                partner check when it is available, or the free staff-reviewed form — both unlock
+                every deposit, withdrawal and game.
             </p>
 
             <p class="kyc-v2-age">
@@ -82,7 +83,7 @@
                     <span class="kyc-v2-primary-label" id="kyc-start-label">Start secure ID check</span>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                 </button>
-                <p class="kyc-v2-provider" id="kyc-provider-note">You will be redirected to Didit. Your ID and selfie are processed there, not on Hoodbits.</p>
+                <p class="kyc-v2-provider" id="kyc-provider-note">You will be redirected to our secure verification partner. Your ID and selfie are processed there, not on Hoodbits.</p>
             </div>
 
             <div class="kyc-v2-rejected" id="kyc-rejected" hidden>
@@ -110,10 +111,10 @@
             <!-- The typed fallback is for deployments with no provider configured. It can
                  create only a manual-review submission; it can never auto-verify. -->
             <details class="kyc-v2-manual" id="kyc-manual" hidden>
-                <summary class="kyc-v2-manual-summary">Secure check unavailable? Send details for manual review</summary>
+                <summary class="kyc-v2-manual-summary">Free manual review — use this if the instant check is unavailable</summary>
                 <p class="kyc-v2-manual-copy">
-                    This is a manual queue only. Nothing is approved until a person checks it, and
-                    typed details alone never unlock the casino.
+                    This costs nothing and works without a provider. A staff member checks the details
+                    and approves the account manually. Nothing unlocks until that review is complete.
                 </p>
                 <form class="kyc-form" id="kyc-form" novalidate>
                     <div class="kyc-field-grid">

@@ -297,12 +297,13 @@ function normaliseAvatar(input) {
 async function loadProfile(userId) {
     await roles.ensureRoleColumn();
     const result = await pool.query(
-        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings, created_at, role FROM users WHERE id = $1',
+        'SELECT id, display_name, avatar_data, email, username, referral_code, referral_earnings, created_at, role, kyc_status FROM users WHERE id = $1',
         [userId]
     );
     const row = result.rows[0];
     if (!row) return null;
-    const role = roles.roleFromRow(row.email, row.role);
+    const role = roles.roleFromRow(row.email, row.role, row.kyc_status);
+    const wantsModerator = String(row.role || '').trim().toLowerCase() === 'moderator';
     return {
         // The id is the account's own number, returned to the account that owns it. It grants
         // nothing -- every route still resolves the user from the session token -- and it is
@@ -332,6 +333,8 @@ async function loadProfile(userId) {
         isOwner: role === 'owner',
         isModerator: role === 'moderator',
         isStaff: role === 'owner' || role === 'moderator',
+        moderatorPending: wantsModerator && role !== 'moderator' && role !== 'owner',
+        kycStatus: row.kyc_status || 'unverified',
         role,
         accountStatus: role
     };

@@ -7,13 +7,13 @@
     <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
     <meta name="description" content="Play provably-fair crypto casino games and cash out instantly.">
     <title>Casino | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-05">
-    <link rel="stylesheet" href="/fairness-ui.css?v=20261205-07">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261208-06">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-05">
-    <link rel="stylesheet" href="/casino-bonus.css?v=20261208-06">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
-<link rel="icon" href="/favicon.ico?v=20261205-2" sizes="any">
+    <link rel="stylesheet" href="/style.css?v=20261209-11">
+    <link rel="stylesheet" href="/fairness-ui.css?v=20261209-11">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261209-11">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-11">
+    <link rel="stylesheet" href="/casino-bonus.css?v=20261209-11">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
+<link rel="icon" href="/favicon.ico?v=20261209-11" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
@@ -22,11 +22,11 @@
     <!-- clock.js first: it builds #topbar-clock and #live-indicator into the header, and the
          scripts below look them up once the DOM is ready. Deferred scripts run in document
          order, so putting it ahead of them is what makes those lookups resolve. -->
-<script src="/clock.js?v=20261205-02" defer></script>
+<script src="/clock.js?v=20261209-11" defer></script>
     <script src="/session-gate.js" defer></script>
     <!-- Installs the verification prompt before any page script can issue a gated
          request, so the first refused deposit opens the prompt rather than a toast. -->
-    <script src="/kyc-gate.js?v=20261209-01" defer></script>
+    <script src="/kyc-gate.js?v=20261209-11" defer></script>
     <!-- Before `app.js`, which owns `pushNotification` and calls into this file from it. With `defer`
      the two execute in document order, so loading it first means `playNotificationSound` is
      defined by the time anything can call it rather than after. The `typeof` guard in
@@ -36,15 +36,14 @@
 <script src="/crypto-icons.js" defer></script>
 <script src="/dark-select.js" defer></script>
 <script src="/cashier-modal.js" defer></script>
-<script src="/app.js?v=20261209-05" defer></script>
-<script src="/site-sidebar.js?v=20261206-49" defer></script>
-<script src="/fairness-core.js?v=20261208-06" defer></script>
-<script src="/game-card-artwork.js?v=20261207-03" defer></script>
-    <script src="/casino.js?v=20261208-06" defer></script>
-    <script src="/casino-bonus.js?v=20261207-03" defer></script>
-<script src="/helpdesk.js" defer></script>
+<script src="/app.js?v=20261209-11" defer></script>
+<script src="/site-sidebar.js?v=20261209-11" defer></script>
+<script src="/fairness-core.js?v=20261209-11" defer></script>
+<script src="/game-card-artwork.js?v=20261209-11" defer></script>
+    <script src="/casino.js?v=20261209-11" defer></script>
+<script src="/helpdesk.js?v=20261209-11" defer></script>
     <script src="/contact.js" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
 </head>
 <body class="has-action-bar" data-page="casino" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>

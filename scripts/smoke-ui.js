@@ -304,6 +304,14 @@ function isOurOrigin(locationUrl) {
                 await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
                 await new Promise((r) => setTimeout(r, 500));
 
+                // An unverified session now gets an intentional full-screen verification
+                // reminder. Dismiss it the way a player does before testing the page beneath
+                // it; leaving it open makes every later click land on the modal backdrop.
+                if (await page.$('#kyc-prompt[open]')) {
+                    await page.click('.kyc-prompt-dismiss');
+                    await new Promise((r) => setTimeout(r, 150));
+                }
+
                 check(new URL(page.url()).pathname === route,
                     `${route}: a visitor with a session stays on the page`,
                     `landed on ${new URL(page.url()).pathname}`);
@@ -380,8 +388,8 @@ function isOurOrigin(locationUrl) {
                 check(controls.connectVisible === false,
                     `${route}: the header connect button is hidden once signed in, because the menu owns signing out`,
                     `visible=${JSON.stringify(controls.connectVisible)}`);
-                check(controls.connectLabel === 'Connect account',
-                    `${route}: the connect button says what it does, not what it used to do`,
+                check(controls.connectLabel === 'Log in',
+                    `${route}: the signed-out header entry offers sign-in`,
                     `label=${JSON.stringify(controls.connectLabel)}`);
 
                 // ---------------------------------------------------------------------------

@@ -2,9 +2,9 @@
  * Staff support moderation.
  *
  * The queue is a staff view of the same tickets the player-facing help desk creates. A reply
- * here writes to the player-visible thread and the server emails it to the address on the
- * request. Nothing in this file decides who is staff: it asks the server and only paints the
- * tab when the answer is owner or moderator.
+ * here is written straight into the player-visible thread and the open player panel picks it
+ * up within a few seconds. Email is only an optional copy. Nothing in this file decides who
+ * is staff: it asks the server and only paints the tab when the answer is owner or moderator.
  */
 (function () {
     'use strict';
@@ -15,7 +15,9 @@
         tickets: [],
         active: null,
         loading: false,
-        query: ''
+        query: '',
+        pollTimer: null,
+        lastSignature: ''
     };
 
     function token() {
@@ -92,10 +94,32 @@
         if (tab) tab.hidden = false;
         const role = el('moderation-role');
         if (role) role.textContent = access.isOwner ? 'Owner' : 'Moderator';
+        const staffTools = el('staff-tools');
+        if (staffTools) staffTools.hidden = false;
+        const staffRole = el('staff-tools-role');
+        if (staffRole) staffRole.textContent = access.isOwner ? 'Owner' : 'Moderator';
+        // Verified moderators share the identity queue. Account restrictions, role changes and
+        // session revocation remain owner-only.
+        const ownerAccountTools = el('owner-account-tools');
+        if (ownerAccountTools) ownerAccountTools.hidden = !access.isOwner;
+        loadStaffKyc();
+        if (access.isOwner) loadOwnerUsers('');
         if (window.location.pathname === '/account/moderation') {
             window.HoodbitsAccountTabs?.showTab('moderation', { push: false });
         }
         loadQueue();
+        startLive();
+    }
+
+    // A staff queue that only changes when someone presses Refresh is not a support desk.
+    // Four seconds is fast enough to feel live without turning an idle tab into a polling
+    // loop against the database.
+    function startLive() {
+        if (state.pollTimer) return;
+        state.pollTimer = setInterval(() => {
+            if (document.hidden || !state.access) return;
+            loadQueue({ silent: true });
+        }, 4000);
     }
 
     function counts() {
@@ -147,22 +171,24 @@
         `).join('');
     }
 
-    async function loadQueue() {
+    async function loadQueue(options = {}) {
         if (state.loading) return;
         state.loading = true;
-        setStatus('Loading the queue…');
+        if (!options.silent) setStatus('Loading the queue…');
         try {
             const query = state.query ? `?q=${encodeURIComponent(state.query)}` : '';
             const payload = await api(`/api/staff/support/tickets${query}`);
             state.tickets = Array.isArray(payload.tickets) ? payload.tickets : [];
             renderList();
-            setStatus(state.tickets.length ? `${state.tickets.length} request${state.tickets.length === 1 ? '' : 's'} in the queue.` : 'The queue is empty.');
+            if (!options.silent) {
+                setStatus(state.tickets.length ? `${state.tickets.length} request${state.tickets.length === 1 ? '' : 's'} in the queue. Live updates on.` : 'The queue is empty.');
+            }
             if (state.active?.reference) {
                 const still = state.tickets.some((ticket) => ticket.reference === state.active.reference);
                 if (still) await openTicket(state.active.reference, { silent: true });
             }
         } catch (error) {
-            setStatus(error.message || 'Could not load the support queue.', 'error');
+            if (!options.silent) setStatus(error.message || 'Could not load the support queue.', 'error');
         } finally {
             state.loading = false;
         }
@@ -177,10 +203,14 @@
             return;
         }
         thread.innerHTML = messages.map((message) => {
+            const isNote = message.author === 'note';
             const isSupport = message.author === 'support';
+            const who = isNote
+                ? `Internal note · ${message.staffName || 'Staff'}`
+                : (isSupport ? (message.staffName || 'Hoodbits Support') : (ticket.name || 'Player'));
             return `
-                <div class="moderation-message ${isSupport ? 'is-support' : 'is-player'}">
-                    <span class="moderation-message-who">${isSupport ? escapeHtml(message.staffName || 'Hoodbits Support') : escapeHtml(ticket.name || 'Player')}</span>
+                <div class="moderation-message ${isNote ? 'is-note' : (isSupport ? 'is-support' : 'is-player')}">
+                    <span class="moderation-message-who">${escapeHtml(who)}</span>
                     <p>${escapeHtml(message.body || '')}</p>
                     <span class="moderation-message-time">${escapeHtml(formatDate(message.createdAt))}</span>
                 </div>`;
@@ -188,8 +218,195 @@
         thread.scrollTop = thread.scrollHeight;
     }
 
-    function paintDetail(ticket) {
+    function ticketSignature(ticket) {
+        return `${ticket?.reference || ''}|${ticket?.status || ''}|${ticket?.updatedAt || ''}|${(ticket?.messages || []).length}`;
+    }
+
+    /* ---------------------------------------------------------------- owner */
+
+    async function loadOwnerUsers(query = '') {
+        if (!state.access?.isOwner) return;
+        const statusNode = el('owner-user-status');
+        const results = el('owner-user-results');
+        if (!results) return;
+        if (statusNode) statusNode.textContent = query ? `Searching for “${query}”…` : 'Loading recent accounts…';
+        try {
+            const payload = await api(`/api/user/owner/users?q=${encodeURIComponent(query)}`);
+            const users = Array.isArray(payload.users) ? payload.users : [];
+            if (statusNode) statusNode.textContent = users.length ? `${users.length} account${users.length === 1 ? '' : 's'} found.` : 'No matching account.';
+            results.innerHTML = users.map((user) => {
+                const verified = user.kycStatus === 'verified';
+                const isMod = user.role === 'moderator';
+                return `
+                <article class="owner-user" data-owner-user="${Number(user.id)}" data-owner-kyc="${escapeHtml(user.kycStatus || 'unverified')}" data-owner-role="${escapeHtml(user.role || 'member')}">
+                    <div class="owner-user-identity">
+                        <strong>${escapeHtml(user.displayName || user.username || `Account ${user.id}`)}</strong>
+                        <span>${escapeHtml(user.email || '')}</span>
+                        <small>#${Number(user.id)} · ${escapeHtml(user.accountStatus || 'active')} · ${escapeHtml(user.role || 'member')} · KYC ${escapeHtml(user.kycStatus || 'unverified')} · $${Number(user.balance || 0).toFixed(2)}</small>
+                    </div>
+                    <div class="owner-user-actions">
+                        <button type="button" data-owner-status="frozen">Freeze play</button>
+                        <button type="button" data-owner-status="banned" class="is-danger">Ban</button>
+                        <button type="button" data-owner-status="active">Reactivate</button>
+                        <button type="button" data-owner-revoke="true">Revoke sessions</button>
+                        ${user.isOwner ? '<span class="owner-user-note">Owner account</span>' : `
+                        <button type="button" data-owner-role-set="${isMod ? 'member' : 'moderator'}"
+                                ${!isMod && !verified ? 'disabled title="Verify this account before promoting it to moderator"' : ''}>
+                            ${isMod ? 'Remove moderator' : 'Make moderator'}
+                        </button>`}
+                    </div>
+                </article>`;
+            }).join('');
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not search accounts.';
+        }
+    }
+
+    async function applyOwnerStatus(userId, status) {
+        if (!state.access?.isOwner || !userId) return;
+        const statusNode = el('owner-user-status');
+        const reason = String(el('owner-action-reason')?.value || '').trim();
+        if (statusNode) statusNode.textContent = 'Saving account restriction…';
+        try {
+            await api(`/api/user/owner/users/${Number(userId)}/status`, {
+                method: 'PATCH',
+                body: JSON.stringify({ status, reason: reason || undefined })
+            });
+            if (status === 'banned') {
+                await api(`/api/user/owner/users/${Number(userId)}/revoke-sessions`, { method: 'POST' });
+            }
+            if (statusNode) statusNode.textContent = `Account #${Number(userId)} is now ${status}.`;
+            await loadOwnerUsers(String(el('owner-user-query')?.value || '').trim());
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not update the account.';
+        }
+    }
+
+    async function applyOwnerRole(userId, role) {
+        if (!state.access?.isOwner || !userId) return;
+        const statusNode = el('owner-user-status');
+        if (statusNode) statusNode.textContent = role === 'moderator' ? 'Promoting account…' : 'Removing moderator access…';
+        try {
+            await api(`/api/user/owner/users/${Number(userId)}/role`, {
+                method: 'PATCH',
+                body: JSON.stringify({ role })
+            });
+            if (statusNode) statusNode.textContent = role === 'moderator'
+                ? `Account #${Number(userId)} is now a moderator. Their staff tools unlock immediately.`
+                : `Account #${Number(userId)} is back to a member account.`;
+            await loadOwnerUsers(String(el('owner-user-query')?.value || '').trim());
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not change that role.';
+        }
+    }
+
+    async function revokeOwnerSessions(userId) {
+        if (!state.access?.isOwner || !userId) return;
+        const statusNode = el('owner-user-status');
+        if (statusNode) statusNode.textContent = 'Revoking sessions…';
+        try {
+            await api(`/api/user/owner/users/${Number(userId)}/revoke-sessions`, { method: 'POST' });
+            if (statusNode) statusNode.textContent = `Every session on account #${Number(userId)} has been revoked.`;
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not revoke those sessions.';
+        }
+    }
+
+    function kycAge(dateOfBirth) {
+        if (!dateOfBirth) return '—';
+        const born = new Date(dateOfBirth);
+        if (Number.isNaN(born.getTime())) return '—';
+        const now = new Date();
+        let age = now.getFullYear() - born.getFullYear();
+        const month = now.getMonth() - born.getMonth();
+        if (month < 0 || (month === 0 && now.getDate() < born.getDate())) age -= 1;
+        return Number.isFinite(age) ? String(age) : '—';
+    }
+
+    function kycDetailRow(label, value) {
+        return `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value || '—')}</dd></div>`;
+    }
+
+    async function loadStaffKyc() {
+        if (!state.access?.isStaff) return;
+        const statusNode = el('staff-kyc-status');
+        const list = el('staff-kyc-list');
+        if (!list) return;
+        if (statusNode) statusNode.textContent = 'Loading identity submissions…';
+        try {
+            const payload = await api('/api/user/staff/kyc');
+            const pending = Array.isArray(payload.pending) ? payload.pending : [];
+            if (statusNode) statusNode.textContent = pending.length
+                ? `${pending.length} identity check${pending.length === 1 ? '' : 's'} waiting for review.`
+                : 'No identity checks waiting.';
+            if (pending.length === 0) {
+                list.innerHTML = '<p class="owner-empty">The verification queue is clear.</p>';
+                return;
+            }
+            list.innerHTML = pending.map((row) => {
+                const flags = Array.isArray(row.risk_flags) ? row.risk_flags : [];
+                const name = row.legal_name || row.display_name || row.username || row.email || `Account ${row.user_id}`;
+                return `
+                <article class="owner-kyc-card staff-kyc-card" data-staff-kyc-user="${Number(row.user_id)}">
+                    <div class="staff-kyc-head">
+                        <div class="staff-kyc-identity">
+                            <span class="staff-kyc-avatar" aria-hidden="true">${escapeHtml(String(name).slice(0, 2).toUpperCase())}</span>
+                            <div>
+                                <strong>${escapeHtml(name)}</strong>
+                                <span>${escapeHtml(row.email || '')}</span>
+                                <small>#${Number(row.user_id)} · ${escapeHtml(row.username ? `@${row.username}` : 'no username')} · ${escapeHtml(row.account_status || 'active')}</small>
+                            </div>
+                        </div>
+                        <span class="staff-kyc-risk is-${escapeHtml(row.risk_level || 'low')}">${escapeHtml(row.risk_level || 'low')} risk</span>
+                    </div>
+                    <dl class="staff-kyc-details">
+                        ${kycDetailRow('Legal name', row.legal_name)}
+                        ${kycDetailRow('Date of birth', `${row.date_of_birth ? new Date(row.date_of_birth).toLocaleDateString() : '—'} · age ${kycAge(row.date_of_birth)}`)}
+                        ${kycDetailRow('Country', row.country_name || row.country)}
+                        ${kycDetailRow('Document', `${String(row.document_type || 'document').replaceAll('_', ' ')} ···· ${row.document_last4 || '----'}`)}
+                        ${kycDetailRow('Submitted', formatDate(row.submitted_at))}
+                        ${kycDetailRow('Attempts', String(row.attempts || 1))}
+                    </dl>
+                    ${flags.length ? `<p class="staff-kyc-flags"><strong>Risk flags</strong>${flags.map((flag) => `<span>${escapeHtml(typeof flag === 'string' ? flag : (flag.label || flag.code || JSON.stringify(flag)))}</span>`).join('')}</p>` : '<p class="staff-kyc-flags is-clear"><strong>Risk flags</strong><span>None recorded</span></p>'}
+                    <div class="owner-kyc-actions">
+                        <button type="button" data-staff-kyc="approve" data-staff-kyc-user="${Number(row.user_id)}">Approve identity</button>
+                        <button type="button" class="is-danger" data-staff-kyc="reject" data-staff-kyc-user="${Number(row.user_id)}">Reject</button>
+                    </div>
+                </article>`;
+            }).join('');
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not load identity submissions.';
+        }
+    }
+
+    async function reviewStaffKyc(userId, decision) {
+        if (!state.access?.isStaff || !userId) return;
+        const statusNode = el('staff-kyc-status');
+        const card = document.querySelector(`[data-staff-kyc-user="${Number(userId)}"]`);
+        const reason = String(el('staff-kyc-reason')?.value || '').trim();
+        const buttons = card ? [...card.querySelectorAll('button')] : [];
+        buttons.forEach((button) => { button.disabled = true; });
+        if (statusNode) statusNode.textContent = 'Saving verification decision…';
+        try {
+            await api(`/api/user/staff/kyc/${Number(userId)}/review`, {
+                method: 'POST',
+                body: JSON.stringify({ decision, reason: reason || undefined })
+            });
+            if (statusNode) statusNode.textContent = decision === 'approve'
+                ? 'Identity approved. The account can now play and move money.'
+                : 'Identity rejected. The player can submit new details.';
+            await loadStaffKyc();
+        } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || 'Could not save that decision.';
+            buttons.forEach((button) => { button.disabled = false; });
+        }
+    }
+
+    function paintDetail(ticket, options = {}) {
         state.active = ticket;
+        const signature = ticketSignature(ticket);
+        const unchanged = signature === state.lastSignature;
+        state.lastSignature = signature;
         const detail = el('moderation-detail');
         if (detail) detail.hidden = false;
         const reference = el('moderation-detail-ref');
@@ -212,8 +429,44 @@
         }
         const select = el('moderation-reply-status');
         if (select && ['pending', 'resolved', 'closed'].includes(ticket.status)) select.value = ticket.status;
-        renderThread(ticket);
+        const ticketStatus = el('moderation-ticket-status');
+        if (ticketStatus && ['open', 'pending', 'resolved', 'closed'].includes(ticket.status)) {
+            ticketStatus.value = ticket.status;
+        }
+        const priority = el('moderation-priority');
+        if (priority) priority.value = ['low', 'normal', 'high', 'urgent'].includes(ticket.priority)
+            ? ticket.priority
+            : 'normal';
+        const assign = el('moderation-assign');
+        if (assign) {
+            const mine = Number(ticket.assignedTo) === Number(state.access?.id);
+            assign.textContent = ticket.assignedName
+                ? (mine ? 'Assigned to you' : `Assigned to ${ticket.assignedName}`)
+                : 'Assign to me';
+            assign.disabled = mine;
+        }
+        const closeButton = el('moderation-close-ticket');
+        if (closeButton) closeButton.disabled = ticket.status === 'closed';
+        if (!options.silent || !unchanged) renderThread(ticket);
         renderList();
+    }
+
+    async function updateTicket(update) {
+        if (!state.active?.reference) return;
+        setStatus('Updating request…');
+        try {
+            const payload = await api(`/api/staff/support/tickets/${encodeURIComponent(state.active.reference)}`, {
+                method: 'PATCH',
+                body: JSON.stringify(update)
+            });
+            await loadQueue({ silent: true });
+            await openTicket(state.active.reference, { silent: true });
+            setStatus(payload.ticket?.status === 'closed'
+                ? 'Request closed. The player can still read the thread.'
+                : 'Request updated live.');
+        } catch (error) {
+            setStatus(error.message || 'Could not update this request.', 'error');
+        }
     }
 
     async function openTicket(reference, options = {}) {
@@ -221,9 +474,9 @@
         if (!options.silent) setStatus(`Opening ${reference}…`);
         try {
             const payload = await api(`/api/staff/support/tickets/${encodeURIComponent(reference)}`);
-            paintDetail(payload.ticket);
-            if (!options.silent) setStatus(`Replying to ${payload.ticket.reference}.`);
-            el('moderation-reply-text')?.focus();
+            paintDetail(payload.ticket, options);
+            if (!options.silent) setStatus(`Replying to ${payload.ticket.reference}. Live thread.`);
+            if (!options.silent) el('moderation-reply-text')?.focus();
         } catch (error) {
             setStatus(error.message || 'Could not open that request.', 'error');
         }
@@ -248,17 +501,31 @@
                 method: 'POST',
                 body: JSON.stringify({
                     message,
-                    status: el('moderation-reply-status')?.value || 'pending'
+                    status: el('moderation-reply-status')?.value || 'pending',
+                    notifyEmail: false
                 })
             });
             if (text) text.value = '';
-            if (statusText) {
-                statusText.textContent = payload.emailSent
-                    ? `Reply saved and emailed to the player.`
-                    : `Reply saved, but the email could not be sent: ${payload.emailError || 'unknown error'}`;
-                statusText.className = `moderation-reply-status-text${payload.emailSent ? ' is-success' : ' is-warning'}`;
+            if (state.active) {
+                state.active = {
+                    ...state.active,
+                    status: payload.status || state.active.status,
+                    updatedAt: new Date().toISOString(),
+                    messages: [...(state.active.messages || []), {
+                        author: 'support',
+                        body: message,
+                        createdAt: new Date().toISOString(),
+                        staffName: state.access?.isOwner ? 'Owner' : 'Hoodbits Support'
+                    }]
+                };
+                state.lastSignature = ticketSignature(state.active);
+                renderThread(state.active);
             }
-            await loadQueue();
+            if (statusText) {
+                statusText.textContent = 'Sent live. The player sees this in their support panel.';
+                statusText.className = 'moderation-reply-status-text is-success';
+            }
+            await loadQueue({ silent: true });
             await openTicket(state.active.reference, { silent: true });
         } catch (error) {
             if (statusText) {
@@ -266,7 +533,7 @@
                 statusText.className = 'moderation-reply-status-text is-error';
             }
         } finally {
-            if (submit) { submit.disabled = false; submit.textContent = 'Send reply & email'; }
+            if (submit) { submit.disabled = false; submit.textContent = 'Send live reply'; }
         }
     }
 
@@ -274,7 +541,7 @@
         if (!el('account-panel-moderation') || el('account-panel-moderation').dataset.wired === 'true') return;
         el('account-panel-moderation').dataset.wired = 'true';
 
-        el('moderation-refresh')?.addEventListener('click', loadQueue);
+        el('moderation-refresh')?.addEventListener('click', () => loadQueue());
         el('moderation-filter')?.addEventListener('change', renderList);
         el('moderation-search-form')?.addEventListener('submit', (event) => {
             event.preventDefault();
@@ -292,8 +559,66 @@
             if (card) openTicket(card.dataset.moderationTicket);
         });
         el('moderation-reply-form')?.addEventListener('submit', sendReply);
+        el('owner-user-search')?.addEventListener('submit', (event) => {
+            event.preventDefault();
+            loadOwnerUsers(String(el('owner-user-query')?.value || '').trim());
+        });
+        el('staff-kyc-refresh')?.addEventListener('click', loadStaffKyc);
+        el('owner-user-results')?.addEventListener('click', (event) => {
+            const button = event.target.closest('button');
+            const card = event.target.closest('[data-owner-user]');
+            if (!button || !card) return;
+            const userId = Number(card.dataset.ownerUser);
+            if (button.dataset.ownerStatus) applyOwnerStatus(userId, button.dataset.ownerStatus);
+            else if (button.dataset.ownerRevoke) revokeOwnerSessions(userId);
+            else if (button.dataset.ownerRoleSet) applyOwnerRole(userId, button.dataset.ownerRoleSet);
+        });
+        el('staff-kyc-list')?.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-staff-kyc]');
+            if (!button) return;
+            reviewStaffKyc(Number(button.dataset.staffKycUser), button.dataset.staffKyc);
+        });
+        el('moderation-priority')?.addEventListener('change', () => {
+            updateTicket({ priority: el('moderation-priority')?.value });
+        });
+        el('moderation-ticket-status')?.addEventListener('change', () => {
+            updateTicket({ status: el('moderation-ticket-status')?.value });
+        });
+        el('moderation-assign')?.addEventListener('click', () => updateTicket({ assignedTo: 'me' }));
+        el('moderation-unassign')?.addEventListener('click', () => updateTicket({ assignedTo: null }));
+        el('moderation-close-ticket')?.addEventListener('click', () => updateTicket({ status: 'closed' }));
+        el('moderation-quick-replies')?.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-quick-reply]');
+            const text = el('moderation-reply-text');
+            if (!button || !text) return;
+            text.value = button.dataset.quickReply || '';
+            text.focus();
+        });
+        el('moderation-note-form')?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const note = String(el('moderation-note-text')?.value || '').trim();
+            const status = el('moderation-note-status');
+            if (!state.active?.reference || !note) {
+                if (status) status.textContent = 'Write a note first.';
+                return;
+            }
+            try {
+                await api(`/api/staff/support/tickets/${encodeURIComponent(state.active.reference)}/note`, {
+                    method: 'POST',
+                    body: JSON.stringify({ note })
+                });
+                if (el('moderation-note-text')) el('moderation-note-text').value = '';
+                if (status) status.textContent = 'Internal note saved. The player cannot see it.';
+                await openTicket(state.active.reference, { silent: true });
+            } catch (error) {
+                if (status) status.textContent = error.message || 'Could not save that note.';
+            }
+        });
         window.addEventListener('hoodbits:accountTab', (event) => {
             if (event.detail === 'moderation' && state.access) loadQueue();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && state.access) loadQueue({ silent: true });
         });
         window.addEventListener('hoodbits:staffAccess', () => {
             if (!state.access) initAccess();

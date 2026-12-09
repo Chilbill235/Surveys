@@ -1,9 +1,10 @@
 /* Identity verification page.
  *
- * The page has one primary path: a hosted Didit session that scans a government ID, checks
- * liveness and compares the selfie to the document. The browser never collects an ID number
- * on that path. A manual-review form remains for deployments without provider credentials,
- * and it can only create a pending case -- it can never auto-verify.
+ * The page has one primary path: a hosted provider session that scans a government ID,
+ * checks liveness and compares the selfie to the document. The browser never collects an
+ * ID number on that path. A free manual-review form is always the fallback when the
+ * provider has no credentials or no credits, and it can only create a pending case -- it
+ * can never auto-verify.
  *
  * The page also polls while a decision is pending, because the callback can arrive before
  * the provider has finished. The poll re-fetches the provider decision server-side; it does
@@ -43,8 +44,8 @@
             copy: 'You can try again with a valid, legible document that belongs to you.'
         },
         pending: {
-            title: 'Your check is in progress',
-            copy: 'This page updates automatically as soon as the provider returns a decision.'
+            title: 'Your check is being reviewed',
+            copy: 'Our review team has your details. This page updates automatically when a decision is made.'
         },
         verified: {
             title: 'Your identity is verified',
@@ -137,6 +138,7 @@
 
     let currentStatus = 'unverified';
     let providerConfigured = false;
+    let providerFallback = false;
     let activeSessionId = null;
     let pendingTimer = null;
     let pendingStartedAt = 0;
@@ -211,6 +213,34 @@
     function render(status, data = {}) {
         currentStatus = status || 'unverified';
         providerConfigured = data.providerConfigured === true || data.provider?.configured === true;
+        if (data.ownerExempt) {
+            document.body.classList.add('kyc-owner');
+            if (els.pill) {
+                els.pill.className = 'kyc-pill is-verified';
+                els.pill.textContent = 'Owner access';
+            }
+            if (els.title) els.title.textContent = 'No identity check needed';
+            if (els.copy) els.copy.textContent = 'This is the platform owner account. Player verification gates do not apply to it.';
+            show(els.success, true);
+            show(els.pending, false);
+            show(els.rejected, false);
+            show(els.actions, false);
+            show(els.stepsTitle, false);
+            show(els.steps, false);
+            show(els.form, false);
+            if (els.manual) els.manual.hidden = true;
+            if (els.providerLabel) els.providerLabel.textContent = 'Owner exemption';
+            const successTitle = els.success?.querySelector('.kyc-result-title');
+            const successCopy = els.success?.querySelector('.kyc-result-copy');
+            if (successTitle) successTitle.textContent = 'Owner account';
+            if (successCopy) successCopy.textContent = 'You can deposit, withdraw, play and manage the site without a player identity check.';
+            const summary = els.success?.querySelector('.kyc-summary');
+            if (summary) summary.hidden = true;
+                        stopPolling();
+            return;
+        }
+        document.body.classList.remove('kyc-owner');
+
         const copy = STATE_COPY[currentStatus] || STATE_COPY.unverified;
         const providerStatus = data.providerStatus || data.provider?.status || '';
 
@@ -233,27 +263,31 @@
         const verified = currentStatus === 'verified';
         const pending = currentStatus === 'pending';
         const rejected = currentStatus === 'rejected';
-        const canStart = providerConfigured && !verified && !pending;
+        const canStart = providerConfigured && !providerFallback && !verified && !pending;
+        const manualAvailable = !verified && !pending && (!providerConfigured || providerFallback);
+
+        if (manualAvailable && els.title) els.title.textContent = 'Verify with the free review form';
+        if (manualAvailable && els.copy) els.copy.textContent = 'The instant check is unavailable right now. Enter your details once and our team will review them manually — no payment and no provider needed.';
 
         show(els.success, verified);
         show(els.pending, pending);
         show(els.rejected, rejected);
         show(els.actions, canStart);
-        show(els.stepsTitle, !verified && !pending);
-        show(els.steps, !verified && !pending);
-        show(els.form, !verified && !pending && !providerConfigured);
+        show(els.stepsTitle, !verified && !pending && canStart);
+        show(els.steps, !verified && !pending && canStart);
+        show(els.form, manualAvailable);
 
         if (els.manual) {
-            els.manual.hidden = verified || pending || providerConfigured;
-            if (!els.manual.hidden && !els.manual.open) els.manual.open = true;
+            els.manual.hidden = !manualAvailable;
+            if (manualAvailable && !els.manual.open) els.manual.open = true;
         }
         if (els.providerNote) {
-            els.providerNote.textContent = providerConfigured
-                ? 'You will be redirected to Didit. Your ID and selfie are processed there, not on Hoodbits.'
-                : 'Secure ID verification is not configured on this deployment. Manual review is the only available path.';
+            els.providerNote.textContent = canStart
+                ? 'You will be redirected to our secure verification partner. Your ID and selfie are processed there, not on Hoodbits.'
+                : 'The instant check is unavailable right now. Use the free review form below — our team verifies it manually.';
         }
         if (els.providerLabel) {
-            els.providerLabel.textContent = providerConfigured ? 'Didit hosted check' : 'Manual review queue';
+            els.providerLabel.textContent = canStart ? 'Secure hosted check' : 'Free manual review';
         }
 
         if (rejected) {
@@ -295,7 +329,7 @@
                 // deployment looked as if it had silently stopped using the provider.
                 const provider = String(data.provider?.name || '').toLowerCase();
                 const reviewCopy = provider === 'didit' || providerConfigured
-                    ? 'Didit is reviewing your ID and selfie.'
+                    ? 'Our verification partner is reviewing your ID and selfie.'
                     : 'Our team is reviewing your details.';
                 els.pendingCopy.textContent = data.submittedAt
                     ? `${reviewCopy} Started ${formatDate(data.submittedAt)}. This page checks again automatically.`
@@ -427,10 +461,15 @@
                 return;
             }
             if (!response.ok) {
-                setMessage(data.error || 'Could not start the secure check.', 'error');
-                if (data.code === 'KYC_PROVIDER_UNAVAILABLE') {
-                    providerConfigured = false;
-                    render('unverified', { providerConfigured: false });
+                const manualFallback = data.fallback === 'manual'
+                    || data.code === 'KYC_MANUAL_REQUIRED'
+                    || data.code === 'KYC_PROVIDER_ERROR';
+                if (manualFallback) {
+                    providerFallback = true;
+                    setMessage('The instant check is unavailable. Use the free review form below — it works without a provider.', 'warning');
+                    render(currentStatus === 'verified' ? 'unverified' : currentStatus, { providerConfigured: false });
+                } else {
+                    setMessage(data.error || 'Could not start the secure check.', 'error');
                 }
                 return;
             }
@@ -534,8 +573,10 @@
                 }
                 return;
             }
+            providerFallback = false;
             render(data.status || 'pending', data);
             if (data.status === 'verified') setMessage('Your identity is verified.', 'success');
+            else setMessage('Sent to the review queue. You will be verified as soon as staff review it.', 'success');
         } catch (error) {
             setMessage('Network error. Check your connection and try again.', 'error');
         } finally {

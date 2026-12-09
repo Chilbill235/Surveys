@@ -225,7 +225,7 @@ async function searchUsers(query) {
     const term = String(query || '').trim();
     const result = term
         ? await pool.query(
-            `SELECT id, username, email, display_name, balance, account_status, created_at
+            `SELECT id, username, email, display_name, balance, account_status, role, kyc_status, created_at
                FROM users
               WHERE LOWER(COALESCE(username, '')) LIKE LOWER($1)
                  OR LOWER(COALESCE(email, '')) LIKE LOWER($1)
@@ -234,7 +234,7 @@ async function searchUsers(query) {
             [`%${term}%`]
         )
         : await pool.query(
-            `SELECT id, username, email, display_name, balance, account_status, created_at
+            `SELECT id, username, email, display_name, balance, account_status, role, kyc_status, created_at
                FROM users
               ORDER BY id DESC
               LIMIT 20`
@@ -247,6 +247,8 @@ async function searchUsers(query) {
         displayName: row.display_name || null,
         balance: Number(row.balance || 0),
         accountStatus: row.account_status || 'active',
+        role: isOwnerEmail(row.email) ? 'owner' : (row.role || 'member'),
+        kycStatus: row.kyc_status || 'unverified',
         isOwner: isOwnerEmail(row.email),
         createdAt: row.created_at ? new Date(row.created_at).toISOString() : null
     }));

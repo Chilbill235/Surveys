@@ -1,7 +1,8 @@
 /* Crypto bonus hub.
    Twenty working casino features in one lobby section: daily streak, free spin, rain,
-   lucky number, missions, cashback, jackpot, VIP, race, referrals, live prices, a
-   converter, personal stats, hot games, big wins, RTP, CSV export, fairness and support.
+   lucky number, missions, cashback, jackpot, VIP, race, referrals, personal stats, hot
+   games, big wins, RTP, CSV export and fairness. Prices and the converter live on /crypto,
+   the player's limits on Account → Limits, and support above the footer.
 
    Every claim is a real POST and the server's answer is the only thing that decides
    whether a button becomes "Claimed". Nothing here credits a balance locally. */
@@ -12,17 +13,12 @@
     const state = {
         mounted: false,
         hub: null,
-        prices: null,
-        pricesAt: 0,
         stats: null,
         hot: null,
         bigWins: null,
         busy: false,
-        tickerTimer: null,
         lastHubAt: 0
     };
-
-    const COIN_ORDER = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'LTC', 'BCH', 'BNB', 'TON', 'TRX'];
 
     function token() {
         try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
@@ -73,6 +69,11 @@
 
     function tryMount() {
         if (state.mounted) return;
+        // The reward hub belongs to the landing page. On `/casino/originals` and on a game page
+        // the reader is there to play, and a wall of reward and tool cards between them and the
+        // games is not what a casino lobby is for.
+        const path = window.location.pathname.replace(/\/+$/, '') || '/';
+        if (path !== '/' && path !== '/index.html') return;
         const lobby = document.querySelector('.casino-lobby');
         if (!lobby) return;
         const section = document.createElement('section');
@@ -83,7 +84,7 @@
             <div class="cbh-head">
                 <div>
                     <h2 id="cbh-title">Bonus Hub</h2>
-                    <p>Crypto rewards, live prices and your casino numbers in one place.</p>
+                    <p>Crypto rewards and your casino numbers in one place.</p>
                 </div>
                 <div class="cbh-head-actions">
                     <span class="cbh-balance" id="cbh-balance">Balance <strong>--</strong></span>
@@ -102,19 +103,16 @@
 
         section.addEventListener('click', onClick);
         loadHub();
-        loadPrices();
-
-        if (state.tickerTimer) clearInterval(state.tickerTimer);
-        state.tickerTimer = window.setInterval(() => {
-            if (document.hidden) return;
-            // One refresh per 90 seconds, matching the server cache. A hidden tab does nothing.
-            if (Date.now() - state.pricesAt > 85_000) loadPrices();
-        }, 90_000);
     }
 
     function startObserver() {
-        const root = document.getElementById('casino-root');
-        if (!root) return;
+        const root = document.querySelector('#casino-root');
+        if (!root) {
+            // The landing page is static markup: there is no game grid to wait for, so the
+            // hub can mount as soon as this runs.
+            tryMount();
+            return;
+        }
         const observer = new MutationObserver(() => {
             if (document.querySelector('.casino-lobby')) {
                 tryMount();
@@ -230,14 +228,6 @@
                 cashbackButton)}
             ${card('💰', 'Missions', 'Five daily challenges. Finish one, claim it.',
                 `<div>${missionRows}</div>`, '', 'cbh-full')}
-            ${card('📈', 'Live crypto prices', 'Shared, cached once every 90 seconds.',
-                `<div class="cbh-ticker" id="cbh-ticker"><span class="cbh-empty">Loading prices…</span></div>`, '', 'cbh-full')}
-            ${card('🔁', 'Crypto converter', 'USD to coin and back at the live ticker.',
-                `<div class="cbh-convert">
-                    <div class="cbh-convert-row"><input class="cbh-input" id="cbh-convert-amount" type="number" min="0" step="any" value="100" inputmode="decimal"><select id="cbh-convert-coin"></select></div>
-                    <div class="cbh-convert-row"><button type="button" class="cbh-btn" data-cbh-action="convert">Convert</button></div>
-                    <div class="cbh-convert-out" id="cbh-convert-out">Pick a coin and an amount.</div>
-                 </div>`, '', 'cbh-full')}
             ${card('📊', 'Your statistics', 'Wagered, RTP, biggest win and favourite game.',
                 `<div class="cbh-table" id="cbh-stats"><p class="cbh-empty">Load your numbers.</p></div>`,
                 '<button type="button" class="cbh-btn" data-cbh-action="stats">Load stats</button>')}
@@ -259,22 +249,8 @@
                 '<button type="button" class="cbh-btn" data-cbh-action="export">Download CSV</button>')}
             ${card('🔐', 'Verify a round', 'Every seed commitment is checkable on your own device.',
                 `<p class="cbh-copy">Open the verifier to check a round against its published hash.</p>`,
-                '<a class="cbh-btn is-quiet" href="/fairness">Open verifier</a>')}
-            ${card('🛟', 'Play it safe', 'Set deposit, wager and session limits in one place.',
-                `<p class="cbh-copy">Limits apply immediately and cannot be raised on a whim.</p>`,
-                '<a class="cbh-btn is-quiet" href="/account/settings">Open limits</a>')}
-            ${card('💬', 'Need a hand?', 'Support can see the same transaction you can.',
-                `<p class="cbh-copy">Open a ticket from the help desk, or send a message.</p>`,
-                '<div class="cbh-links"><a href="/contact">Contact</a><a href="#" data-cbh-action="help">Help desk</a></div>')}`;
+                '<a class="cbh-btn is-quiet" href="/fairness">Open verifier</a>')}`;
 
-        const select = document.getElementById('cbh-convert-coin');
-        if (select) {
-            select.innerHTML = '<option value="USD">USD</option>' + Object.keys(state.prices?.assets || {})
-                .map((code) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('');
-            select.value = 'BTC';
-        }
-        paintTicker();
-        fillConverter();
     }
 
     function card(icon, title, copy, body, action, extraClass = '') {
@@ -295,64 +271,6 @@
             <p class="cbh-copy">Daily bonuses, spins, rain, missions, cashback and the rest of the hub are tied to your account.</p>
             <a class="cbh-btn" href="/identity/u/login">Sign in</a>
         </article>`;
-    }
-
-    /* ---------------------------------------------------------------- ticker */
-
-    async function loadPrices() {
-        try {
-            const data = await api('/api/casino/prices');
-            state.prices = data;
-            state.pricesAt = Date.now();
-            paintTicker();
-            const select = document.getElementById('cbh-convert-coin');
-            if (select && select.options.length <= 1) {
-                select.innerHTML = '<option value="USD">USD</option>' + Object.entries(data.assets || {})
-                    .map(([code]) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('');
-                select.value = 'BTC';
-            }
-            fillConverter();
-        } catch {
-            const ticker = document.getElementById('cbh-ticker');
-            if (ticker) ticker.innerHTML = '<span class="cbh-empty">Prices are unavailable right now.</span>';
-        }
-    }
-
-    function paintTicker() {
-        const ticker = document.getElementById('cbh-ticker');
-        if (!ticker) return;
-        const assets = state.prices?.assets;
-        if (!assets || Object.keys(assets).length === 0) {
-            ticker.innerHTML = '<span class="cbh-empty">Loading prices…</span>';
-            return;
-        }
-        ticker.innerHTML = COIN_ORDER
-            .filter((code) => Number(assets[code]) > 0)
-            .map((code) => {
-                const price = Number(assets[code]);
-                const digits = price < 1 ? 4 : price < 100 ? 2 : 0;
-                return `<span class="cbh-coin is-up"><b>${code}</b><span>$${price.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: Math.min(2, digits) })}</span></span>`;
-            }).join('') || '<span class="cbh-empty">No prices available.</span>';
-    }
-
-    /* ------------------------------------------------------------- converter */
-
-    function fillConverter() {
-        const amount = Number(document.getElementById('cbh-convert-amount')?.value);
-        const coin = document.getElementById('cbh-convert-coin')?.value || 'BTC';
-        const out = document.getElementById('cbh-convert-out');
-        if (!out) return;
-        const price = Number(state.prices?.assets?.[coin]);
-        if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(price) || price <= 0) {
-            out.textContent = 'Pick a coin and an amount.';
-            return;
-        }
-        out.innerHTML = `${money(amount)} USD ≈ <strong>${(amount / price).toLocaleString('en-US', { maximumFractionDigits: 8 })} ${escapeHtml(coin)}</strong>`;
-    }
-
-    function runConvert() {
-        fillConverter();
-        toast('Converted', 'The conversion uses the live ticker price.', 'info');
     }
 
     /* ----------------------------------------------------------------- stats */
@@ -540,34 +458,16 @@
             if (action === 'hot') { await loadHot(); return; }
             if (action === 'wins') { await loadBigWins(); return; }
             if (action === 'export') { await exportCsv(); return; }
-            if (action === 'convert') { runConvert(); return; }
             if (action === 'jackpot') {
                 toast('Jackpot', 'The pool is 1% of every settled wager, funded by the house. It is a shared figure, not a bet.', 'info');
                 return;
             }
-            if (action === 'help') {
-                event.preventDefault();
-                const trigger = document.querySelector('[data-helpdesk-trigger]');
-                if (trigger) trigger.click();
-                else window.location.href = '/contact';
-                return;
-            }
         }
-        if (event.target.closest('#cbh-refresh')) { await loadHub(); await loadPrices(); }
-    }
-
-    function observeInputs() {
-        document.addEventListener('input', (event) => {
-            if (event.target?.id === 'cbh-convert-amount') fillConverter();
-        });
-        document.addEventListener('change', (event) => {
-            if (event.target?.id === 'cbh-convert-coin') fillConverter();
-        });
+        if (event.target.closest('#cbh-refresh')) await loadHub();
     }
 
     function init() {
         startObserver();
-        observeInputs();
         window.addEventListener('wallet:balance-changed', () => {
             // Coalesced: the wallet can fire several times in a second after a credit, and the
             // hub does not need a fresh read for each one.

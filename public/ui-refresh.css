@@ -3227,3 +3227,369 @@ body .topbar #topbar-clock-date {
     .kyc-step { transition: none; }
 }
 
+/* ==========================================================================
+   Full-screen verification reminder
+
+   The old prompt was a small card with a close button, a click-outside close and a
+   blurred backdrop. It was easy to dismiss without ever reading it. This is an opaque
+   full-screen surface: the only exits are "Verify now" and "Not now", and Not now
+   schedules the same prompt again in ten minutes.
+   ========================================================================== */
+
+dialog.kyc-prompt {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    background: #030b07;
+    border: 0;
+}
+
+dialog.kyc-prompt::backdrop {
+    background: #030b07;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.kyc-prompt-panel {
+    display: grid;
+    grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: clamp(24px, 5vw, 76px);
+    width: min(1120px, calc(100% - 40px));
+    min-height: 100dvh;
+    margin-inline: auto;
+    padding: clamp(28px, 5vw, 64px) 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation: kycPromptIn 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.kyc-prompt-visual {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: min(460px, 58vh);
+}
+
+.kyc-prompt-orbit {
+    position: absolute;
+    border: 1px solid rgb(52 211 153 / 0.16);
+    border-radius: 50%;
+}
+.kyc-prompt-orbit-a { width: min(340px, 78%); aspect-ratio: 1; box-shadow: 0 0 80px rgb(16 185 129 / 0.12) inset; }
+.kyc-prompt-orbit-b { width: min(240px, 56%); aspect-ratio: 1; border-color: rgb(52 211 153 / 0.24); animation: kycOrbit 18s linear infinite; }
+
+.kyc-prompt-badge {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 96px;
+    color: #6ee7b7;
+    background: radial-gradient(circle at 35% 25%, rgb(52 211 153 / 0.25), rgb(6 24 16 / 0.98) 70%);
+    border: 1px solid rgb(110 231 183 / 0.3);
+    border-radius: 28px;
+    box-shadow: 0 24px 70px rgb(0 0 0 / 0.55), 0 0 60px rgb(16 185 129 / 0.16);
+}
+.kyc-prompt-badge svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.kyc-prompt-content { display: grid; justify-items: start; gap: 14px; max-width: 560px; }
+.kyc-prompt-visual-caption { display: grid; gap: 3px; margin: 22px 0 0; text-align: center; }
+.kyc-prompt-visual-caption strong { color: #d1fae5; font-size: 1rem; letter-spacing: -0.02em; }
+.kyc-prompt-visual-caption span { color: #769083; font-size: 0.73rem; line-height: 1.5; }
+.kyc-prompt-title { margin: 0; color: #f8fafc; font-size: clamp(2rem, 4.8vw, 3.6rem); line-height: 0.98; letter-spacing: -0.05em; }
+.kyc-prompt-copy { margin: 0; color: #a9bcb1; font-size: clamp(0.9rem, 1.4vw, 1.02rem); line-height: 1.7; }
+
+.kyc-prompt-locks {
+    display: grid;
+    gap: 7px;
+    width: 100%;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.kyc-prompt-locks li {
+    position: relative;
+    padding: 10px 12px 10px 38px;
+    color: #d7e7de;
+    background: rgb(255 255 255 / 0.035);
+    border: 1px solid rgb(255 255 255 / 0.07);
+    border-radius: 10px;
+    font-size: 0.78rem;
+    font-weight: 650;
+}
+.kyc-prompt-locks li::before {
+    content: '';
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    border: 2px solid #fbbf24;
+    border-radius: 50%;
+    transform: translateY(-50%);
+}
+.kyc-prompt-wallet-note { margin: 0; color: #8fa398; font-size: 0.75rem; }
+.kyc-prompt-actions { grid-template-columns: minmax(0, 1fr) auto; width: 100%; margin-top: 6px; }
+.kyc-prompt-link { min-height: 54px; font-size: 0.96rem; }
+.kyc-prompt-dismiss { min-height: 54px; font-size: 0.86rem; }
+.kyc-prompt-note { color: #72867a; font-size: 0.7rem; }
+
+@keyframes kycPromptIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes kycOrbit {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 820px) {
+    .kyc-prompt-panel { grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: center; width: calc(100% - 30px); padding: 28px 0; }
+    .kyc-prompt-visual { min-height: 150px; }
+    .kyc-prompt-orbit-a { width: 150px; }
+    .kyc-prompt-orbit-b { width: 108px; }
+    .kyc-prompt-badge { width: 72px; height: 72px; border-radius: 21px; }
+    .kyc-prompt-badge svg { width: 30px; height: 30px; }
+    .kyc-prompt-visual-caption { display: none; }
+    .kyc-prompt-title { font-size: clamp(1.8rem, 9vw, 2.7rem); }
+    .kyc-prompt-actions { grid-template-columns: minmax(0, 1fr); }
+    .kyc-prompt-locks li { padding-block: 8px; }
+}
+
+/* Verification page: keep the headline from overpowering the card on laptops, and keep
+   the review form compact enough that the status and primary action stay in view. */
+@media (min-width: 961px) and (max-width: 1280px) {
+    .kyc-v2-title { font-size: clamp(2.2rem, 4vw, 3.5rem); }
+    .kyc-v2-shell { grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr); gap: 34px; }
+    .kyc-v2-panel { padding: 22px; }
+    .kyc-v2-lede { font-size: 0.96rem; line-height: 1.66; }
+}
+
+.kyc-v2-manual[open] .kyc-v2-manual-copy { margin-bottom: 12px; }
+.kyc-v2-manual .kyc-form { gap: 12px; }
+.kyc-v2-manual .kyc-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kyc-v2-manual .kyc-field-wide { grid-column: 1 / -1; }
+
+@media (max-width: 560px) {
+    .kyc-v2-manual .kyc-field-grid { grid-template-columns: minmax(0, 1fr); }
+    .kyc-v2-state-title { font-size: 1.45rem; }
+    .kyc-v2-statusbar { align-items: flex-start; }
+    .kyc-v2-secure { text-align: right; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kyc-prompt-panel, .kyc-prompt-orbit-b { animation: none; }
+}
+
+/* ==========================================================================
+   Navigation shell: drawer motion, rail hand-off and support launcher
+   ========================================================================== */
+
+/* The launcher belongs to the page, not to the navigation rail. Keep it just to
+   the right of the collapsed rail on desktop so it never sits on top of the
+   menu button or the rail icons. On phones the rail is hidden, so the smaller
+   viewport rule below puts it back in the bottom-left corner. */
+body.site-sidebar-enabled .helpdesk-launcher {
+    left: calc(var(--site-sidebar-rail-width, 64px) + 18px);
+    transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                bottom 200ms ease,
+                opacity 180ms ease,
+                transform 220ms ease,
+                visibility 0s;
+}
+
+/* While the drawer is open the page is behind a scrim. A floating support bubble
+   on top of that scrim is both visually wrong and a click target outside the
+   modal navigation, so it leaves with the page and returns when the drawer does. */
+body.site-sidebar-open .helpdesk-launcher,
+body.site-sidebar-expanded .helpdesk-launcher {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px) scale(0.94);
+    transition: opacity 130ms ease, transform 160ms ease, visibility 0s 160ms;
+}
+
+.site-sidebar-overlay { z-index: 12000; }
+.site-sidebar {
+    opacity: 0;
+    transform: translateX(-24px) scale(0.985);
+    transform-origin: left center;
+    transition: transform 210ms cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 170ms ease;
+}
+.site-sidebar-overlay.is-open .site-sidebar {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 260ms ease;
+}
+.site-sidebar-overlay.is-closing { pointer-events: none; }
+.site-sidebar-backdrop {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
+    transition: opacity 190ms ease, backdrop-filter 190ms ease;
+}
+.site-sidebar-overlay.is-open .site-sidebar-backdrop {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(3px) saturate(0.85);
+    backdrop-filter: blur(3px) saturate(0.85);
+    transition: opacity 300ms ease, backdrop-filter 340ms ease;
+}
+
+/* The drawer's own contents arrive a beat after the panel, in reading order,
+   instead of all appearing at once. Closing removes the delay, so the reverse
+   is one clean motion. */
+.site-sidebar-brand,
+.site-sidebar-header,
+.site-sidebar-profile,
+.site-sidebar-content {
+    opacity: 0;
+    transform: translateY(9px);
+    transition: opacity 170ms ease, transform 220ms ease;
+}
+.site-sidebar-overlay.is-open .site-sidebar-brand,
+.site-sidebar-overlay.is-open .site-sidebar-header,
+.site-sidebar-overlay.is-open .site-sidebar-profile,
+.site-sidebar-overlay.is-open .site-sidebar-content {
+    opacity: 1;
+    transform: translateY(0);
+}
+.site-sidebar-overlay.is-open .site-sidebar-header { transition-delay: 45ms; }
+.site-sidebar-overlay.is-open .site-sidebar-profile { transition-delay: 80ms; }
+.site-sidebar-overlay.is-open .site-sidebar-content { transition-delay: 115ms; }
+
+/* Rail links hand off to the drawer: they fade and shrink away when it opens,
+   then return with a short stagger when it closes. `visibility` is delayed on
+   the way out so pointer events stop only after the fade, and immediate on the
+   way back so the icons can animate in. */
+.site-sidebar-rail > :not(.site-sidebar-rail-head) {
+    transition: opacity 190ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                visibility 0s;
+}
+body.site-sidebar-expanded .site-sidebar-rail > :not(.site-sidebar-rail-head) {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-9px) scale(0.84);
+    transition: opacity 120ms ease, transform 180ms ease, visibility 0s 180ms;
+}
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(2) { transition-delay: 18ms; }
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(3) { transition-delay: 34ms; }
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(4) { transition-delay: 50ms; }
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(5) { transition-delay: 66ms; }
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(6) { transition-delay: 82ms; }
+body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(7) { transition-delay: 98ms; }
+
+/* The trigger swaps to a close icon in JS; this only smooths the swap. */
+.site-sidebar-rail .site-sidebar-trigger svg {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+/* The owner never needs the player verification pitch. */
+.kyc-owner .kyc-v2-intro { display: none; }
+.kyc-owner .kyc-v2-shell {
+    grid-template-columns: minmax(0, 760px);
+    justify-content: center;
+    padding-top: clamp(18px, 4vh, 44px);
+}
+
+/* A compact support bubble overlaps far less of the page than the old wordmark
+   pill. The accessible name and tooltip still say Support, and the live dot
+   stays visible at the corner. */
+.helpdesk-launcher-button {
+    position: relative;
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    min-height: 56px;
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
+}
+.helpdesk-launcher-label { display: none; }
+.helpdesk-launcher-live {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    body.site-sidebar-enabled .helpdesk-launcher {
+        left: max(14px, env(safe-area-inset-left));
+    }
+    .site-sidebar {
+        transform: translateX(-18px) scale(0.99);
+        border-radius: 0 18px 18px 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .site-sidebar,
+    .site-sidebar-brand,
+    .site-sidebar-header,
+    .site-sidebar-profile,
+    .site-sidebar-content,
+    .site-sidebar-rail > :not(.site-sidebar-rail-head),
+    .helpdesk-launcher {
+        transition: none !important;
+    }
+    .site-sidebar,
+    .site-sidebar-brand,
+    .site-sidebar-header,
+    .site-sidebar-profile,
+    .site-sidebar-content {
+        transform: none;
+    }
+}
+
+/* ------------------------------------------------------------------
+   Cashier fields and native selects
+   ------------------------------------------------------------------
+   Two pickers side by side is right on a desktop and wrong on a phone: each column becomes
+   too narrow for "USDT (ERC20)" and the label wraps under the select. Stacking the row keeps
+   the labels above their control and the dropdown panel aligned with the field it belongs to. */
+
+.cashier-field-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.cashier-field { min-width: 0; }
+.cashier-field-label { display: block; margin-bottom: 6px; }
+
+.cashier-tabpanel dark-select,
+.cashier-field dark-select,
+.cashier-field .cashier-select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+
+.cashier-tabpanel dark-select .dark-select-trigger,
+.cashier-field dark-select .dark-select-trigger {
+    width: 100%;
+    min-height: 46px;
+}
+
+@media (max-width: 560px) {
+    .cashier-field-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .cashier-field-label { margin-bottom: 4px; }
+    .cashier-tabpanel dark-select .dark-select-trigger,
+    .cashier-field dark-select .dark-select-trigger { min-height: 48px; }
+    .cashier-withdraw-wallet-chip { width: 100%; justify-content: flex-start; }
+    .cashier-withdraw-wallet-chip span { flex: 1 1 auto; }
+}
+

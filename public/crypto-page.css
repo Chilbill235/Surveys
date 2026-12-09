@@ -1,0 +1,218 @@
+/* Crypto page. Scoped to `.crypto-page-shell` so nothing here reaches another page. */
+
+.crypto-page-shell {
+    display: grid;
+    gap: 22px;
+    padding-block: 28px 56px;
+}
+
+.crypto-hero {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 24px;
+    align-items: center;
+    padding: 30px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background:
+        radial-gradient(120% 140% at 0% 0%, rgba(16, 185, 129, 0.16), transparent 55%),
+        radial-gradient(120% 140% at 100% 100%, rgba(59, 130, 246, 0.14), transparent 55%),
+        var(--surface);
+}
+
+.crypto-hero-copy h1 {
+    margin: 6px 0 10px;
+    font-size: clamp(1.9rem, 4vw, 2.9rem);
+    letter-spacing: -0.03em;
+}
+
+.crypto-hero-copy p {
+    max-width: 56ch;
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.6;
+}
+
+.crypto-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.crypto-hero-mark {
+    display: flex;
+    gap: 10px;
+    font-size: 2.6rem;
+    color: var(--accent);
+    opacity: 0.85;
+}
+
+.crypto-hero-mark span {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.crypto-card {
+    display: grid;
+    gap: 16px;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+}
+
+.crypto-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: start;
+    justify-content: space-between;
+}
+
+.crypto-card-head h2 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.crypto-card-head p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+
+.crypto-price-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+}
+
+.crypto-price {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.crypto-price-icon { width: 34px; height: 34px; flex: 0 0 auto; }
+
+.crypto-price-copy { display: grid; min-width: 0; line-height: 1.2; }
+.crypto-price-copy strong { font-size: 0.92rem; }
+.crypto-price-copy small { color: var(--muted); font-size: 0.74rem; }
+
+.crypto-price-value {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.crypto-two-up {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    align-items: start;
+}
+
+.crypto-convert { display: grid; gap: 12px; }
+
+.crypto-field { display: grid; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+
+.crypto-field .st-input,
+.crypto-field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2, rgba(255, 255, 255, 0.04));
+    color: var(--ink);
+    font: inherit;
+}
+
+.crypto-convert-out {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px dashed var(--line);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.crypto-convert-out strong { color: var(--ink); }
+
+.crypto-wallet-list { display: grid; gap: 8px; }
+
+.crypto-wallet {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.crypto-wallet-chain {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    color: #8be6c4;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.crypto-wallet-address {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.82rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.crypto-wallet-copy { margin-left: auto; }
+
+.crypto-wallet-add {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    color: var(--ink-soft);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.crypto-wallet-add:hover { border-color: var(--accent); color: var(--accent); }
+
+.crypto-empty { margin: 0; color: var(--muted); font-size: 0.86rem; }
+
+@media (max-width: 900px) {
+    .crypto-two-up { grid-template-columns: minmax(0, 1fr); }
+    .crypto-hero { grid-template-columns: minmax(0, 1fr); }
+    .crypto-hero-mark { display: none; }
+}
+
+@media (max-width: 600px) {
+    .crypto-page-shell { gap: 16px; padding-block: 14px 96px; }
+    .crypto-hero { padding: 20px; border-radius: 18px; }
+    .crypto-card { padding: 16px; border-radius: 16px; }
+    .crypto-price-grid { grid-template-columns: minmax(0, 1fr); }
+    .crypto-price { padding: 10px 12px; }
+    .crypto-hero-actions .button { flex: 1 1 auto; justify-content: center; }
+}

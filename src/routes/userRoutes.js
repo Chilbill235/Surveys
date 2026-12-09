@@ -28,6 +28,7 @@ const accountStatusService = require('../services/accountStatus');
 const { requireVerified } = require('../middlewares/requireVerified');
 const kycService = require('../services/kyc');
 const didit = require('../services/didit');
+const responsibleGaming = require('../services/responsibleGaming');
 
 /**
  * Middleware factory to enforce site feature flags.
@@ -736,6 +737,39 @@ router.get('/moderation/access', async (req, res) => {
         return sendDatabaseFailure(res, 'Moderation access error', error);
     }
 });
+
+/* ------------------------------------------------------------------
+   Responsible gambling: the player's own limits
+   ------------------------------------------------------------------ */
+
+router.get('/limits', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        return res.json(await responsibleGaming.getSnapshot(req.user.id));
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Limits Read Error', error);
+    }
+});
+
+router.put('/limits', async (req, res) => {
+    try {
+        const result = await responsibleGaming.saveLimits(req.user.id, req.body || {});
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Limits Save Error', error);
+    }
+});
+
+/** Refuses a deposit the player's own limit would not allow. */
+async function enforceDepositLimit(req, res, next) {
+    try {
+        const gate = await responsibleGaming.assertDepositAllowed(req.user.id, req.body?.amount);
+        if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
+        return next();
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Deposit Limit Check Error', error);
+    }
+}
 
 router.get('/account-settings', async (req, res) => {
     try {
@@ -1511,8 +1545,8 @@ router.get('/deposits', async (req, res) => {
 // string "addresses" as readily as a number, so registered after it this route was unreachable and
 // every request answered `{"error":"Deposit not found."}` with a 404 -- naming a deposit that did
 // not exist rather than the routing mistake that caused it.
-router.get('/deposits/addresses', paymentController.listDepositAddresses);
-router.get('/deposit-estimate', paymentController.depositEstimate);
+router.get('/deposits/addresses', requireVerified, paymentController.listDepositAddresses);
+router.get('/deposit-estimate', requireVerified, paymentController.depositEstimate);
 
 router.get('/deposits/:id', async (req, res) => {
     const depositId = String(req.params.id);
@@ -1743,7 +1777,31 @@ router.get('/history', async (req, res) => {
 router.get('/kyc', async (req, res) => {
     try {
         const status = await kycService.readStatus(req.user.id);
-        return res.json({ ...status, providerName: 'Didit', providerConfigured: didit.isConfigured() });
+        const provider = didit.availability();
+        const access = await roles.getRole(req.user.id);
+        if (access.isOwner) {
+            return res.json({
+                ...status,
+                status: 'verified',
+                isOwner: true,
+                ownerExempt: true,
+                providerName: provider.configured ? 'Didit' : 'Manual review',
+                providerConfigured: provider.configured,
+                providerAvailable: provider.configured,
+                providerCreditsBlocked: provider.creditsBlocked,
+                provider
+            });
+        }
+        return res.json({
+            ...status,
+            isOwner: false,
+            ownerExempt: false,
+            providerName: provider.configured ? 'Didit' : 'Manual review',
+            providerConfigured: provider.configured,
+            providerAvailable: provider.configured,
+            providerCreditsBlocked: provider.creditsBlocked,
+            provider
+        });
     } catch (error) {
         return sendDatabaseFailure(res, 'KYC Status Error', error);
     }
@@ -1784,7 +1842,7 @@ router.post('/kyc/didit/start', financialMutationLimit, async (req, res) => {
     try {
         const result = await didit.createSession(req.user.id, req, req.body?.visitorId);
         if (!result.ok) {
-            return res.status(result.statusCode || 500).json({ error: result.error, code: result.code });
+            return res.status(result.statusCode || 500).json({ error: result.error, code: result.code, fallback: result.fallback });
         }
         res.set('Cache-Control', 'no-store');
         return res.json(result);
@@ -1814,9 +1872,12 @@ router.post('/kyc/didit/refresh', financialMutationLimit, async (req, res) => {
     }
 });
 
+// These list supported assets, not addresses or destinations. Keeping them ungated lets the
+// existing page bootstrap finish without a thrown 403; the cashier itself is blocked before
+// any address request, and the money-moving routes remain behind `requireVerified`.
 router.get('/payment-options', paymentController.providerOptions);
 router.get('/withdrawal-options', payoutController.withdrawalOptions);
-router.post('/deposits', requireVerified, financialMutationLimit, checkSiteFeature('deposits'), paymentController.createDeposit);
+router.post('/deposits', requireVerified, financialMutationLimit, checkSiteFeature('deposits'), enforceDepositLimit, paymentController.createDeposit);
 router.post('/withdraw', requireVerified, financialMutationLimit, checkSiteFeature('withdrawals'), payoutController.requestWithdrawal);
 
 registerMethod(/^\/api\/user\/history\/?$/, ['GET']);
@@ -2267,6 +2328,38 @@ router.get('/owner/users', ownerService.requireOwner, async (req, res) => {
  * `sync` says why the provider side may be empty, because "no provider ids" otherwise looks
  * like a bug rather than a deployment that has not switched customer creation on.
  */
+// Both staff roles share the identity-review queue. `requireStaff` resolves a moderator only
+// after their own KYC is verified (see services/roles.js), so this is not a path for an
+// unverified moderator to approve themselves or anyone else.
+router.get('/staff/kyc', roles.requireStaff, async (req, res) => {
+    try {
+        const limit = Number(req.query.limit);
+        res.set('Cache-Control', 'no-store');
+        return res.json({
+            pending: await kycService.listPending(Number.isFinite(limit) ? limit : 50),
+            staff: req.staff
+        });
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Staff KYC Error', error);
+    }
+});
+
+router.post('/staff/kyc/:userId/review', roles.requireStaff, async (req, res) => {
+    try {
+        const decision = String(req.body?.decision || '').toLowerCase();
+        const result = await kycService.review(
+            Number(req.params.userId),
+            decision,
+            req.body?.reason,
+            req.user.id
+        );
+        if (!result.ok) return res.status(result.statusCode || 400).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Staff KYC Review Error', error);
+    }
+});
+
 router.get('/owner/kyc', ownerService.requireOwner, async (req, res) => {
     try {
         const limit = Number(req.query.limit);
@@ -2319,6 +2412,16 @@ router.post('/owner/users/:id/credit', ownerService.requireOwner, async (req, re
     }
 });
 
+router.patch('/owner/users/:id/role', ownerService.requireOwner, async (req, res) => {
+    try {
+        const result = await roles.setStoredRole(Number(req.params.id), req.body?.role);
+        if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+        return res.json(result);
+    } catch (error) {
+        return sendDatabaseFailure(res, 'Owner Update Role Error', error);
+    }
+});
+
 router.patch('/owner/users/:id/status', ownerService.requireOwner, async (req, res) => {
     try {
         const result = await accountStatusService.setUserAccountStatus(req.params.id, req.body?.status, req.body?.reason ?? null);
@@ -2357,7 +2460,10 @@ registerMethod(/^\/api\/user\/owner\/site-features\/[a-zA-Z0-9_-]+\/?$/, ['PATCH
 registerMethod(/^\/api\/user\/owner\/users\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/credit\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/status\/?$/, ['PATCH']);
+registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/role\/?$/, ['PATCH']);
 registerMethod(/^\/api\/user\/owner\/users\/\d{1,19}\/revoke-sessions\/?$/, ['POST']);
+registerMethod(/^\/api\/user\/staff\/kyc\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/staff\/kyc\/\d{1,19}\/review\/?$/, ['POST']);
 
 // ---------------------------------------------------------------------------
 // Casino games (provably fair, single-shot)
@@ -2369,6 +2475,8 @@ router.get('/casino/games', (req, res) => {
 
 router.post('/casino/play', requireVerified, async (req, res) => {
     try {
+        const gate = await responsibleGaming.assertWagerAllowed(req.user.id, req.body?.bet);
+        if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
         const result = await casinoService.playGame(req.user.id, {
             game: req.body?.game,
             bet: req.body?.bet,
@@ -2389,6 +2497,8 @@ router.post('/casino/play', requireVerified, async (req, res) => {
 // on the lane that hits. These endpoints are the round; the generic /casino/play is not.
 router.post('/casino/cross-road/start', requireVerified, async (req, res) => {
     try {
+        const gate = await responsibleGaming.assertWagerAllowed(req.user.id, req.body?.bet);
+        if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
         const result = await casinoService.startCrossRoad(req.user.id, {
             bet: req.body?.bet,
             mode: req.body?.mode,
@@ -2531,6 +2641,8 @@ router.get('/casino/bet/:betNumber', async (req, res) => {
 // result, which is written to `casino_bets` like every other game.
 router.post('/casino/blackjack/deal', requireVerified, async (req, res) => {
     try {
+        const gate = await responsibleGaming.assertWagerAllowed(req.user.id, req.body?.bet);
+        if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
         const result = await blackjackService.deal(req.user.id, {
             bet: req.body?.bet,
             clientSeed: req.body?.clientSeed,
@@ -2593,6 +2705,8 @@ router.get('/casino/auto-roulette', async (req, res) => {
 
 router.post('/casino/auto-roulette/bet', requireVerified, async (req, res) => {
     try {
+        const gate = await responsibleGaming.assertWagerAllowed(req.user.id, req.body?.amount);
+        if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
         const result = await autoRouletteService.placeBet(req.user.id, {
             amount: req.body?.amount,
             pick: req.body?.pick,
@@ -2756,6 +2870,28 @@ router.get('/stats', async (req, res) => {
         const rewardsShare = Number(levelInfo?.rewardsShare) || 10;
         const rakebackEarned = lifetimeWagered * 0.01 * (rewardsShare / 100);
 
+        // The money tracker on the player card: what has actually been deposited and what has
+        // actually been paid out. Deposits are read from the ledger's credited rows rather than
+        // the provider rows, so a pending (or failed) payment cannot inflate the figure; a
+        // withdrawal counts once its status is `paid`, not when it was requested.
+        const [depositsRes, withdrawalsRes] = await Promise.all([
+            pool.query(
+                `SELECT COALESCE(SUM(amount), 0) AS total
+                   FROM balance_transactions
+                  WHERE user_id = $1 AND transaction_type = 'deposit' AND amount > 0`,
+                [userId]
+            ),
+            pool.query(
+                `SELECT COALESCE(SUM(amount), 0) AS total
+                   FROM withdrawals
+                  WHERE user_id = $1 AND status = 'paid'`,
+                [userId]
+            )
+        ]);
+        const totalDeposited = Math.max(0, Number(depositsRes.rows[0]?.total) || 0);
+        const totalWithdrawn = Math.max(0, Number(withdrawalsRes.rows[0]?.total) || 0);
+        const totalProfit = Number(stats.total_profit) || 0;
+
         // Format by-game data
         const byGame = gameStatsRes.rows.map(row => ({
             game: row.game,
@@ -2773,10 +2909,17 @@ router.get('/stats', async (req, res) => {
             totalBets: parseInt(stats.total_bets) || 0,
             totalWagered: lifetimeWagered,
             highestWin: Number(stats.highest_win) || 0,
-            totalProfit: Number(stats.total_profit) || 0,
+            totalProfit,
             wins: parseInt(stats.wins) || 0,
             losses: parseInt(stats.losses) || 0,
-            rakebackEarned: rakebackEarned,
+            totalDeposited,
+            totalWithdrawn,
+            netDeposits: Math.round((totalDeposited - totalWithdrawn) * 100) / 100,
+            rakebackEarned,
+            // The card has always read `rakeback`; this endpoint only ever sent
+            // `rakebackEarned`, so the tile showed $0.00 for every account. Both names are
+            // returned so neither the card nor any other caller has to guess.
+            rakeback: rakebackEarned,
             byGame
         });
     } catch (error) {
@@ -3049,6 +3192,7 @@ registerMethod(/^\/api\/user\/stats\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/transactions\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/moderation\/access\/?$/, ['GET']);
 registerMethod(/^\/api\/user\/account-settings\/?$/, ['GET']);
+registerMethod(/^\/api\/user\/limits\/?$/, ['GET', 'PUT']);
 registerMethod(/^\/api\/user\/account-settings\/preferences\/?$/, ['PATCH']);
 registerMethod(/^\/api\/user\/account-settings\/2fa\/setup\/?$/, ['POST']);
 registerMethod(/^\/api\/user\/account-settings\/2fa\/enable\/?$/, ['POST']);

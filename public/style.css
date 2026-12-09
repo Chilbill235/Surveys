@@ -25991,17 +25991,10 @@ body[data-root-home] {
     --root-topbar-height: var(--header-h, 68px);
 }
 
-/* Expanded, the rail kept its 64px column with every icon hidden inside it: an
-   empty strip beside the menu whose only content was the button at its top, and
-   the quick icons people had just been using disappeared as the panel opened.
-   The rail is a map of the sections and the panel lists what is inside the one
-   picked, so both stay. */
+/* Expanded, the rail hands its links to the drawer and keeps only the pinned
+   close/reopen control. ui-refresh.css owns the fade and stagger; this only
+   aligns the pinned head with the header beside it. */
 @media (min-width: 1101px) {
-    body.site-sidebar-enabled.site-sidebar-expanded .site-sidebar-rail > :not(.site-sidebar-rail-head) {
-        visibility: visible;
-        pointer-events: auto;
-    }
-
     /* The pinned rail head kept its own 64px height while the header beside it is
        68px, leaving the head's bottom edge and the panel 4px below the header's. */
     body[data-root-home].site-sidebar-enabled.site-sidebar-expanded .site-sidebar-rail-head {
@@ -32877,4 +32870,40 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
+}
+
+/* ------------------------------------------------------------------
+   Footer on a phone
+   ------------------------------------------------------------------
+   The brand block, the link columns and the legal row share one left edge at every width.
+   The earlier centred treatment was applied below a breakpoint that most phones now sit
+   above, which left a centred brand above left-aligned columns -- the ragged edge that read
+   as the footer being out of alignment. */
+
+@media (max-width: 560px) {
+    .site-footer {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 22px 18px;
+        padding: 26px 0 40px;
+        text-align: left;
+    }
+    .site-footer-brand {
+        grid-column: 1 / -1;
+        text-align: left;
+        justify-items: start;
+    }
+    .site-footer-tagline { text-align: left; max-width: 100%; }
+    .site-footer .site-footer-group { justify-items: start; text-align: left; }
+    .site-footer-headed .site-footer-group-legal,
+    .site-footer .site-footer-group-legal {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+    }
+    .site-footer-group a { padding-block: 3px; }
+}
+
+@media (max-width: 380px) {
+    .site-footer { grid-template-columns: minmax(0, 1fr); }
 }

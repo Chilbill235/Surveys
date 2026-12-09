@@ -671,8 +671,11 @@ async function review(userId, decision, reason, reviewerId = null) {
 
 async function listPending(limit = 50) {
     const result = await pool.query(
-        `SELECT v.user_id, v.legal_name, v.country, v.document_type, v.document_last4,
-                v.risk_level, v.risk_flags, v.submitted_at, u.email, u.username
+        `SELECT v.user_id, v.legal_name, v.date_of_birth, v.country, v.country_name,
+                v.document_type, v.document_last4, v.risk_level, v.risk_flags,
+                v.attempts, v.provider, v.provider_status, v.submitted_at,
+                u.email, u.username, COALESCE(u.display_name, '') AS display_name,
+                u.account_status, u.role, u.kyc_verified_at
            FROM kyc_verifications v
            JOIN users u ON u.id = v.user_id
           WHERE v.status = 'pending'
@@ -680,7 +683,14 @@ async function listPending(limit = 50) {
           LIMIT $1`,
         [Math.min(200, Math.max(1, Number(limit) || 50))]
     );
-    return result.rows;
+    return result.rows.map((row) => {
+        let riskFlags = row.risk_flags;
+        if (typeof riskFlags === 'string') {
+            try { riskFlags = JSON.parse(riskFlags); } catch { riskFlags = []; }
+        }
+        if (!Array.isArray(riskFlags)) riskFlags = [];
+        return { ...row, risk_flags: riskFlags };
+    });
 }
 
 module.exports = {

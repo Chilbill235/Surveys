@@ -1952,6 +1952,16 @@ const profileState = {
     // Neither is ever editable from the client -- `username` is refused by a database trigger
     // (migration 035) -- so they are held only to be rendered.
     username: '',
+    // Player-card numbers. Written by `applyPlayerStats` from `/api/user/stats`, which is also
+    // what the live poll refreshes while the card is open.
+    totalBets: 0,
+    totalWagered: 0,
+    highestWin: 0,
+    rakeback: 0,
+    totalProfit: 0,
+    totalDeposited: 0,
+    totalWithdrawn: 0,
+    netDeposits: 0,
     referralCode: '',
     // The total earned through sharing this account's referral code. Read from the database
     // rather than hardcoded, so the panel shows whatever the server holds. See migration 036.
@@ -2147,6 +2157,7 @@ document.addEventListener('DOMContentLoaded', prefetchLinkedPages);
 
 if (mayUseThisPage) document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('account-button')?.addEventListener('click', handleAccountButton);
+    initAccountToolsSurface();
 
     // Prefetch the cashier catalogues on page load, not when the wallet opens. By the time a
     // reader clicks "Wallet", the deposit and withdrawal options are already in flight or cached,
@@ -4669,7 +4680,10 @@ function syncAccountControls() {
     // rather than the way out. Its visibility is decided in `paintAccountAvatar`, which is
     // the one place that knows whether the menu exists on this page.
     const accountButton = document.getElementById('account-button');
-    if (accountButton) accountButton.textContent = 'Connect account';
+    if (accountButton) {
+        accountButton.setAttribute('aria-label', 'Log in or create an account');
+        accountButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>Log in</span>';
+    }
     paintAccountAvatar();
 
     // The header's Wallet button, which is the one way into the wallet. It ships disabled so a
@@ -5050,7 +5064,8 @@ function normalizeAccountMenu() {
             danger: true,
             icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5M21 12H9"></path>'
         }
-    ];
+    ].filter((spec) => !(spec.id === 'account-menu-verify'
+        && (profileState.isOwner || profileState.kycStatus === 'verified')));
     const menuItems = itemSpecs.map((spec) => {
         let item = panel.querySelector(`#${spec.id}`);
         // The markup ships several of these as buttons from when they only opened a dialog.
@@ -5401,6 +5416,7 @@ async function loadProfile() {
         profileState.referralCode = result.referralCode || '';
         profileState.referralEarnings = Number(result.referralEarnings ?? 0);
         profileState.isOwner = Boolean(result.isOwner);
+        profileState.kycStatus = String(result.kycStatus || 'unverified');
         profileState.isModerator = Boolean(result.isModerator);
         profileState.isStaff = Boolean(result.isStaff);
         profileState.role = result.role || result.accountStatus || 'member';
@@ -5421,13 +5437,7 @@ async function loadProfile() {
         // --- NEW: Fetch player stats for PLAYER modal ---
         try {
             const stats = await requestJson('/api/user/stats', { headers: authHeaders(), cache: 'no-store' });
-            if (stats && typeof stats === 'object') {
-                profileState.totalBets = Number(stats.totalBets ?? 0);
-                profileState.totalWagered = Number(stats.totalWagered ?? 0);
-                profileState.highestWin = Number(stats.highestWin ?? 0);
-                profileState.rakeback = Number(stats.rakeback ?? 0);
-                if (stats.joinedAt) profileState.joinedAt = stats.joinedAt;
-            }
+            if (stats && typeof stats === 'object') applyPlayerStats(stats);
         } catch (statsError) {
             console.debug('Could not load player stats:', statsError.message);
         }
@@ -8711,6 +8721,7 @@ const ACCOUNT_TABS = [
     { name: 'settings', label: 'Settings', path: '/account/settings' },
     { name: 'history', label: 'History', path: '/account/history' },
     { name: 'rewards', label: 'Rewards', path: '/account/rewards' },
+    { name: 'limits', label: 'Limits', path: '/account/limits' },
     // Staff only. The button ships hidden and is revealed after the server reports the role;
     // keeping it in this list means the tab/panel agreement check still covers it.
     { name: 'moderation', label: 'Moderation', path: '/account/moderation' }
@@ -8787,6 +8798,8 @@ const ACCOUNT_TAB_HASHES = {
     // The rewards section used to be an anchor at the bottom of the account page. Old links
     // and bookmarks still point at `#rewards`, and they now open the tab instead of scrolling.
     rewards: 'rewards',
+    limits: 'limits',
+    responsible: 'limits',
     moderation: 'moderation',
     staff: 'moderation',
     support: 'moderation',
@@ -8992,6 +9005,13 @@ function syncOwnerVisibility() {
     const isOwner = Boolean(profileState.isOwner && getSessionToken());
     const ownerBadge = document.getElementById('account-owner-badge');
     if (ownerBadge) ownerBadge.hidden = !isOwner;
+    // The owner never completes a player identity check, so the row that sends players to
+    // /verify is not an action the owner needs. Hiding it here also covers markup that was
+    // painted before the role arrived.
+    // Verified players have finished the check, so the row that sends them to /verify is no
+    // longer an action they need. It comes back if the status is ever reset to unverified.
+    const verifyItem = document.getElementById('account-menu-verify');
+    if (verifyItem) verifyItem.hidden = isOwner || profileState.kycStatus === 'verified';
 }
 
 /** The moderation tab is a permission, not a preference: reveal it only for staff. */
@@ -9006,6 +9026,282 @@ function syncStaffVisibility() {
     if (isStaff) {
         window.dispatchEvent(new CustomEvent('hoodbits:staffAccess', { detail: profileState.role || 'moderator' }));
     }
+}
+
+// ========================================================================
+// Responsible gambling limits
+// ========================================================================
+
+let limitsSnapshot = null;
+let limitsSessionTimer = null;
+
+function limitsMoney(value) {
+    const n = Number(value);
+    return Number.isFinite(n)
+        ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : '$0.00';
+}
+
+/** How much of a limit is used, capped at 100, or 0 when no limit is set. */
+function limitsPercent(used, limit) {
+    if (!Number.isFinite(limit) || limit <= 0) return 0;
+    return Math.max(0, Math.min(100, (Number(used) || 0) / limit * 100));
+}
+
+function paintLimitsBar(id, used, limit) {
+    const bar = document.getElementById(id);
+    if (!bar) return;
+    const pct = limitsPercent(used, limit);
+    const fill = bar.querySelector('span');
+    if (fill) fill.style.width = `${pct}%`;
+    bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+    bar.classList.toggle('is-warning', pct >= 80 && pct < 100);
+    bar.classList.toggle('is-full', pct >= 100);
+}
+
+function paintLimits(snapshot) {
+    limitsSnapshot = snapshot || null;
+    const limits = snapshot?.limits || {};
+    const usage = snapshot?.usage || {};
+    const deposits = usage.deposits || { today: 0, week: 0 };
+    const wagers = usage.wagers || { today: 0, week: 0 };
+
+    const set = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+    const fill = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value == null ? '' : String(value);
+    };
+
+    fill('limits-daily-deposit', limits.dailyDeposit);
+    fill('limits-weekly-deposit', limits.weeklyDeposit);
+    fill('limits-daily-wager', limits.dailyWager);
+    fill('limits-weekly-wager', limits.weeklyWager);
+    fill('limits-session', limits.sessionMinutes);
+
+    set('limits-deposit-today', `${limitsMoney(deposits.today)}${limits.dailyDeposit ? ` of ${limitsMoney(limits.dailyDeposit)}` : ' today'}`);
+    set('limits-deposit-week', `${limitsMoney(deposits.week)}${limits.weeklyDeposit ? ` of ${limitsMoney(limits.weeklyDeposit)}` : ' this week'}`);
+    set('limits-wager-today', `${limitsMoney(wagers.today)}${limits.dailyWager ? ` of ${limitsMoney(limits.dailyWager)}` : ' today'}`);
+    set('limits-wager-week', `${limitsMoney(wagers.week)}${limits.weeklyWager ? ` of ${limitsMoney(limits.weeklyWager)}` : ' this week'}`);
+
+    paintLimitsBar('limits-deposit-today-bar', deposits.today, limits.dailyDeposit);
+    paintLimitsBar('limits-deposit-week-bar', deposits.week, limits.weeklyDeposit);
+    paintLimitsBar('limits-wager-today-bar', wagers.today, limits.dailyWager);
+    paintLimitsBar('limits-wager-week-bar', wagers.week, limits.weeklyWager);
+
+    const banner = document.getElementById('limits-break-banner');
+    if (banner) {
+        const exclusion = snapshot?.selfExclusion;
+        banner.hidden = !exclusion?.active;
+        if (exclusion?.active) {
+            const until = new Date(exclusion.until);
+            banner.innerHTML = `<strong>Play is paused</strong><span>Deposits and bets stay blocked until ${until.toLocaleString()}. This cannot be shortened.</span>`;
+        }
+    }
+
+    startLimitsSessionReminder(limits.sessionMinutes);
+}
+
+function startLimitsSessionReminder(minutes) {
+    if (limitsSessionTimer) {
+        window.clearInterval(limitsSessionTimer);
+        limitsSessionTimer = null;
+    }
+    const every = Number(minutes);
+    if (!Number.isFinite(every) || every < 1) return;
+    limitsSessionTimer = window.setInterval(() => {
+        if (document.hidden) return;
+        if (typeof window.showToast === 'function') {
+            window.showToast('Session reminder', `You have been playing for ${every >= 60 ? `${Math.round(every / 60)} hour(s)` : `${every} minutes`}. Take a break whenever you like.`, { tone: 'info' });
+        }
+    }, every * 60 * 1000);
+}
+
+async function loadLimits() {
+    if (!getSessionToken() || !document.getElementById('account-panel-limits')) return;
+    try {
+        const snapshot = await requestJson('/api/user/limits', { headers: authHeaders(), cache: 'no-store' });
+        paintLimits(snapshot);
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+        setSettingsStatus('limits-status', 'Limits could not be loaded. Try refreshing.', 'error');
+    }
+}
+
+async function saveLimits() {
+    const button = document.getElementById('limits-save');
+    const read = (id) => {
+        const raw = document.getElementById(id)?.value;
+        return raw === '' || raw == null ? null : Number(raw);
+    };
+    const payload = {
+        dailyDeposit: read('limits-daily-deposit'),
+        weeklyDeposit: read('limits-weekly-deposit'),
+        dailyWager: read('limits-daily-wager'),
+        weeklyWager: read('limits-weekly-wager'),
+        sessionMinutes: read('limits-session')
+    };
+    for (const [key, value] of Object.entries(payload)) {
+        if (value != null && (!Number.isFinite(value) || value < 1)) {
+            setSettingsStatus('limits-status', 'Limits must be a positive number, or empty for no limit.', 'error');
+            return;
+        }
+    }
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Saving…';
+    }
+    try {
+        const snapshot = await requestJson('/api/user/limits', {
+            method: 'PUT',
+            headers: settingsHeaders(),
+            body: JSON.stringify(payload)
+        });
+        paintLimits(snapshot);
+        setSettingsStatus('limits-status', 'Limits saved. Lower limits apply immediately.', 'success');
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+        setSettingsStatus('limits-status', error?.message || 'Could not save your limits.', 'error');
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Save limits';
+        }
+    }
+}
+
+async function pausePlay(hours) {
+    try {
+        const snapshot = await requestJson('/api/user/limits', {
+            method: 'PUT',
+            headers: settingsHeaders(),
+            body: JSON.stringify({ exclusionHours: hours })
+        });
+        paintLimits(snapshot);
+        setSettingsStatus('limits-status', `Play paused. Deposits and bets are blocked until ${new Date(snapshot.selfExclusion.until).toLocaleString()}.`, 'success');
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+        setSettingsStatus('limits-status', error?.message || 'Could not start the pause.', 'error');
+    }
+}
+
+function initLimitsPanel() {
+    const panel = document.getElementById('account-panel-limits');
+    if (!panel) return;
+    document.getElementById('limits-save')?.addEventListener('click', saveLimits);
+    panel.addEventListener('click', (event) => {
+        const breakButton = event.target.closest('[data-limits-break]');
+        if (!breakButton) return;
+        const hours = Number(breakButton.dataset.limitsBreak);
+        if (!Number.isFinite(hours) || hours < 1) return;
+        const days = hours >= 24 ? `${Math.round(hours / 24)} day(s)` : `${hours} hour(s)`;
+        if (window.confirm(`Pause deposits and bets for ${days}? This cannot be shortened once it starts.`)) {
+            pausePlay(hours);
+        }
+    });
+    loadLimits();
+}
+
+// ========================================================================
+// Casino tools on the History tab
+// ========================================================================
+
+let casinoToolsLoaded = false;
+
+function casinoToolsMoney(value) {
+    return limitsMoney(value);
+}
+
+async function loadCasinoToolStats() {
+    try {
+        const stats = await requestJson('/api/user/casino/stats', { headers: authHeaders(), cache: 'no-store' });
+        const set = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+        set('account-stat-bets', Number(stats.bets || 0).toLocaleString('en-US'));
+        set('account-stat-wagered', casinoToolsMoney(stats.wagered));
+        set('account-stat-rtp', `${Number(stats.rtp || 0).toFixed(2)}%`);
+        set('account-stat-biggest', casinoToolsMoney(stats.biggestWin));
+        set('account-stat-multiplier', `${Number(stats.bestMultiplier || 0).toFixed(2)}x`);
+        set('account-stat-favourite', stats.favouriteGame || '—');
+    } catch (error) {
+        if (handleUnauthorized(error)) return;
+    }
+}
+
+async function loadCasinoToolFeed(kind) {
+    const host = document.getElementById(kind === 'hot' ? 'account-tools-hot-list' : 'account-tools-wins-list');
+    if (!host) return;
+    host.innerHTML = '<p class="st-empty">Loading…</p>';
+    try {
+        if (kind === 'hot') {
+            const data = await requestJson('/api/casino/hot-games', { cache: 'no-store' });
+            const games = Array.isArray(data.games) ? data.games : [];
+            host.innerHTML = games.length
+                ? games.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(entry.game)}</span><strong>${casinoToolsMoney(entry.volume)}</strong><small>${Number(entry.bets || 0)} bets</small></div>`).join('')
+                : '<p class="st-empty">No games have been played yet.</p>';
+        } else {
+            const data = await requestJson('/api/casino/big-wins', { cache: 'no-store' });
+            const wins = Array.isArray(data.wins) ? data.wins : [];
+            host.innerHTML = wins.length
+                ? wins.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(entry.player)} · ${escapeHtml(entry.game)}</span><strong>${casinoToolsMoney(entry.payout)}</strong><small>${Number(entry.multiplier || 0).toFixed(2)}x</small></div>`).join('')
+                : '<p class="st-empty">No big wins in the last day.</p>';
+        }
+    } catch {
+        host.innerHTML = '<p class="st-empty">Could not load this feed right now.</p>';
+    }
+}
+
+async function exportCasinoBets() {
+    if (!getSessionToken()) {
+        window.location.assign('/identity/u/login');
+        return;
+    }
+    try {
+        const response = await fetch('/api/user/casino/export', { headers: authHeaders() });
+        if (!response.ok) throw new Error('Export failed.');
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'hoodbits-bets.csv';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+        if (typeof window.showToast === 'function') window.showToast('Export failed', 'Could not build the file right now.', { tone: 'error' });
+    }
+}
+
+function initCasinoTools() {
+    if (casinoToolsLoaded) return;
+    const panel = document.getElementById('account-panel-history');
+    if (!panel) return;
+    casinoToolsLoaded = true;
+    document.getElementById('account-tools-stats-refresh')?.addEventListener('click', loadCasinoToolStats);
+    document.getElementById('account-tools-hot')?.addEventListener('click', (event) => {
+        event.target.textContent = 'Refresh';
+        loadCasinoToolFeed('hot');
+    });
+    document.getElementById('account-tools-wins')?.addEventListener('click', (event) => {
+        event.target.textContent = 'Refresh';
+        loadCasinoToolFeed('wins');
+    });
+    document.getElementById('account-tools-export')?.addEventListener('click', exportCasinoBets);
+    loadCasinoToolStats();
+}
+
+function initAccountToolsSurface() {
+    initLimitsPanel();
+    if (!document.getElementById('account-panel-history')?.hidden) initCasinoTools();
+    window.addEventListener('hoodbits:accountTab', (event) => {
+        if (event.detail === 'limits') loadLimits();
+        if (event.detail === 'history') initCasinoTools();
+    });
 }
 
 // ========================================================================
@@ -11197,6 +11493,39 @@ function openWallet(target, options = {}) {
 
 /* ------------------------------------------------------------------- cashier */
 
+/**
+ * The cashier is the first place a deposit address or withdrawal destination could be
+ * painted. The server already refuses the money movement, but the page should never show
+ * an address to an unverified player and then explain the refusal afterwards. This check
+ * runs before the dialog is revealed or any address request is made.
+ */
+async function ensureVerifiedForCashier() {
+    const token = getSessionToken();
+    if (!token) return false;
+    try {
+        const response = await fetch('/api/user/kyc', {
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if (!response.ok) return true; // Let the normal session/error paths explain a failed read.
+        const data = await response.json();
+        if (data.status === 'verified') return true;
+        if (window.HoodbitsKyc?.prompt) {
+            window.HoodbitsKyc.prompt(data.status || 'unverified');
+        } else {
+            window.location.assign('/verify');
+        }
+        if (typeof showToast === 'function') {
+            showToast('Verification required', 'Verify your identity before using the cashier.', { tone: 'info' });
+        }
+        return false;
+    } catch {
+        // A network error must not hide a legitimate cashier forever; the server still gates it.
+        return true;
+    }
+}
+
 /** Opens the unified cashier dialog with the specified tab. */
 async function openCashier(target, options = {}) {
     if (!getSessionToken()) {
@@ -11214,6 +11543,9 @@ async function openCashier(target, options = {}) {
     // Refresh account status live so a frozen/banned account is gated without a reload.
     await initAccountStatus();
     applyAccountStatusGating();
+    if (target === 'deposit' || target === 'withdraw') {
+        if (!(await ensureVerifiedForCashier())) return;
+    }
     const cashierDialog = document.getElementById('cashier-dialog');
     if (!cashierDialog) return;
     ensureWalletDepositUI();
@@ -11797,6 +12129,10 @@ async function syncCashierLinkedWallet() {
                 headers: authHeaders(),
                 cache: 'no-store'
             });
+            // Publish the read before painting from it. The withdrawal picker reads
+            // `accountSettingsState`, and a local copy that never landed there is why the
+            // chips could stay empty until the Settings tab was opened.
+            accountSettingsState = { ...(accountSettingsState || {}), ...settings };
         } catch {
             return;
         }
@@ -11812,6 +12148,45 @@ async function syncCashierLinkedWallet() {
         && (!cashierWalletState.address
             || cashierWalletState.address.toLowerCase() === cashierWalletState.linkedAddress.toLowerCase());
     syncWalletDepositUi();
+    // The withdrawal picker reads the same account list. Repainting it here is what makes a
+    // wallet linked in Settings appear -- and a removed one disappear -- without reopening the
+    // cashier, and it is what lets an empty destination be prefilled once the list arrives.
+    paintWithdrawalWalletChips();
+    autoFillWithdrawalAddress();
+}
+
+function cashierLinkedWallets() {
+    const accounts = Array.isArray(accountSettingsState?.linkedAccounts) ? accountSettingsState.linkedAccounts : [];
+    return accounts
+        .filter((account) => account.provider === 'wallet' && String(account.label || '').trim())
+        .map((account) => ({
+            address: String(account.label).trim(),
+            chain: String(account.chain || 'evm').toLowerCase() === 'solana' ? 'solana' : 'evm'
+        }));
+}
+
+function isLinkedWalletAddress(address) {
+    const value = String(address || '').toLowerCase();
+    return Boolean(value) && cashierLinkedWallets().some((wallet) => wallet.address.toLowerCase() === value);
+}
+
+/** The chain a withdrawal destination needs, or null when neither linked chain fits. */
+function withdrawalWalletChain() {
+    const network = String(cashierWithdrawState?.network || '').toLowerCase();
+    const asset = String(cashierWithdrawState?.asset || '').toUpperCase();
+    if (network.includes('sol') || asset === 'SOL') return 'solana';
+    if (asset === 'BTC' || asset === 'LTC' || asset === 'BCH' || asset === 'DOGE'
+        || asset === 'XRP' || asset === 'TRX' || asset === 'TON' || asset === 'XLM'
+        || network.includes('trc')) {
+        return null;
+    }
+    if (network.includes('erc') || network.includes('bep') || network.includes('bsc')
+        || network.includes('polygon') || network.includes('matic') || network.includes('base')
+        || network.includes('arb') || network.includes('optimism') || network.includes('avax')
+        || ['ETH', 'BNB', 'POL', 'MATIC', 'AVAX', 'USDT', 'USDC'].includes(asset)) {
+        return 'evm';
+    }
+    return null;
 }
 
 function ensureWithdrawalWalletShortcut() {
@@ -11823,6 +12198,10 @@ function ensureWithdrawalWalletShortcut() {
     row.id = 'cashier-withdraw-wallet';
     row.className = 'cashier-withdraw-wallet';
     row.innerHTML = `
+        <div class="cashier-withdraw-wallets" id="cashier-withdraw-wallets" hidden>
+            <span class="cashier-withdraw-wallets-label">Linked wallets</span>
+            <div class="cashier-withdraw-wallet-chips" id="cashier-withdraw-wallet-chips"></div>
+        </div>
         <button type="button" class="cashier-withdraw-wallet-btn" id="cashier-withdraw-use-wallet">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v1h-7.5a3.5 3.5 0 0 0 0 7H20v2a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M21 10v4h-6.5a2 2 0 0 1 0-4H21Z"/></svg>
             <span data-wallet-shortcut-label>Use connected wallet</span>
@@ -11831,7 +12210,93 @@ function ensureWithdrawalWalletShortcut() {
     if (anchor) anchor.after(row);
     else form.append(row);
     document.getElementById('cashier-withdraw-use-wallet')?.addEventListener('click', useConnectedWalletForWithdrawal);
+    document.getElementById('cashier-withdraw-wallet-chips')?.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-wallet-address]');
+        if (!chip) return;
+        fillWithdrawalAddress(chip.dataset.walletAddress, chip.dataset.walletChain);
+    });
+    // A network change can change which linked chain applies, so the prefilled destination is
+    // recalculated. A typed address is left alone (`autoFillWithdrawalAddress` checks that).
+    document.getElementById('cashier-withdraw-network')?.addEventListener('change', () => {
+        window.setTimeout(autoFillWithdrawalAddress, 0);
+    });
+    document.getElementById('cashier-withdraw-address')?.addEventListener('input', (event) => {
+        const field = event.target;
+        if (field.dataset.autofilled === 'true' && field.value !== field.dataset.autofilledAddress) {
+            field.dataset.autofilled = 'false';
+        }
+    });
     syncWithdrawalWalletShortcut();
+}
+
+/** Fills the destination field from a linked wallet and repaints the field's validation. */
+function fillWithdrawalAddress(address, chain) {
+    const input = document.getElementById('cashier-withdraw-address');
+    if (!input || !address) return;
+    input.value = address;
+    input.dataset.autofilled = 'true';
+    input.dataset.autofilledAddress = address;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const chip of document.querySelectorAll('#cashier-withdraw-wallet-chips [data-wallet-address]')) {
+        chip.classList.toggle('is-active', chip.dataset.walletAddress === address);
+    }
+    setWithdrawalWalletStatus(`Filled from your linked ${chain === 'solana' ? 'Solana' : 'EVM'} wallet.`, 'success');
+}
+
+/**
+ * Paints every linked wallet, not just the first one.
+ *
+ * The old picker read one address off the connected browser wallet, so an account with an EVM
+ * and a Solana address saw one of them and a destination that was not on the account at all.
+ * The chips are the account's own list; the connected-wallet button stays as a separate action
+ * and only claims an address it can see on the account.
+ */
+function paintWithdrawalWalletChips() {
+    const wrap = document.getElementById('cashier-withdraw-wallets');
+    const host = document.getElementById('cashier-withdraw-wallet-chips');
+    if (!wrap || !host) return;
+    const wallets = cashierLinkedWallets();
+    wrap.hidden = wallets.length === 0;
+    if (!wallets.length) { host.replaceChildren(); return; }
+    const current = String(document.getElementById('cashier-withdraw-address')?.value || '').trim();
+    host.innerHTML = wallets.map((wallet) => `
+        <button type="button" class="cashier-withdraw-wallet-chip${wallet.address === current ? ' is-active' : ''}"
+                data-wallet-address="${escapeHtml(wallet.address)}" data-wallet-chain="${wallet.chain}"
+                title="${escapeHtml(wallet.address)}">
+            <small>${wallet.chain === 'solana' ? 'Solana' : 'EVM'}</small>
+            <span>${escapeHtml(wallet.address.length > 18 ? `${wallet.address.slice(0, 8)}…${wallet.address.slice(-6)}` : wallet.address)}</span>
+        </button>`).join('');
+}
+
+/**
+ * The first linked wallet for the selected network, used to prefill an empty destination.
+ * Only runs on an empty field or one this code filled before, so a typed address is never
+ * overwritten.
+ */
+function autoFillWithdrawalAddress() {
+    const input = document.getElementById('cashier-withdraw-address');
+    if (!input) return;
+    const chain = withdrawalWalletChain();
+    const wallets = cashierLinkedWallets();
+    paintWithdrawalWalletChips();
+    if (!chain) return;
+    const typed = String(input.value || '').trim();
+    const wasAutofilled = input.dataset.autofilled === 'true';
+    if (typed && !wasAutofilled) return;
+    const match = wallets.find((wallet) => wallet.chain === chain);
+    if (!match) {
+        // An address this code filled for another network must not stay behind after a
+        // network change: an EVM address in a Solana field is a guaranteed failed payout.
+        if (wasAutofilled) {
+            input.value = '';
+            input.dataset.autofilled = 'false';
+            input.dataset.autofilledAddress = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        return;
+    }
+    if (typed === match.address) return;
+    fillWithdrawalAddress(match.address, match.chain);
 }
 
 function setWithdrawalWalletStatus(text, tone = '', withLinks = false) {
@@ -11860,6 +12325,7 @@ function setWithdrawalWalletStatus(text, tone = '', withLinks = false) {
 }
 
 function syncWithdrawalWalletShortcut() {
+    paintWithdrawalWalletChips();
     const button = document.getElementById('cashier-withdraw-use-wallet');
     if (!button) return;
     const network = String(cashierWithdrawState.network || '').toLowerCase();
@@ -11879,9 +12345,12 @@ function syncWithdrawalWalletShortcut() {
     }
     button.disabled = false;
     if (label) {
-        label.textContent = cashierWalletState.address
-            ? `Use ${walletAddressLabel(cashierWalletState.address)}`
-            : 'Use connected wallet';
+                    // Only name an address that is actually on the account. A browser extension can be
+            // connected to any wallet at all, and printing "Use 0x…" for one the account never
+            // linked is how an unlinked destination looked like a saved one.
+            label.textContent = cashierWalletState.address && isLinkedWalletAddress(cashierWalletState.address)
+                ? `Use linked ${walletAddressLabel(cashierWalletState.address)}`
+                : 'Use connected wallet';
     }
     const status = document.getElementById('cashier-withdraw-wallet-status');
     if (status && status.classList.contains('is-error')) setWithdrawalWalletStatus('');
@@ -11899,6 +12368,14 @@ async function useConnectedWalletForWithdrawal() {
     const label = button?.querySelector('[data-wallet-shortcut-label]');
     const previous = label?.textContent;
     if (button) button.disabled = true;
+    // The button below the chips is a connected-wallet action, but a connected address that
+    // is not linked must not be written into a withdrawal field as if it were saved.
+    if (cashierWalletState.address && cashierLinkedWallets().length > 0
+        && !isLinkedWalletAddress(cashierWalletState.address)) {
+        setWithdrawalWalletStatus('That wallet is connected to this browser but is not linked to your account. Pick one of the linked wallets above, or link it in Settings first.', 'error');
+        if (button) button.disabled = false;
+        return;
+    }
     if (label) label.textContent = 'Connecting…';
     try {
         let address = cashierWalletState.address;
@@ -11907,12 +12384,16 @@ async function useConnectedWalletForWithdrawal() {
             address = Array.isArray(accounts) ? accounts[0] : '';
         }
         if (!address) throw new Error('The wallet did not return an account.');
+        if (cashierLinkedWallets().length > 0 && !isLinkedWalletAddress(address)) {
+            throw new Error('That wallet is not linked to your account. Pick a linked wallet above, or link it in Settings first.');
+        }
         cashierWalletState.provider = provider;
         cashierWalletState.address = address;
         cashierWalletState.chainId = await provider.request({ method: 'eth_chainId' }).catch(() => cashierWalletState.chainId);
         bindWalletListeners();
         paintWalletAccount();
         input.value = address;
+        input.dataset.autofilled = 'false';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         if (label) label.textContent = `Use ${walletAddressLabel(address)}`;
         setWithdrawalWalletStatus('Address filled from your connected wallet.', 'success');
@@ -13517,6 +13998,7 @@ async function loadCashierWithdrawalOptions() {
         syncNetworks(cashierWithdrawState.asset);
 
         paintCashierWithdrawLimits();
+        autoFillWithdrawalAddress();
 
         // Form submit
         const form = document.getElementById('cashier-withdraw-form');
@@ -16946,13 +17428,7 @@ async function fetchPlayerStats() {
             cache: 'no-store'
         });
 
-        if (data && typeof data === 'object') {
-            profileState.totalBets = Number(data.totalBets ?? 0);
-            profileState.totalWagered = Number(data.totalWagered ?? 0);
-            profileState.highestWin = Number(data.highestWin ?? 0);
-            profileState.rakeback = Number(data.rakeback ?? 0);
-            if (data.joinedAt) profileState.joinedAt = data.joinedAt;
-        }
+        if (data && typeof data === 'object') applyPlayerStats(data);
     } catch (error) {
         console.warn('[PlayerModal] Failed to fetch player stats:', error);
         // Keep existing values (zeros) on error
@@ -17242,13 +17718,7 @@ async function fetchPlayerStats() {
             cache: 'no-store'
         });
 
-        if (data && typeof data === 'object') {
-            profileState.totalBets = Number(data.totalBets ?? 0);
-            profileState.totalWagered = Number(data.totalWagered ?? 0);
-            profileState.highestWin = Number(data.highestWin ?? 0);
-            profileState.rakeback = Number(data.rakeback ?? 0);
-            if (data.joinedAt) profileState.joinedAt = data.joinedAt;
-        }
+        if (data && typeof data === 'object') applyPlayerStats(data);
     } catch (error) {
         console.warn('[PlayerModal] Failed to fetch player stats:', error);
         // Keep existing values (zeros) on error
@@ -17437,13 +17907,7 @@ async function fetchPlayerStats() {
             cache: 'no-store'
         });
 
-        if (data && typeof data === 'object') {
-            profileState.totalBets = Number(data.totalBets ?? 0);
-            profileState.totalWagered = Number(data.totalWagered ?? 0);
-            profileState.highestWin = Number(data.highestWin ?? 0);
-            profileState.rakeback = Number(data.rakeback ?? 0);
-            if (data.joinedAt) profileState.joinedAt = data.joinedAt;
-        }
+        if (data && typeof data === 'object') applyPlayerStats(data);
     } catch (error) {
         console.warn('[PlayerModal] Failed to fetch player stats:', error);
         // Keep existing values (zeros) on error

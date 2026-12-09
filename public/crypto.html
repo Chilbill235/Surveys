@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#131c4a" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#2449d8" media="(prefers-color-scheme: light)">
+    <meta name="description" content="Live crypto prices, a USD converter, and your linked wallets in one place on Hoodbits.">
+    <title>Crypto | Hoodbits</title>
+    <link rel="stylesheet" href="/style.css?v=20261209-11">
+    <link rel="stylesheet" href="/crypto-page.css?v=20261209-11">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
+    <link rel="icon" href="/favicon.ico?v=20261209-11" sizes="any">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <script src="/clock.js?v=20261209-11" defer></script>
+    <script src="/session-gate.js" defer></script>
+    <script src="/sounds.js" defer></script>
+    <script src="/currency-select.js" defer></script>
+    <script src="/crypto-icons.js" defer></script>
+    <script src="/dark-select.js" defer></script>
+    <script src="/cashier-modal.js" defer></script>
+    <script src="/app.js?v=20261209-11" defer></script>
+    <script src="/site-sidebar.js?v=20261209-11" defer></script>
+    <script src="/crypto-page.js?v=20261209-11" defer></script>
+    <script src="/helpdesk.js?v=20261209-11" defer></script>
+    <script src="/contact.js" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
+</head>
+<body class="has-action-bar" data-page="crypto">
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+    <header class="topbar">
+        <a class="brand" href="/casino/originals" aria-label="Hoodbits home">
+            <svg class="brand-mark" viewBox="0 0 120 120" role="img" aria-label="Hoodbits" width="36" height="36"><defs><linearGradient id="hb-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient><radialGradient id="hb-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#34d399" stop-opacity="0.4"/><stop offset="1" stop-color="#059669" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#hb-glow)"/><rect x="12" y="12" width="96" height="96" rx="24" fill="url(#hb-grad)" stroke="#064e3b" stroke-width="2"/><rect x="16" y="16" width="88" height="88" rx="20" fill="none" stroke="#6ee7b7" stroke-width="1" opacity="0.3"/><text x="60" y="72" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text><circle cx="30" cy="30" r="4" fill="#fef3c7" opacity="0.9"/><circle cx="90" cy="90" r="3" fill="#fef3c7" opacity="0.7"/><circle cx="90" cy="30" r="3" fill="#a7f3d0" opacity="0.8"/><circle cx="30" cy="90" r="2" fill="#a7f3d0" opacity="0.6"/></svg>
+            <span>hood<span class="brand-light">bits</span><span class="brand-tm" aria-hidden="true">&#8482;</span></span>
+        </a>
+
+        <div class="account-tools">
+            <svg class="account-avatar" id="account-avatar" viewBox="0 0 120 120" width="34" height="34" hidden aria-hidden="true"><defs><linearGradient id="hb-grad-sm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-sm)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+            <div class="account-menu" id="account-menu" hidden>
+                <button type="button" class="account-menu-trigger" id="account-menu-trigger"
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-panel">
+                    <svg class="account-menu-avatar" id="account-menu-avatar" viewBox="0 0 120 120" width="38" height="38" aria-hidden="true"><defs><linearGradient id="hb-grad-md" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-md)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+                    <span class="account-menu-identity">
+                        <span class="account-menu-name" id="account-menu-name">Your account</span>
+                        <span class="account-menu-email" id="account-menu-email"></span>
+                        <span class="account-menu-trigger-level" id="account-menu-trigger-level" hidden></span>
+                    </span>
+                    <span class="account-menu-caret" aria-hidden="true"></span>
+                </button>
+                <div class="account-menu-panel" id="account-menu-panel" role="menu" aria-labelledby="account-menu-name" hidden>
+                    <div class="account-menu-header">
+                        <div class="account-menu-header-top">
+                            <div class="account-menu-avatar-wrap">
+                                <svg class="account-menu-avatar-lg" id="account-menu-avatar-lg" viewBox="0 0 120 120" width="48" height="48" aria-hidden="true"><defs><linearGradient id="hb-grad-lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="0.5" stop-color="#10b981"/><stop offset="1" stop-color="#059669"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="24" fill="url(#hb-grad-lg)" stroke="#064e3b" stroke-width="1.5"/><text x="60" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900" fill="#04130d" text-anchor="middle" letter-spacing="-0.05em">HB</text></svg>
+                                <span class="account-menu-tier-badge" id="account-menu-tier-badge" hidden></span>
+                            </div>
+                            <div class="account-menu-header-text">
+                                <p class="account-menu-header-name" id="account-menu-header-name">Your account</p>
+                                <p class="account-menu-header-email" id="account-menu-header-email"></p>
+                            </div>
+                        </div>
+                        <div class="account-menu-level-card" id="account-menu-level-card" hidden>
+                            <div class="account-menu-level-heading">
+                                <div class="account-menu-level-identity">
+                                    <strong class="account-menu-level-title" id="account-menu-level-title">Level —</strong>
+                                    <span class="account-menu-level-tier" id="account-menu-level-tier"></span>
+                                </div>
+                                <span class="account-menu-level-xp" id="account-menu-level-xp">— XP</span>
+                            </div>
+                            <div class="account-menu-level-progress-labels">
+                                <span id="account-menu-level-current-label">Level —</span>
+                                <span id="account-menu-level-next-label">Level —</span>
+                            </div>
+                            <div class="account-menu-level-bar" id="account-menu-level-bar" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="account-menu-level-fill" id="account-menu-level-fill"></div>
+                            </div>
+                            <div class="account-menu-level-meta">
+                                <span id="account-menu-level-progress-copy">— / — XP</span>
+                                <span id="account-menu-level-progress-percent">—% complete</span>
+                            </div>
+                            <a class="account-menu-item account-menu-level-vip" href="/account/rewards" role="menuitem">All Rewards</a>
+                        </div>
+                    </div>
+                    <a class="account-menu-item" id="account-menu-profile" href="/account/profile" role="menuitem">Profile</a>
+                    <a class="account-menu-item" id="account-menu-history" href="/account/history" role="menuitem">History</a>
+                    <a class="account-menu-item" id="account-menu-casino" href="/casino/originals" role="menuitem">Casino</a>
+                    <div class="account-menu-divider" role="separator"></div>
+                    <button type="button" class="account-menu-item is-danger" id="account-menu-signout" role="menuitem">Sign out</button>
+                </div>
+            </div>
+            <div class="notification-popover" id="notification-popover">
+                <button type="button" class="button button-ghost button-square notification-bell"
+                        id="notification-bell" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
+                    <span class="notification-icon" aria-hidden="true"></span>
+                    <span class="notification-count" id="notification-count" hidden>0</span>
+                </button>
+                <div class="notification-dropdown" id="notification-dropdown" hidden role="dialog" aria-labelledby="notification-title" aria-modal="false">
+                    <div class="notification-header">
+                        <h3 id="notification-title">Notifications</h3>
+                        <div class="notification-header-actions"><button type="button" class="link-button notification-mark-all" id="notification-mark-all" aria-label="Mark all as read">Mark all read</button>
+                        <button type="button" class="link-button notification-clear-all" id="notification-clear-all" aria-label="Clear all notifications">Clear all</button></div>
+                    </div>
+                    <div class="notification-list" id="notification-list">
+                        <p class="notification-empty">No new notifications.</p>
+                    </div>
+                </div>
+            </div>
+            <button class="button button-light header-action" id="account-button" type="button">Connect account</button>
+        </div>
+    </header>
+
+    <main class="home-shell crypto-page-shell">
+        <section class="crypto-hero" aria-labelledby="crypto-title">
+            <div class="crypto-hero-copy">
+                <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Live markets</p>
+                <h1 id="crypto-title">Crypto, in one place</h1>
+                <p>Live prices, a quick USD converter, and every wallet linked to your account. Prices refresh themselves while this page is open.</p>
+                <div class="crypto-hero-actions">
+                    <a class="button button-accent" href="/account">Open the cashier</a>
+                    <a class="button button-ghost" href="/account/settings">Linked wallets</a>
+                </div>
+            </div>
+            <div class="crypto-hero-mark" aria-hidden="true">
+                <span>₿</span><span>Ξ</span><span>◎</span>
+            </div>
+        </section>
+
+        <section class="crypto-card" aria-labelledby="crypto-prices-title">
+            <header class="crypto-card-head">
+                <div>
+                    <h2 id="crypto-prices-title">Live prices</h2>
+                    <p id="crypto-updated">Loading the ticker&hellip;</p>
+                </div>
+                <button type="button" class="st-btn st-btn-quiet" id="crypto-refresh">Refresh</button>
+            </header>
+            <div class="crypto-price-grid" id="crypto-price-grid" aria-live="polite" aria-busy="true">
+                <p class="crypto-empty">Loading prices&hellip;</p>
+            </div>
+        </section>
+
+        <div class="crypto-two-up">
+            <section class="crypto-card" aria-labelledby="crypto-convert-title">
+                <header class="crypto-card-head">
+                    <div>
+                        <h2 id="crypto-convert-title">Converter</h2>
+                        <p>USD to coin and back at the live ticker.</p>
+                    </div>
+                </header>
+                <div class="crypto-convert">
+                    <label class="crypto-field" for="crypto-amount">
+                        <span>Amount</span>
+                        <input class="st-input" id="crypto-amount" type="number" min="0" step="any" value="100" inputmode="decimal">
+                    </label>
+                    <label class="crypto-field" for="crypto-coin">
+                        <span>Coin</span>
+                        <select class="st-input" id="crypto-coin"></select>
+                    </label>
+                    <div class="crypto-convert-out" id="crypto-convert-out">Pick a coin and an amount.</div>
+                </div>
+            </section>
+
+            <section class="crypto-card" aria-labelledby="crypto-wallets-title">
+                <header class="crypto-card-head">
+                    <div>
+                        <h2 id="crypto-wallets-title">Your linked wallets</h2>
+                        <p>Every address saved to this account.</p>
+                    </div>
+                    <a class="link-button" href="/account/settings">Manage</a>
+                </header>
+                <div class="crypto-wallet-list" id="crypto-wallet-list" aria-live="polite">
+                    <p class="crypto-empty">Checking your account&hellip;</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="site-footer-brand">
+            <span class="site-footer-meta">
+                <span class="footer-mark" aria-hidden="true"></span>
+                Hoodbits&trade;
+            </span>
+            <p class="site-footer-tagline">Provably fair crypto casino. 1% house edge. Instant cashouts.</p>
+            <p class="site-footer-copy">&copy; <span data-current-year>2026</span> Hoodbits. All rights reserved.</p>
+        </div>
+
+        <nav class="site-footer-group" aria-label="Menu">
+            <h2 class="site-footer-heading">Menu</h2>
+            <a href="/casino/originals">Home</a>
+            <a href="/casino/originals">Casino</a>
+            <a href="/leaderboard">Leaderboard</a>
+            <a href="/account/profile">Your account</a>
+            <a href="/identity/u/login">Sign in</a>
+        </nav>
+
+        <nav class="site-footer-group" aria-label="Help">
+            <h2 class="site-footer-heading">Help</h2>
+            <a href="/#home-faq">Frequently asked</a>
+            <a href="#" data-helpdesk-trigger>Help desk</a>
+            <a href="#" data-contact-trigger>Contact support</a>
+            <a href="/reset-password">Reset your password</a>
+        </nav>
+
+        <nav class="site-footer-group site-footer-group-legal" aria-label="Legal">
+            <h2 class="site-footer-heading">Legal</h2>
+            <a href="/terms">Terms of service</a>
+            <a href="/privacy">Privacy policy</a>
+            <a href="/cookies">Cookie policy</a>
+            <a href="/aml">AML and KYC policy</a>
+            <a href="/fairness">Provably fair</a>
+        </nav>
+    </footer>
+
+    <nav class="action-bar" aria-label="Payment and notification actions">
+        <button type="button" class="action-bar-item notification-bell"
+                id="notification-bell-mobile" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" hidden>
+            <span class="notification-icon" aria-hidden="true"></span>
+            <span class="notification-count-mobile" id="notification-count-mobile" hidden>0</span>
+            <span class="action-bar-label">Notifications</span>
+        </button>
+    </nav>
+        <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const mount = document.getElementById('fairness-verifier-mount');
+        if (!mount || !window.HoodbitsFairness) return;
+
+        // `/fairness?bet=123` opens with that round already loaded and verified.
+        // A shared proof link is what a verification page is for, and a page that
+        // ignored the round in its own URL made the sender explain how to find the
+        // round again by hand. `?round=` and `#123` are accepted for links
+        // written before this one.
+        const params = new URLSearchParams(window.location.search);
+        const fromQuery = params.get('bet') || params.get('round');
+        const fromHash = (window.location.hash.match(/^#(?:round-|bet-)?(\d+)$/) || [])[1];
+
+        window.HoodbitsFairness.mountStandalone(mount, {
+            game: 'dice',
+            bet: fromQuery || fromHash || null
+        });
+    });
+    </script>
+</body>
+</html>
+

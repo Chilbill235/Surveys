@@ -8,10 +8,10 @@
     <meta name="robots" content="noindex">
     <meta name="description" content="Your Hoodbits account dashboard. View your profile, settings, and transaction history.">
     <title>Account | Hoodbits</title>
-    <link rel="stylesheet" href="/style.css?v=20261209-05">
-    <link rel="stylesheet" href="/cashier-new.css?v=20261208-06">
-    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-05">
-    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-05">
+    <link rel="stylesheet" href="/style.css?v=20261209-11">
+    <link rel="stylesheet" href="/cashier-new.css?v=20261209-11">
+    <link rel="stylesheet" href="/ui-refresh.css?v=20261209-11">
+    <link rel="stylesheet" href="/mobile-ui.css?v=20261209-11">
     <link rel="icon" href="/hoodbits-page-ico.jpg" sizes="any">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -20,21 +20,21 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <script src="/clock.js" defer></script>
-    <script src="/site-sidebar.js?v=20261206-49" defer></script>
+    <script src="/site-sidebar.js?v=20261209-11" defer></script>
     <script src="/session-gate.js" defer></script>
-    <script src="/kyc-gate.js?v=20261209-01" defer></script>
+    <script src="/kyc-gate.js?v=20261209-11" defer></script>
     <script src="/sounds.js" defer></script>
     <script src="/currency-select.js" defer></script>
     <script src="/crypto-icons.js" defer></script>
     <script src="/dark-select.js" defer></script>
     <script src="/cashier-modal.js" defer></script>
-    <script src="/app.js?v=20261209-05" defer></script>
-    <script src="/helpdesk.js" defer></script>
-    <script src="/moderation.js" defer></script>
+    <script src="/app.js?v=20261209-11" defer></script>
+    <script src="/helpdesk.js?v=20261209-11" defer></script>
+    <script src="/moderation.js?v=20261209-11" defer></script>
     <script src="/contact.js" defer></script>
     <script src="/passkey-shared.js" defer></script>
-    <script src="/account-passkeys.js?v=20261206-49" defer></script>
-    <link rel="stylesheet" href="/support-centre.css?v=20261209-04">
+    <script src="/account-passkeys.js?v=20261209-11" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-11">
 </head>
 <body class="has-action-bar account-page" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -238,6 +238,12 @@
                             aria-controls="account-panel-rewards" aria-selected="false" tabindex="-1">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.2 5.6.7-4.2 3.9 1.1 5.5-4.9-2.8-4.9 2.8 1.1-5.5L4 8.9l5.6-.7z"/></svg>
                         <span>Rewards</span>
+                    </button>
+                    <button type="button" class="account-tab" role="tab"
+                            id="account-tab-limits" data-account-tab="limits"
+                            aria-controls="account-panel-limits" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v6c0 4.6-3.3 7.9-8 9-4.7-1.1-8-4.4-8-9V6Z"/><path d="M12 8v4"/><path d="M12 15.5h.01"/></svg>
+                        <span>Limits</span>
                     </button>
                     <button type="button" class="account-tab account-tab-staff" role="tab"
                             id="account-tab-moderation" data-account-tab="moderation"
@@ -529,7 +535,91 @@
                 </div>
             </div>
 
-            <!-- MODERATION PANEL (staff only; the tab is revealed by moderation.js) -->
+            <!-- LIMITS PANEL -->
+            <div class="account-panel" id="account-panel-limits" role="tabpanel" tabindex="0"
+                 aria-labelledby="account-tab-limits" data-account-panel="limits" hidden>
+                <section class="limits-shell" aria-labelledby="limits-title">
+                    <header class="limits-head">
+                        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Responsible play</p>
+                        <h2 class="display" id="limits-title">Play it safe</h2>
+                        <p class="limits-intro">Set your own deposit, wager and session limits. They are enforced on every deposit and every bet, and a lower limit applies immediately.</p>
+                    </header>
+
+                    <div class="limits-break" id="limits-break-banner" hidden></div>
+
+                    <div class="limits-grid">
+                        <section class="limits-card" aria-labelledby="limits-deposit-title">
+                            <div class="limits-card-head">
+                                <span class="limits-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 10h2v6h-2zM6 2h4v4H6zM6 2 2 6M10 2l4 4"/><path d="M14 16H2v-4h12M2 12h2"/></svg>
+                                </span>
+                                <div><h3 id="limits-deposit-title">Deposit limits</h3><p>How much you can add to your balance.</p></div>
+                            </div>
+                            <div class="limits-usage">
+                                <div class="limits-usage-row"><span>Today</span><strong id="limits-deposit-today">$0.00</strong></div>
+                                <div class="limits-bar" id="limits-deposit-today-bar" role="progressbar" aria-label="Deposit limit used today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+                                <div class="limits-usage-row"><span>This week</span><strong id="limits-deposit-week">$0.00</strong></div>
+                                <div class="limits-bar" id="limits-deposit-week-bar" role="progressbar" aria-label="Deposit limit used this week" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+                            </div>
+                            <div class="limits-fields">
+                                <label class="limits-field"><span>Daily limit</span><input class="st-input" id="limits-daily-deposit" type="number" min="1" step="1" inputmode="decimal" placeholder="No limit"></label>
+                                <label class="limits-field"><span>Weekly limit</span><input class="st-input" id="limits-weekly-deposit" type="number" min="1" step="1" inputmode="decimal" placeholder="No limit"></label>
+                            </div>
+                        </section>
+
+                        <section class="limits-card" aria-labelledby="limits-wager-title">
+                            <div class="limits-card-head">
+                                <span class="limits-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                                </span>
+                                <div><h3 id="limits-wager-title">Wager limits</h3><p>How much you can stake on games.</p></div>
+                            </div>
+                            <div class="limits-usage">
+                                <div class="limits-usage-row"><span>Today</span><strong id="limits-wager-today">$0.00</strong></div>
+                                <div class="limits-bar" id="limits-wager-today-bar" role="progressbar" aria-label="Wager limit used today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+                                <div class="limits-usage-row"><span>This week</span><strong id="limits-wager-week">$0.00</strong></div>
+                                <div class="limits-bar" id="limits-wager-week-bar" role="progressbar" aria-label="Wager limit used this week" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+                            </div>
+                            <div class="limits-fields">
+                                <label class="limits-field"><span>Daily limit</span><input class="st-input" id="limits-daily-wager" type="number" min="1" step="1" inputmode="decimal" placeholder="No limit"></label>
+                                <label class="limits-field"><span>Weekly limit</span><input class="st-input" id="limits-weekly-wager" type="number" min="1" step="1" inputmode="decimal" placeholder="No limit"></label>
+                            </div>
+                        </section>
+                    </div>
+
+                    <section class="limits-card limits-card-wide" aria-labelledby="limits-break-title">
+                        <div class="limits-card-head">
+                            <span class="limits-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                            </span>
+                            <div><h3 id="limits-break-title">Session and breaks</h3><p>A reminder while you play, or a pause that blocks deposits and bets.</p></div>
+                        </div>
+                        <div class="limits-fields limits-fields-inline">
+                            <label class="limits-field"><span>Session reminder</span>
+                                <select class="st-input" id="limits-session">
+                                    <option value="">Off</option>
+                                    <option value="30">Every 30 minutes</option>
+                                    <option value="60">Every hour</option>
+                                    <option value="120">Every 2 hours</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="limits-break-actions" role="group" aria-label="Take a break">
+                            <button type="button" class="st-btn st-btn-quiet" data-limits-break="24">Pause 24 hours</button>
+                            <button type="button" class="st-btn st-btn-quiet" data-limits-break="168">Pause 7 days</button>
+                            <button type="button" class="st-btn st-btn-quiet" data-limits-break="720">Pause 30 days</button>
+                        </div>
+                        <p class="limits-note">A pause cannot be shortened once it starts. Deposits and bets stay blocked until it ends.</p>
+                    </section>
+
+                    <div class="limits-actions">
+                        <p class="st-status" id="limits-status" role="status" aria-live="polite"></p>
+                        <button type="button" class="st-btn st-btn-primary" id="limits-save">Save limits</button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- MODERATION PANEL (staff only; the tab is revealed by moderation.js?v=20261209-11) -->
             <div class="account-panel" id="account-panel-moderation" role="tabpanel" tabindex="0"
                  aria-labelledby="account-tab-moderation" data-account-panel="moderation" hidden>
                 <section class="moderation-shell" aria-labelledby="moderation-title">
@@ -537,11 +627,12 @@
                         <div>
                             <p class="moderation-eyebrow"><span aria-hidden="true"></span> Staff workspace</p>
                             <h2 id="moderation-title">Support moderation</h2>
-                            <p class="moderation-sub">Answer player requests here. Every reply is saved to the thread and emailed to the address on the request.</p>
+                            <p class="moderation-sub">Answer players live. Replies land in their support panel within seconds, with no email required.</p>
                         </div>
                         <div class="moderation-head-side">
+                            <span class="moderation-live"><span aria-hidden="true"></span> Live</span>
                             <span class="moderation-role" id="moderation-role">Staff</span>
-                            <button class="moderation-refresh" id="moderation-refresh" type="button">Refresh queue</button>
+                            <button class="moderation-refresh" id="moderation-refresh" type="button">Refresh now</button>
                         </div>
                     </header>
 
@@ -555,7 +646,7 @@
                     <div class="moderation-toolbar">
                         <form class="moderation-search" id="moderation-search-form" role="search">
                             <label class="visually-hidden" for="moderation-search">Search requests</label>
-                            <input id="moderation-search" type="search" placeholder="Reference, subject, email or name" autocomplete="off">
+                            <input id="moderation-search" type="search" placeholder="Reference, email or name" autocomplete="off">
                             <button type="submit">Search</button>
                         </form>
                         <label class="moderation-filter">
@@ -585,10 +676,39 @@
                                 </div>
                                 <span class="support-status" id="moderation-detail-status">open</span>
                             </header>
+                            <div class="moderation-detail-toolbar" id="moderation-detail-toolbar">
+                                <label class="moderation-control">
+                                    <span>Status</span>
+                                    <select id="moderation-ticket-status">
+                                        <option value="open">Open</option>
+                                        <option value="pending">Waiting on player</option>
+                                        <option value="resolved">Resolved</option>
+                                        <option value="closed">Closed</option>
+                                    </select>
+                                </label>
+                                <label class="moderation-control">
+                                    <span>Priority</span>
+                                    <select id="moderation-priority">
+                                        <option value="low">Low</option>
+                                        <option value="normal">Normal</option>
+                                        <option value="high">High</option>
+                                        <option value="urgent">Urgent</option>
+                                    </select>
+                                </label>
+                                <button type="button" class="moderation-control-button" id="moderation-assign">Assign to me</button>
+                                <button type="button" class="moderation-control-button" id="moderation-unassign">Unassign</button>
+                                <button type="button" class="moderation-control-button" id="moderation-close-ticket">Close request</button>
+                            </div>
                             <div class="moderation-thread" id="moderation-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
+                            <div class="moderation-quick-replies" id="moderation-quick-replies" aria-label="Quick replies">
+                                <button type="button" data-quick-reply="Thanks for the details. I’m checking this now and will update you here.">Checking now</button>
+                                <button type="button" data-quick-reply="Please send the transaction hash or withdrawal reference so I can trace this for you.">Need transaction hash</button>
+                                <button type="button" data-quick-reply="This has been escalated to the payments team. You will see the next update in this thread.">Escalated</button>
+                                <button type="button" data-quick-reply="Your identity has been reviewed and approved. Deposits, withdrawals and games are unlocked.">Verification approved</button>
+                            </div>
                             <form class="moderation-reply" id="moderation-reply-form">
-                                <label for="moderation-reply-text">Reply to the player</label>
-                                <textarea id="moderation-reply-text" rows="4" maxlength="5000" placeholder="Write the answer that will be emailed to the player…" required></textarea>
+                                <label for="moderation-reply-text">Reply live to the player</label>
+                                <textarea id="moderation-reply-text" rows="4" maxlength="5000" placeholder="Write the answer — it appears in the player's support panel immediately…" required></textarea>
                                 <div class="moderation-reply-actions">
                                     <label class="moderation-reply-status">
                                         <span>After replying</span>
@@ -598,12 +718,72 @@
                                             <option value="closed">Closed</option>
                                         </select>
                                     </label>
-                                    <button type="submit" id="moderation-reply-submit">Send reply &amp; email</button>
+                                    <button type="submit" id="moderation-reply-submit">Send live reply</button>
                                 </div>
                                 <p class="moderation-reply-status-text" id="moderation-reply-result" role="status"></p>
                             </form>
+                            <details class="moderation-note">
+                                <summary>Add an internal note (staff only)</summary>
+                                <form id="moderation-note-form">
+                                    <label class="visually-hidden" for="moderation-note-text">Internal note</label>
+                                    <textarea id="moderation-note-text" rows="2" maxlength="5000" placeholder="Context for the next staff member — never shown to the player"></textarea>
+                                    <button type="submit">Save note</button>
+                                    <p class="moderation-note-status" id="moderation-note-status" role="status"></p>
+                                </form>
+                            </details>
                         </article>
                     </div>
+
+                    <section class="owner-tools" id="staff-tools" hidden aria-labelledby="staff-tools-title">
+                        <header class="owner-tools-head">
+                            <div>
+                                <p class="moderation-eyebrow">Staff tools <span class="staff-tools-role" id="staff-tools-role">Staff</span></p>
+                                <h3 id="staff-tools-title">Verification and player controls</h3>
+                                <p>Review identity submissions with every detail attached. The owner also gets account restrictions, session revocation and moderator promotion.</p>
+                            </div>
+                            <span class="owner-tools-shield" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                            </span>
+                        </header>
+
+                        <div class="owner-tools-grid">
+                            <div class="owner-tool-card staff-kyc-card">
+                                <div class="owner-tool-title-row">
+                                    <div>
+                                        <h4>Identity review queue</h4>
+                                        <p class="staff-tool-help">Open a submission to inspect the legal name, date of birth, country, document and risk flags before deciding.</p>
+                                    </div>
+                                    <button type="button" class="owner-inline-button" id="staff-kyc-refresh">Refresh queue</button>
+                                </div>
+                                <label class="owner-reason">
+                                    <span>Rejection reason (optional, shown to the player)</span>
+                                    <input id="staff-kyc-reason" type="text" maxlength="240" placeholder="e.g. The document photo was unreadable">
+                                </label>
+                                <p class="owner-tool-status" id="staff-kyc-status" role="status"></p>
+                                <div class="owner-kyc-list" id="staff-kyc-list"></div>
+                            </div>
+
+                            <div class="owner-tool-card" id="owner-account-tools">
+                                <div class="owner-tool-title-row">
+                                    <div>
+                                        <h4>Find an account</h4>
+                                        <p class="staff-tool-help">Restrict play, revoke sessions or promote a verified player to moderator.</p>
+                                    </div>
+                                </div>
+                                <form class="owner-search" id="owner-user-search">
+                                    <label class="visually-hidden" for="owner-user-query">Email or username</label>
+                                    <input id="owner-user-query" type="search" placeholder="Email or username" autocomplete="off">
+                                    <button type="submit">Search</button>
+                                </form>
+                                <label class="owner-reason">
+                                    <span>Reason for a restriction</span>
+                                    <input id="owner-action-reason" type="text" maxlength="240" placeholder="Optional note shown in the audit log">
+                                </label>
+                                <p class="owner-tool-status" id="owner-user-status" role="status"></p>
+                                <div class="owner-user-results" id="owner-user-results"></div>
+                            </div>
+                        </div>
+                    </section>
                 </section>
             </div>
 
@@ -669,6 +849,55 @@
                             </button>
                         </div>
                     </div>
+
+                    <section class="account-casino-tools" aria-labelledby="account-tools-title">
+                        <header class="account-tools-head">
+                            <div>
+                                <p class="eyebrow">Casino tools</p>
+                                <h2 id="account-tools-title">Your numbers</h2>
+                            </div>
+                            <button type="button" class="st-btn st-btn-quiet" id="account-tools-export">Export CSV</button>
+                        </header>
+                        <div class="account-tools-grid">
+                            <div class="account-tools-card">
+                                <h3>Statistics</h3>
+                                <dl class="account-tools-stats" id="account-tools-stats">
+                                    <div><dt>Bets settled</dt><dd id="account-stat-bets">&mdash;</dd></div>
+                                    <div><dt>Wagered</dt><dd id="account-stat-wagered">&mdash;</dd></div>
+                                    <div><dt>RTP</dt><dd id="account-stat-rtp">&mdash;</dd></div>
+                                    <div><dt>Biggest win</dt><dd id="account-stat-biggest">&mdash;</dd></div>
+                                    <div><dt>Best multiplier</dt><dd id="account-stat-multiplier">&mdash;</dd></div>
+                                    <div><dt>Favourite game</dt><dd id="account-stat-favourite">&mdash;</dd></div>
+                                </dl>
+                                <button type="button" class="st-btn st-btn-quiet" id="account-tools-stats-refresh">Refresh numbers</button>
+                            </div>
+                            <div class="account-tools-card">
+                                <h3>House edge</h3>
+                                <dl class="account-tools-facts">
+                                    <div><dt>Return to player</dt><dd>99.00%</dd></div>
+                                    <div><dt>House edge</dt><dd>1.00%</dd></div>
+                                    <div><dt>Max win</dt><dd>$10,000</dd></div>
+                                    <div><dt>Min / max bet</dt><dd>$0.10 / $5,000</dd></div>
+                                </dl>
+                                <a class="st-btn st-btn-quiet" href="/fairness">Verify a round</a>
+                                <a class="st-btn st-btn-quiet" href="/crypto">Crypto and prices</a>
+                            </div>
+                            <div class="account-tools-card account-tools-card-feed">
+                                <div class="account-tools-card-head">
+                                    <h3>Hot games</h3>
+                                    <button type="button" class="link-button" id="account-tools-hot">Show</button>
+                                </div>
+                                <div class="account-tools-feed" id="account-tools-hot-list"><p class="st-empty">Load the last 24 hours.</p></div>
+                            </div>
+                            <div class="account-tools-card account-tools-card-feed">
+                                <div class="account-tools-card-head">
+                                    <h3>Big wins</h3>
+                                    <button type="button" class="link-button" id="account-tools-wins">Show</button>
+                                </div>
+                                <div class="account-tools-feed" id="account-tools-wins-list"><p class="st-empty">Load the latest payouts.</p></div>
+                            </div>
+                        </div>
+                    </section>
                 </div>
             </div>
 

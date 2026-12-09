@@ -356,10 +356,10 @@ async function sendPlayerSupportReply({ ticket, staffName, message }) {
 /**
  * Creates a support request and its reference.
  *
- * The record is written first because the reference has to be in the notification. If the
- * email cannot be delivered the record is removed again, so a retry does not leave a ticket
- * nobody was told about. A signed-in caller is attached to the request; an anonymous caller
- * receives a one-time token that lets them add follow-ups.
+ * The request is the record, not the email. It is written first and kept even when the
+ * notification copy cannot be sent, because staff answer it live in the support queue. A
+ * signed-in caller is attached to the request; an anonymous caller receives a one-time
+ * token that lets them add follow-ups and refresh the thread.
  */
 router.post('/api/contact', contactRateLimit, requireAuth.optionalAuth, async (req, res) => {
     const errors = validateRequired(req.body, ['name', 'email', 'subject', 'message']);
@@ -401,20 +401,14 @@ router.post('/api/contact', contactRateLimit, requireAuth.optionalAuth, async (r
         });
 
         if (!delivery.sent) {
-            await supportTickets.deleteTicket(created.ticket.id);
-            console.error(`Support request ${created.ticket.reference} was not delivered (${delivery.reason}).`);
-            const status = delivery.notConfigured ? 503 : 502;
-            return res.status(status).json({
-                error: delivery.notConfigured
-                    ? 'Support is not configured on this deployment yet.'
-                    : 'Your request could not be sent right now. Please try again in a moment.'
-            });
+            console.warn(`Support request ${created.ticket.reference} is in the live queue; notification copy was not sent (${delivery.reason}).`);
         }
 
         res.set('Cache-Control', 'no-store');
         return res.status(201).json({
             success: true,
-            message: 'Request received.',
+            message: 'Request received. A staff member can reply here in the support panel.',
+            emailSent: delivery.sent === true,
             ticket: {
                 reference: created.ticket.reference,
                 status: created.ticket.status,
@@ -455,12 +449,14 @@ router.post('/api/support/tickets/:reference/messages', contactRateLimit, requir
             followUp: true
         });
         if (!delivery.sent) {
-            await supportTickets.deleteMessage(added.messageId);
-            console.error(`Support follow-up ${reference} was not delivered (${delivery.reason}).`);
-            const status = delivery.notConfigured ? 503 : 502;
-            return res.status(status).json({ error: 'Your reply could not be sent right now. Please try again.' });
+            console.warn(`Support follow-up ${reference} is live in the queue; notification copy was not sent (${delivery.reason}).`);
         }
-        return res.status(201).json({ success: true, message: 'Reply added.', reference });
+        return res.status(201).json({
+            success: true,
+            message: 'Reply added.',
+            reference,
+            emailSent: delivery.sent === true
+        });
     } catch (error) {
         console.error('Support follow-up error:', error.message);
         return res.status(500).json({ error: 'Failed to send your reply. Please try again later.' });
@@ -476,6 +472,26 @@ router.get('/api/support/tickets', requireAuth, async (req, res) => {
     } catch (error) {
         console.error('Support ticket list error:', error.message);
         return res.status(500).json({ error: 'Could not load your support requests.' });
+    }
+});
+
+/**
+ * Live thread refresh. POST keeps the anonymous access token out of URLs; a signed-in
+ * owner needs no token at all.
+ */
+router.post('/api/support/tickets/:reference/thread', requireAuth.optionalAuth, async (req, res) => {
+    try {
+        const ticket = await supportTickets.getForAccess({
+            userId: req.user?.id || null,
+            reference: req.params.reference,
+            accessToken: String(req.body?.accessToken || '').trim()
+        });
+        if (!ticket) return res.status(404).json({ error: 'Support request not found.' });
+        res.set('Cache-Control', 'no-store');
+        return res.json({ ticket });
+    } catch (error) {
+        console.error('Support live thread error:', error.message);
+        return res.status(500).json({ error: 'Could not refresh this request.' });
     }
 });
 
@@ -535,18 +551,26 @@ router.post('/api/staff/support/tickets/:reference/reply', requireAuth, roles.re
         });
         if (!replied.ok) return res.status(replied.status).json({ error: replied.error });
 
-        const delivery = await sendPlayerSupportReply({
-            ticket: replied.ticket,
-            staffName: req.staff.name,
-            message: replied.body
-        });
+        // The support desk is live now. Email is an optional copy, not the delivery path:
+        // a staff reply is in the player's thread immediately and their open support panel
+        // refreshes it. Only send mail when the staff member explicitly asks for a copy.
+        let delivery = { sent: false, skipped: true };
+        if (req.body?.notifyEmail === true) {
+            delivery = await sendPlayerSupportReply({
+                ticket: replied.ticket,
+                staffName: req.staff.name,
+                message: replied.body
+            });
+        }
         res.set('Cache-Control', 'no-store');
         return res.status(201).json({
             success: true,
             reference: replied.ticket.reference,
             status: replied.ticket.status,
+            live: true,
+            emailSkipped: delivery.skipped === true,
             emailSent: delivery.sent === true,
-            emailError: delivery.sent ? null : (delivery.reason || 'The email could not be sent.')
+            emailError: delivery.sent ? null : (delivery.skipped ? null : (delivery.reason || 'The email could not be sent.'))
         });
     } catch (error) {
         console.error('Staff ticket reply error:', error.message);
@@ -556,12 +580,32 @@ router.post('/api/staff/support/tickets/:reference/reply', requireAuth, roles.re
 
 router.patch('/api/staff/support/tickets/:reference', requireAuth, roles.requireStaff, async (req, res) => {
     try {
-        const result = await supportTickets.setStatus(req.params.reference, req.body?.status);
+        const result = await supportTickets.updateStaff(req.params.reference, {
+            status: req.body?.status,
+            priority: req.body?.priority,
+            assignedTo: req.body?.assignedTo,
+            staffUserId: req.user.id
+        });
         if (!result.ok) return res.status(result.status).json({ error: result.error });
         return res.json({ success: true, ticket: result.ticket });
     } catch (error) {
-        console.error('Staff ticket status error:', error.message);
+        console.error('Staff ticket update error:', error.message);
         return res.status(500).json({ error: 'Could not update this request.' });
+    }
+});
+
+router.post('/api/staff/support/tickets/:reference/note', requireAuth, roles.requireStaff, async (req, res) => {
+    try {
+        const result = await supportTickets.addStaffNote({
+            reference: req.params.reference,
+            staffUserId: req.user.id,
+            note: req.body?.note
+        });
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.status(201).json({ success: true, note: result.note });
+    } catch (error) {
+        console.error('Staff ticket note error:', error.message);
+        return res.status(500).json({ error: 'Could not save that note.' });
     }
 });
 

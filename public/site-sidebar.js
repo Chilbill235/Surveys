@@ -8,6 +8,7 @@
 
     const isRootHome = document.body.dataset.rootHome === 'true';
     const isLeaderboard = /^\/leaderboard\/?$/.test(window.location.pathname || '');
+    const isCryptoPage = /^\/crypto\/?$/.test(window.location.pathname || '');
     const rootTopbarSlot = document.getElementById('home-topbar-sidebar-tools');
     const accountMenu = document.getElementById('account-menu');
     const accountPanel = document.getElementById('account-menu-panel');
@@ -33,10 +34,18 @@
         close: '<path d="m18 6-12 12M6 6l12 12"/>',
         chevron: '<path d="m9 18 6-6-6-6"/>',
         originals: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
-        trophy: '<path d="M8 21h8M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v3a3 3 0 0 1-3 3M7 5H4v3a3 3 0 0 0 3 3"/>'
+        trophy: '<path d="M8 21h8M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v3a3 3 0 0 1-3 3M7 5H4v3a3 3 0 0 0 3 3"/>',
+        crypto: '<circle cx="12" cy="12" r="9"/><path d="M9.5 8.5h4a2.5 2.5 0 0 1 0 5h-4Zm0 5h4.5a2.5 2.5 0 0 1 0 5H9.5Zm2-7v2m0 10v2"/>'
     };
     const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
     const navIcon = name => `<span class="site-sidebar-link-icon" aria-hidden="true">${icon(name)}</span>`;
+    const menuIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+    const closeIcon = icon('close');
+    function paintOpener(expanded) {
+        opener.innerHTML = expanded ? closeIcon : menuIcon;
+        opener.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        opener.setAttribute('aria-label', expanded ? 'Collapse navigation' : 'Expand navigation');
+    }
 
     const overlay = document.createElement('div');
     overlay.className = 'site-sidebar-overlay';
@@ -76,6 +85,9 @@
                             ${navIcon('originals')}<span>Originals</span><span class="site-sidebar-chevron" aria-hidden="true">${icon('chevron')}</span>
                         </button>
                         <nav class="site-sidebar-originals-list" id="site-sidebar-originals-list" aria-label="Original games" hidden></nav>
+                        <a class="site-sidebar-link${isCryptoPage ? ' is-active' : ''}" href="/crypto">
+                            ${navIcon('crypto')}<span>Crypto</span>
+                        </a>
                         <div class="site-sidebar-divider"></div>
                         <a class="site-sidebar-link${isLeaderboard ? ' is-active' : ''}" href="/leaderboard">
                             ${navIcon('trophy')}<span>Weekly race</span>
@@ -155,6 +167,7 @@
         <button type="button" class="site-sidebar-rail-link" data-sidebar-action="promotions" aria-label="Promotions" title="Promotions">${icon('gift')}</button>
         <button type="button" class="site-sidebar-rail-link" data-sidebar-action="vip" aria-label="VIP Rewards" title="VIP Rewards">${icon('vip')}</button>
         <a class="site-sidebar-rail-link" href="/referral" aria-label="Referral" title="Referral">${icon('referral')}</a>
+        <a class="site-sidebar-rail-link${isCryptoPage ? ' is-active' : ''}" href="/crypto" aria-label="Crypto" title="Crypto">${icon('crypto')}</a>
         <span class="site-sidebar-rail-divider"></span>
         <button type="button" class="site-sidebar-rail-link" data-helpdesk-trigger aria-label="Live Support" title="Live Support">${icon('support')}</button>
     `;
@@ -336,6 +349,7 @@
 
         let hasAccountItem = false;
         Array.from(accountPanel.children).forEach(source => {
+            if (source.hidden) return;
             if (['account-menu-vip', 'account-menu-referral', 'account-menu-casino', 'account-menu-casino'].includes(source.id)) return;
             if (source.id === 'account-menu-user-row') return;
             if (source.classList.contains('account-menu-divider')) {
@@ -379,8 +393,7 @@
         overlay.classList.remove('is-closing');
         document.body.classList.add('site-sidebar-expanded');
         document.body.classList.add('site-sidebar-open');
-        opener.setAttribute('aria-expanded', 'true');
-        opener.setAttribute('aria-label', 'Collapse navigation');
+        paintOpener(true);
         requestAnimationFrame(() => {
             if (!overlay.hidden) overlay.classList.add('is-open');
         });
@@ -393,20 +406,22 @@
         if (overlay.hidden) return;
         clearTimeout(closeTimer);
         overlay.classList.remove('is-open');
-        opener.setAttribute('aria-expanded', 'false');
-        opener.setAttribute('aria-label', 'Expand navigation');
+        paintOpener(false);
         if (immediate) {
+            overlay.classList.remove('is-open', 'is-closing');
             overlay.hidden = true;
-            overlay.classList.remove('is-closing');
             document.body.classList.remove('site-sidebar-expanded');
             document.body.classList.remove('site-sidebar-open');
             if (restoreFocus !== false && returnFocusTo instanceof HTMLElement) returnFocusTo.focus();
             return;
         }
         overlay.classList.add('is-closing');
+        // Keep the overlay mounted until the panel's own 420ms transform has finished.
+        // The old 220ms timer hid it halfway through the slide, which is what made the
+        // close look like a cut rather than an animation.
         closeTimer = setTimeout(() => {
             overlay.hidden = true;
-            overlay.classList.remove('is-closing');
+            overlay.classList.remove('is-open', 'is-closing');
             document.body.classList.remove('site-sidebar-expanded');
             document.body.classList.remove('site-sidebar-open');
             if (restoreFocus !== false && returnFocusTo instanceof HTMLElement) returnFocusTo.focus();
@@ -604,8 +619,7 @@
             document.body.classList.remove('site-sidebar-open');
             if (!rootDesktopMode) document.body.classList.add('site-sidebar-expanded');
             rootDesktopMode = true;
-            opener.setAttribute('aria-expanded', document.body.classList.contains('site-sidebar-expanded') ? 'true' : 'false');
-            opener.setAttribute('aria-label', document.body.classList.contains('site-sidebar-expanded') ? 'Collapse navigation' : 'Expand navigation');
+            paintOpener(document.body.classList.contains('site-sidebar-expanded'));
             return;
         }
 
@@ -614,8 +628,7 @@
         overlay.classList.remove('is-open', 'is-closing');
         document.body.classList.remove('site-sidebar-open', 'site-sidebar-expanded');
         rootDesktopMode = false;
-        opener.setAttribute('aria-expanded', 'false');
-        opener.setAttribute('aria-label', 'Open navigation');
+        paintOpener(false);
     }
 
     async function renderRecent() {
@@ -732,8 +745,7 @@
         if (isRootHome && rootDesktopMode) {
             const expanded = !document.body.classList.contains('site-sidebar-expanded');
             document.body.classList.toggle('site-sidebar-expanded', expanded);
-            opener.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            opener.setAttribute('aria-label', expanded ? 'Collapse navigation' : 'Expand navigation');
+            paintOpener(expanded);
             return;
         }
         if (overlay.hidden) openSidebar();
@@ -814,6 +826,15 @@
             renderProfile();
             renderAccountLinks();
         }).observe(accountMenu, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    if (accountPanel) {
+        // Owner-only rows are hidden by app.js after the profile arrives. Rebuild the
+        // sidebar account list when any cloned row changes visibility.
+        new MutationObserver(renderAccountLinks).observe(accountPanel, {
+            attributes: true,
+            attributeFilter: ['hidden'],
+            subtree: true
+        });
     }
     const identitySource = accountTrigger;
     if (identitySource) {

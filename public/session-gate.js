@@ -108,6 +108,96 @@
         return Boolean(sessionStorage.getItem(TOKEN_KEY));
     }
 
+    function clearToken() {
+        try {
+            sessionStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem('offerNetworkSessionToken');
+        } catch { /* storage disabled */ }
+    }
+
+    /**
+     * A revoked token stays in `sessionStorage` until something asks the server about it.
+     * Polling one tiny authenticated endpoint turns "signed in until the next click" into
+     * "signed out within a few seconds", including when an owner revokes a session while
+     * the tab is sitting idle.
+     */
+    function readSessionToken() {
+        try {
+            const value = sessionStorage.getItem(TOKEN_KEY);
+            return typeof value === 'string' && value.split('.').length === 3 ? value : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function startSessionWatch() {
+        if (isLoginPath() || !hasToken()) return;
+        let checking = false;
+        let stopped = false;
+
+        async function check() {
+            if (checking || stopped || !hasToken()) return;
+            checking = true;
+            try {
+                const session = readSessionToken();
+                if (!session) return;
+                const response = await fetch('/api/user/updates?version=session-watch', {
+                    headers: {
+                        Authorization: `Bearer ${session}`,
+                        Accept: 'application/json'
+                    },
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                if (response.status === 401) {
+                    let code = '';
+                    try { code = (await response.clone().json())?.code || ''; } catch { /* no body */ }
+                    stopped = true;
+                    clearToken();
+                    const target = `/identity/u/login?ReturnUrl=${encodeURIComponent(currentReturnPath())}`;
+                    if (code === 'session_revoked' || code === 'invalid_token' || code === 'token_expired') {
+                        window.location.replace(`${target}&reason=${encodeURIComponent(code)}`);
+                    } else {
+                        window.location.replace(target);
+                    }
+                    return;
+                }
+                if (response.status === 403) {
+                    let code = '';
+                    try { code = (await response.clone().json())?.code || ''; } catch { /* no body */ }
+                    if (code === 'account_disabled') {
+                        stopped = true;
+                        clearToken();
+                        window.location.replace('/banned');
+                    }
+                }
+            } catch {
+                // A network blip is not a revocation. The next heartbeat tries again.
+            } finally {
+                checking = false;
+            }
+        }
+
+        check();
+        // Five seconds is enough to feel immediate when an owner revokes a session, while
+        // one tiny read every five seconds is negligible for an idle tab.
+        const timer = setInterval(check, 5000);
+        window.addEventListener('focus', check);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) check();
+        });
+        window.addEventListener('pagehide', () => {
+            stopped = true;
+            clearInterval(timer);
+        }, { once: true });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startSessionWatch, { once: true });
+    } else {
+        startSessionWatch();
+    }
+
     /**
      * Where the visitor was sent from, left in place.
      *
@@ -212,6 +302,7 @@
         loginUrlFor,
         postLoginDestination,
         hasToken,
+        clearToken,
         peekReturnTo,
         consumeReturnTo,
         clearReturnTo,

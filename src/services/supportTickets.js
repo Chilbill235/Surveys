@@ -243,7 +243,44 @@ async function getForUser(userId, reference) {
     if (!ticket) return null;
     const messages = await pool.query(
         `SELECT author, body, created_at FROM support_ticket_messages
-          WHERE ticket_id = $1 ORDER BY created_at ASC, id ASC`,
+          WHERE ticket_id = $1 AND author <> 'note'
+          ORDER BY created_at ASC, id ASC`,
+        [ticket.id]
+    );
+    return {
+        reference: ticket.reference,
+        subject: ticket.subject,
+        topic: ticket.topic,
+        priority: ticket.priority,
+        status: ticket.status,
+        createdAt: ticket.created_at,
+        updatedAt: ticket.updated_at,
+        messages: messages.rows
+    };
+}
+
+/**
+ * The player-side thread for live refresh. A signed-in owner is matched by account, an
+ * anonymous visitor by the one-time token created with the request. POST is used rather
+ * than GET so the token does not end up in a URL, proxy log or browser history.
+ */
+async function getForAccess({ userId = null, reference, accessToken = '' }) {
+    const cleanReference = String(reference || '').trim().toUpperCase();
+    const found = await pool.query(
+        `SELECT id, reference, subject, topic, priority, status, created_at, updated_at,
+                user_id, access_token_hash
+           FROM support_tickets WHERE reference = $1`,
+        [cleanReference]
+    );
+    const ticket = found.rows[0];
+    if (!ticket) return null;
+    const ownsTicket = userId !== null && userId !== undefined
+        && Number(ticket.user_id) === Number(userId);
+    if (!ownsTicket && !safeTokenEqual(accessToken, ticket.access_token_hash)) return null;
+    const messages = await pool.query(
+        `SELECT author, body, created_at FROM support_ticket_messages
+          WHERE ticket_id = $1 AND author <> 'note'
+          ORDER BY created_at ASC, id ASC`,
         [ticket.id]
     );
     return {
@@ -259,6 +296,7 @@ async function getForUser(userId, reference) {
 }
 
 const STATUSES = new Set(['open', 'pending', 'resolved', 'closed']);
+const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 
 /** The staff queue: every request, newest activity first. */
 async function listForStaff({ status = '', query = '', limit = 100 } = {}) {
@@ -409,6 +447,75 @@ async function replyAsStaff({ reference, staffUserId, message, status = 'pending
     };
 }
 
+/**
+ * Triage controls: status, priority and assignment. Kept as one update so the queue and the
+ * open thread cannot disagree after two separate writes.
+ */
+async function updateStaff(reference, { status, priority, assignedTo, staffUserId } = {}) {
+    const sets = [];
+    const values = [];
+    const cleanReference = String(reference || '').trim().toUpperCase();
+
+    if (status !== undefined) {
+        const nextStatus = String(status || '').toLowerCase();
+        if (!STATUSES.has(nextStatus)) return { ok: false, status: 400, error: 'Choose a valid status.' };
+        values.push(nextStatus);
+        sets.push(`status = $${values.length}`);
+    }
+    if (priority !== undefined) {
+        const nextPriority = String(priority || '').toLowerCase();
+        if (!PRIORITIES.has(nextPriority)) return { ok: false, status: 400, error: 'Choose a valid priority.' };
+        values.push(nextPriority);
+        sets.push(`priority = $${values.length}`);
+    }
+    if (assignedTo !== undefined) {
+        let assignee = null;
+        if (assignedTo === 'me') assignee = Number(staffUserId) || null;
+        else if (assignedTo === null || assignedTo === '' || assignedTo === 'unassigned') assignee = null;
+        else assignee = Number(assignedTo) || null;
+        values.push(assignee);
+        sets.push(`assigned_to = $${values.length}`);
+    }
+    if (sets.length === 0) return { ok: false, status: 400, error: 'Nothing to update.' };
+
+    values.push(cleanReference);
+    const result = await pool.query(
+        `UPDATE support_tickets
+            SET ${sets.join(', ')}, updated_at = NOW()
+          WHERE reference = $${values.length}
+          RETURNING reference, status, priority, assigned_to`,
+        values
+    );
+    if (result.rows.length === 0) return { ok: false, status: 404, error: 'Support request not found.' };
+    return {
+        ok: true,
+        ticket: {
+            reference: result.rows[0].reference,
+            status: result.rows[0].status,
+            priority: result.rows[0].priority,
+            assignedTo: result.rows[0].assigned_to ? Number(result.rows[0].assigned_to) : null
+        }
+    };
+}
+
+/** A staff-only note. It never enters the player thread or any player-facing query. */
+async function addStaffNote({ reference, staffUserId, note }) {
+    const body = normaliseText(note, MAX_MESSAGE);
+    if (!body) return { ok: false, status: 400, error: 'Write a note first.' };
+    const found = await pool.query(
+        'SELECT id FROM support_tickets WHERE reference = $1',
+        [String(reference || '').trim().toUpperCase()]
+    );
+    if (found.rows.length === 0) return { ok: false, status: 404, error: 'Support request not found.' };
+    await pool.query(
+        `INSERT INTO support_ticket_messages (ticket_id, author, body, staff_user_id)
+         VALUES ($1, 'note', $2, $3)`,
+        [found.rows[0].id, body, staffUserId]
+    );
+    await pool.query('UPDATE support_tickets SET updated_at = NOW() WHERE id = $1', [found.rows[0].id]);
+    return { ok: true, note: body };
+}
+
 async function setStatus(reference, status) {
     const nextStatus = String(status || '').toLowerCase();
     if (!STATUSES.has(nextStatus)) return { ok: false, status: 400, error: 'Choose a valid status.' };
@@ -433,9 +540,12 @@ module.exports = {
     addMessage,
     listForUser,
     getForUser,
+    getForAccess,
     listForStaff,
     getForStaff,
     replyAsStaff,
+    updateStaff,
+    addStaffNote,
     setStatus,
     deleteTicket,
     deleteMessage,
