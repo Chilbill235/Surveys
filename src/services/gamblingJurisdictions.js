@@ -5,9 +5,11 @@
  * deliberately fail-closed: an unknown country, a Tor exit, or a US connection whose state
  * cannot be resolved is refused rather than treated as allowed.
  *
- * The default list is the set of markets where unlicensed online gambling is prohibited or
- * where the operator cannot lawfully serve players, including US states and territories
- * (offshore casino play is illegal there even where a state licenses domestic operators).
+ * The country list is the set of markets where unlicensed online gambling is prohibited or
+ * where the operator cannot lawfully serve players. The United States is not blocked as a
+ * country: it is filtered by the state policy below, so Ohio and other permissive states are
+ * available while states that prohibit sweepstakes play are refused.
+ *
  * It is not legal advice, and an operator with a licence should set
  * `GEO_ALLOWED_COUNTRIES` to its licensed markets. When that allowlist is present it replaces
  * the deny-list decision: every country not named is refused.
@@ -30,18 +32,30 @@ const DEFAULT_BLOCKED_COUNTRIES = [
     'SA', 'SG', 'TJ', 'TH', 'TL', 'TR', 'TM', 'VN', 'YE',
     // Europe / Eurasia: foreign online operators blocked
     'RU',
-    // Americas / Caribbean: prohibited, unlicensed offshore play, or US territories
-    'US', 'CA', 'CU', 'HT', 'PR', 'VI', 'GU', 'AS', 'MP', 'UM',
+    // Americas / Caribbean: prohibited, unlicensed offshore play, or US territories.
+    // The US itself is handled by the state policy below, not blocked wholesale.
+    'CA', 'CU', 'HT', 'PR', 'VI', 'GU', 'AS', 'MP', 'UM',
     // Oceania: online casino prohibited or no licensing route
     'AU', 'NZ', 'PG', 'SB', 'TO', 'WS', 'KI', 'TV', 'NR', 'PW', 'MH', 'FM',
     // Uninhabited or no usable residency
     'AQ', 'BV', 'HM', 'TF'
 ].join(',');
 
-// US states where a domestic operator may be licensed. Offshore casino play is still
-// unlawful there, so this list is only consulted when an operator explicitly sets
-// GEO_ALLOW_US=true. The default is no US state.
-const DEFAULT_US_STATES = '';
+// US states where dual-currency sweepstakes play is prohibited by statute, or where the
+// state's existing gambling law is enforced against it. Ohio is deliberately absent: it has
+// no statewide ban, so Ohio players are allowed.
+//
+// This is a denylist, not an allowlist. A state with no ban is available by default. States
+// with active regulator or attorney-general attention but no statewide prohibition (for
+// example Arizona, Florida, Illinois or Pennsylvania) are not blocked by default; an operator
+// that wants to be more conservative can name them in GEO_BLOCKED_US_STATES.
+const DEFAULT_BLOCKED_US_STATES = 'CA,CT,ID,IN,LA,ME,MI,MT,NV,NJ,NY,OK,TN,UT,WA';
+
+const US_STATE_NAMES = {
+    CA: 'California', CT: 'Connecticut', ID: 'Idaho', IN: 'Indiana', LA: 'Louisiana',
+    ME: 'Maine', MI: 'Michigan', MT: 'Montana', NV: 'Nevada', NJ: 'New Jersey',
+    NY: 'New York', OK: 'Oklahoma', TN: 'Tennessee', UT: 'Utah', WA: 'Washington'
+};
 
 function parseList(value) {
     return new Set(
@@ -117,17 +131,51 @@ function countryName(code) {
     }
 }
 
+function allowedUsStates() {
+    return parseStateList(process.env.GEO_ALLOWED_US_STATES);
+}
+
+function blockedUsStates() {
+    const blocked = parseStateList(DEFAULT_BLOCKED_US_STATES);
+    for (const code of parseStateList(process.env.GEO_BLOCKED_US_STATES)) blocked.add(code);
+    for (const code of allowedUsStates()) blocked.delete(code);
+    return blocked;
+}
+
+function usStateName(code) {
+    return US_STATE_NAMES[code] || code;
+}
+
 function usBlockReason(req) {
     const state = requestRegion(req);
-    const allowedStates = parseStateList(process.env.GEO_ALLOWED_US_STATES || DEFAULT_US_STATES);
-    if (String(process.env.GEO_ALLOW_US || '').toLowerCase() !== 'true') {
-        return { blocked: true, code: 'GEO_US_BLOCKED', reason: 'Online casino play is not offered to players in the United States.' };
+
+    // An explicit `GEO_ALLOW_US=false` is an emergency switch for an operator that needs to
+    // close the US immediately. Absent or any other value means the state denylist applies.
+    if (String(process.env.GEO_ALLOW_US || '').toLowerCase() === 'false') {
+        return { blocked: true, code: 'GEO_US_BLOCKED', reason: 'Hoodbits is not available in the United States.' };
     }
+
+    // If an operator sets an explicit state allowlist, it replaces the denylist. This keeps
+    // the old `GEO_ALLOWED_US_STATES` behaviour available without requiring it for normal use.
+    const allowedStates = allowedUsStates();
+    if (allowedStates.size > 0) {
+        if (!state) {
+            return { blocked: true, code: 'GEO_US_STATE_UNKNOWN', reason: 'We could not confirm a permitted US state for this connection.' };
+        }
+        if (!allowedStates.has(state)) {
+            return { blocked: true, code: 'GEO_US_STATE_BLOCKED', reason: `Sweepstakes play is not available in ${usStateName(state)}.` };
+        }
+        return { blocked: false };
+    }
+
+    // A US connection with no resolvable state is still refused: "probably Ohio" is not a
+    // jurisdiction, and opening the whole country on a missing edge header is how a blocked
+    // state gets served by accident. Local development is handled before this point.
     if (!state) {
-        return { blocked: true, code: 'GEO_US_STATE_UNKNOWN', reason: 'We could not confirm a permitted US state for this connection.' };
+        return { blocked: true, code: 'GEO_US_STATE_UNKNOWN', reason: 'We could not confirm your US state from this connection.' };
     }
-    if (!allowedStates.has(state)) {
-        return { blocked: true, code: 'GEO_US_STATE_BLOCKED', reason: `Online casino play is not offered in ${state}.` };
+    if (blockedUsStates().has(state)) {
+        return { blocked: true, code: 'GEO_US_STATE_BLOCKED', reason: `Sweepstakes play is not available in ${usStateName(state)}.` };
     }
     return { blocked: false };
 }
@@ -153,9 +201,9 @@ function checkRequest(req, { strict = true } = {}) {
         return { ...base, blocked: true, code: 'GEO_UNKNOWN', reason: 'We could not confirm your jurisdiction from this connection.' };
     }
     if (country === 'US') {
-        // An allowlist is a licensing decision and outranks the US opt-in. Without this,
-        // an operator licensed in the UK could set GEO_ALLOW_US and accidentally serve the
-        // one market its allowlist does not name.
+        // An allowlist is a licensing decision and outranks the US state policy. Without
+        // this, an operator licensed in the UK could set a US state allowlist and
+        // accidentally serve the one market its country allowlist does not name.
         const allow = allowlist();
         if (allow.size > 0 && !allow.has('US')) {
             return { ...base, blocked: true, code: 'GEO_COUNTRY_BLOCKED', reason: 'Online casino play is not offered to players in the United States.' };
@@ -176,6 +224,7 @@ function checkRequest(req, { strict = true } = {}) {
 
 module.exports = {
     DEFAULT_BLOCKED_COUNTRIES,
+    DEFAULT_BLOCKED_US_STATES,
     requestCountry,
     requestRegion,
     requestCity,
@@ -183,6 +232,9 @@ module.exports = {
     allowlist,
     blockedCountries,
     isBlockedCountry,
+    allowedUsStates,
+    blockedUsStates,
+    usStateName,
     isLocalRequest,
     checkRequest
 };

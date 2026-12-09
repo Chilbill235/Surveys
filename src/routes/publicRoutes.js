@@ -7,6 +7,7 @@ const oauthAuth = require('../services/oauthAuth');
 const cryptoTicker = require('../services/cryptoTicker');
 const bonusHub = require('../services/bonusHub');
 const didit = require('../services/didit');
+const supportTickets = require('../services/supportTickets');
 const requireAuth = require('../middlewares/requireAuth');
 const { rateLimitByIp } = require('../services/security');
 const { register: registerMethod } = require('./methodRegistry');
@@ -258,96 +259,196 @@ function contactRateLimit(req, res, next) {
     return next();
 }
 
-router.post('/api/contact', contactRateLimit, async (req, res) => {
+/** The facts every support notification carries, so the inbox sees one consistent record. */
+function supportEmailFacts({ name, email, subject, ticket, accountId = null }) {
+    return {
+        items: [
+            { label: 'From', value: name },
+            { label: 'Reply to', value: email },
+            { label: 'Subject', value: subject },
+            { label: 'Reference', value: ticket.reference },
+            { label: 'Priority', value: String(ticket.priority || 'normal').toUpperCase() },
+            { label: 'Topic', value: supportTickets.topicConfig(ticket.topic).label },
+            ...(accountId ? [{ label: 'Account', value: `#${accountId}` }] : []),
+        ]
+    };
+}
+
+async function sendSupportNotification({ ticket, name, email, subject, message, accountId = null, followUp = false }) {
+    const { sendEmail, isEmailConfigured } = require('../services/mailer');
+    const { renderEmail, renderEmailText } = require('../services/emailLayout');
+    if (!isEmailConfigured()) {
+        return { sent: false, reason: 'email is not configured', notConfigured: true };
+    }
+
+    const recipient = process.env.CONTACT_EMAIL || process.env.EMAIL_FROM;
+    const intro = followUp
+        ? `New player message on ${ticket.reference}. Reply to this email to answer them.`
+        : `New support request ${ticket.reference}. Reply to this email to answer ${name}.`;
+    const blocks = [
+        supportEmailFacts({ name, email, subject, ticket, accountId }),
+        // Only an urgent request gets a coloured callout. Everything else is a normal internal
+        // notification, not a warning, and `neutral` in the email layout renders with warning
+        // colours -- which made every ordinary support email look like something had gone wrong.
+        ticket.priority === 'urgent'
+            ? { type: 'callout', tone: 'danger', text: intro }
+            : { type: 'paragraph', text: intro },
+        { type: 'paragraph', text: message }
+    ];
+    return sendEmail({
+        to: recipient,
+        subject: `[${ticket.reference}] ${followUp ? 'Re: ' : ''}${subject}`,
+        html: renderEmail({
+            blocks,
+            heading: `${followUp ? 'New reply from' : 'New message from'} ${name}`,
+            preheader: `${ticket.reference}: ${subject}`,
+            action: { label: 'Reply to this message', url: `mailto:${email}` },
+            footerNote: 'Sent from the HoodBits support desk. Replying goes straight to the player.'
+        }),
+        text: renderEmailText({
+            blocks,
+            action: { label: 'Reply to this message', url: `mailto:${email}` }
+        }),
+        replyTo: email
+    });
+}
+
+/**
+ * Creates a support request and its reference.
+ *
+ * The record is written first because the reference has to be in the notification. If the
+ * email cannot be delivered the record is removed again, so a retry does not leave a ticket
+ * nobody was told about. A signed-in caller is attached to the request; an anonymous caller
+ * receives a one-time token that lets them add follow-ups.
+ */
+router.post('/api/contact', contactRateLimit, requireAuth.optionalAuth, async (req, res) => {
     const errors = validateRequired(req.body, ['name', 'email', 'subject', 'message']);
     if (errors.length > 0) {
         return res.status(400).json({ error: errors[0] });
     }
 
-    // Coerced to strings before the length checks, because a JSON body can carry a
-    // number or an object for any of these fields. `(123).length > 5000` is
-    // `undefined > 5000`, which is false, so a non-string field skipped the limit
-    // entirely and reached the mailer as whatever it happened to be.
     const name = String(req.body.name).trim();
     const email = String(req.body.email).trim();
     const subject = String(req.body.subject).trim();
     const message = String(req.body.message).trim();
+    const topic = String(req.body.topic || 'other').trim().toLowerCase();
 
-    // Every field is bounded, not only the three that were. An unbounded address
-    // is as much a way to make somebody else's mail server do the work as an
-    // unbounded message is.
     if (message.length > 5000 || subject.length > 200 || name.length > 200 || email.length > 254) {
         return res.status(400).json({ error: 'Field length exceeds limit.' });
     }
-
-    const { sendEmail, isEmailConfigured } = require('../services/mailer');
-    const { renderEmail, renderEmailText } = require('../services/emailLayout');
-
-    if (!isEmailConfigured()) {
-        console.warn('Contact form submission ignored: email is not configured.');
-        return res.status(503).json({ error: 'The contact form is not yet available on this deployment.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return res.status(400).json({ error: 'Enter an email address we can reply to.' });
     }
 
-    // The reply-to, so "reply to this message" in the footer reaches the person who wrote
-    // it. Without it a reply lands on the site's own address and the support inbox answers
-    // its own customer.
-    const recipient = process.env.CONTACT_EMAIL || process.env.EMAIL_FROM;
-
     try {
-        // A `details` block rather than three paragraphs of "Name: ... From: ...", because
-        // the message is the one place the owner's own copy carries the sender's details, and
-        // a two-column table makes the reply-to address something they can read without
-        // parsing a sentence.
-        const senderFacts = {
-            items: [
-                { label: 'From', value: name },
-                { label: 'Reply to', value: email },
-                { label: 'Subject', value: subject },
-            ],
-        };
-        const shared = {
-            blocks: [
-                senderFacts,
-                { type: 'paragraph', text: message },
-            ],
-            footerNote: 'Sent from the HoodBits contact form. Replying goes straight to the address above.',
-        };
+        const created = await supportTickets.createTicket({
+            userId: req.user?.id || null,
+            name,
+            email,
+            subject,
+            topic,
+            message
+        });
+        if (!created.ok) return res.status(created.status).json({ error: created.error });
 
-        const delivery = await sendEmail({
-            to: recipient,
-            // The subject is prefixed so a contact lands in its own filter alongside the
-            // transactional mail, and the sender's subject follows rather than being
-            // replaced -- `[Contact]` alone means every message looks identical in a list.
-            subject: `[Contact] ${subject}`,
-            html: renderEmail({
-                ...shared,
-                heading: `New message from ${name}`,
-                preheader: `Support message from ${name}: ${subject}`,
-                // The action a support inbox most needs, and the one a "Reply to" footer
-                // cannot deliver by itself in a client that routes replies to the sender
-                // address rather than the reply-to header.
-                action: { label: 'Reply to this message', url: `mailto:${email}` },
-            }),
-            text: renderEmailText({
-                ...shared,
-                action: { label: 'Reply to this message', url: `mailto:${email}` },
-            }),
-            replyTo: email,
+        const delivery = await sendSupportNotification({
+            ticket: created.ticket,
+            name,
+            email,
+            subject,
+            message,
+            accountId: req.user?.id || null
         });
 
-        // A provider rejection used to be swallowed: the form said "Message sent successfully"
-        // whether the mail left or not, so the only person who found out was the one who never
-        // got a reply. The reason is logged for the operator; the visitor gets a retryable
-        // failure instead of a false confirmation.
         if (!delivery.sent) {
-            console.error(`Contact form message was not delivered (${delivery.reason}).`);
-            return res.status(502).json({ error: 'Message could not be sent right now. Please try again in a moment.' });
+            await supportTickets.deleteTicket(created.ticket.id);
+            console.error(`Support request ${created.ticket.reference} was not delivered (${delivery.reason}).`);
+            const status = delivery.notConfigured ? 503 : 502;
+            return res.status(status).json({
+                error: delivery.notConfigured
+                    ? 'Support is not configured on this deployment yet.'
+                    : 'Your request could not be sent right now. Please try again in a moment.'
+            });
         }
 
-        res.json({ success: true, message: 'Message sent successfully.' });
+        res.set('Cache-Control', 'no-store');
+        return res.status(201).json({
+            success: true,
+            message: 'Request received.',
+            ticket: {
+                reference: created.ticket.reference,
+                status: created.ticket.status,
+                priority: created.ticket.priority,
+                topic: created.ticket.topic,
+                subject: created.ticket.subject,
+                createdAt: created.ticket.createdAt,
+                accessToken: created.ticket.accessToken
+            }
+        });
     } catch (error) {
         console.error('Contact form error:', error.message);
-        res.status(500).json({ error: 'Failed to send message. Please try again later.' });
+        return res.status(500).json({ error: 'Failed to send message. Please try again later.' });
+    }
+});
+
+/** Adds a follow-up to a request when the caller presents its token. */
+router.post('/api/support/tickets/:reference/messages', contactRateLimit, requireAuth.optionalAuth, async (req, res) => {
+    const reference = String(req.params.reference || '').trim().toUpperCase();
+    const message = String(req.body?.message || '').trim();
+    const accessToken = String(req.body?.accessToken || '').trim();
+    if (!reference || !message) return res.status(400).json({ error: 'Write a message first.' });
+    if (message.length > 5000) return res.status(400).json({ error: 'Message length exceeds limit.' });
+
+    try {
+        const added = await supportTickets.addMessage({
+            reference, accessToken, message, userId: req.user?.id || null
+        });
+        if (!added.ok) return res.status(added.status).json({ error: added.error });
+
+        const delivery = await sendSupportNotification({
+            ticket: added.ticket,
+            name: added.ticket.name,
+            email: added.ticket.email,
+            subject: added.ticket.subject,
+            message: added.body,
+            accountId: req.user?.id || null,
+            followUp: true
+        });
+        if (!delivery.sent) {
+            await supportTickets.deleteMessage(added.messageId);
+            console.error(`Support follow-up ${reference} was not delivered (${delivery.reason}).`);
+            const status = delivery.notConfigured ? 503 : 502;
+            return res.status(status).json({ error: 'Your reply could not be sent right now. Please try again.' });
+        }
+        return res.status(201).json({ success: true, message: 'Reply added.', reference });
+    } catch (error) {
+        console.error('Support follow-up error:', error.message);
+        return res.status(500).json({ error: 'Failed to send your reply. Please try again later.' });
+    }
+});
+
+/** The signed-in player's recent requests. */
+router.get('/api/support/tickets', requireAuth, async (req, res) => {
+    try {
+        const tickets = await supportTickets.listForUser(req.user.id);
+        res.set('Cache-Control', 'no-store');
+        return res.json({ tickets });
+    } catch (error) {
+        console.error('Support ticket list error:', error.message);
+        return res.status(500).json({ error: 'Could not load your support requests.' });
+    }
+});
+
+/** One request thread, scoped to the signed-in owner. */
+router.get('/api/support/tickets/:reference', requireAuth, async (req, res) => {
+    try {
+        const ticket = await supportTickets.getForUser(req.user.id, req.params.reference);
+        if (!ticket) return res.status(404).json({ error: 'Support request not found.' });
+        res.set('Cache-Control', 'no-store');
+        return res.json({ ticket });
+    } catch (error) {
+        console.error('Support ticket lookup error:', error.message);
+        return res.status(500).json({ error: 'Could not load this support request.' });
     }
 });
 
@@ -511,5 +612,8 @@ registerMethod(/^\/api\/casino\/big-wins\/?$/, ['GET']);
 // POST-only, so a browser opening the address bar link gets 405 naming the verb rather than
 // the catch-all 404 that says the contact form does not exist.
 registerMethod(/^\/api\/contact\/?$/, ['POST']);
+registerMethod(/^\/api\/support\/tickets\/?$/, ['GET']);
+registerMethod(/^\/api\/support\/tickets\/[^/]+\/?$/, ['GET']);
+registerMethod(/^\/api\/support\/tickets\/[^/]+\/messages\/?$/, ['POST']);
 
 module.exports = router;

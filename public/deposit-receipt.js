@@ -118,6 +118,22 @@ function formatMoney(value) {
         : String(value ?? '');
 }
 
+/** A coin amount without database padding: 0.062548160000000000 is 0.06254816. */
+function formatCoinAmount(value) {
+    const amount = Number(value);
+    return Number.isFinite(amount)
+        ? amount.toLocaleString(undefined, { maximumFractionDigits: 8 })
+        : String(value ?? '');
+}
+
+/** Numeric comparison, so a numeric column and its text form are the same amount. */
+function sameAmount(left, right) {
+    const a = Number(left);
+    const b = Number(right);
+    if (Number.isFinite(a) && Number.isFinite(b)) return a === b;
+    return String(left ?? '') === String(right ?? '');
+}
+
 /**
  * A timestamp on a twelve-hour clock.
  *
@@ -173,12 +189,18 @@ function setMessage(title, lead, state) {
  * second copy of the chain table in the client is a second copy to get wrong, and a wrong one
  * produces a confident link to a transaction that was never on any chain.
  */
-function explorerLink(label, url) {
+function explorerLink(label, url, { secondary = false } = {}) {
     if (!url || !label) return null;
     const link = document.createElement('a');
-    link.className = 'receipt-link';
+    link.className = `receipt-link${secondary ? ' is-secondary' : ''}`;
     link.href = url;
-    link.textContent = label;
+    const text = document.createElement('span');
+    text.textContent = label;
+    const arrow = document.createElement('span');
+    arrow.className = 'receipt-link-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '↗';
+    link.append(text, arrow);
     // A new tab, and no opener: the explorer is a third party, and `noopener` is the difference
     // between "can read this page" and "cannot".
     link.target = '_blank';
@@ -186,17 +208,82 @@ function explorerLink(label, url) {
     return link;
 }
 
+/** A short, readable version of a long hash. */
+function shorten(value) {
+    const text = String(value || '');
+    return text.length > 18 ? `${text.slice(0, 8)}…${text.slice(-6)}` : text;
+}
+
+/**
+ * The progress strip: requested, detected, confirmed, credited.
+ *
+ * A receipt used to show one status word, which cannot distinguish "the provider saw the
+ * transaction" from "the money is spendable". Those are the two moments a person waiting on a
+ * deposit actually cares about, so they get their own steps.
+ */
+function renderTimeline(deposit) {
+    const timeline = document.getElementById('receipt-timeline');
+    if (!timeline) return;
+    const status = String(deposit.status || '').toLowerCase();
+    const coin = deposit.asset_code || deposit.currency_code || 'crypto';
+    const received = Number(deposit.actually_paid);
+    const detected = Number.isFinite(received) && received > 0;
+    const confirmed = status === 'confirmed' || status === 'paid' || Boolean(deposit.credited_at);
+    const failed = ['failed', 'expired', 'cancelled', 'refunded'].includes(status);
+
+    const steps = [
+        { label: 'Requested', detail: formatDateTime(deposit.created_at), done: true },
+        { label: 'Payment detected', detail: detected ? `${deposit.actually_paid} ${coin} seen by the provider` : 'Waiting for the network', done: detected, current: !detected && !failed },
+        { label: 'Confirmed on chain', detail: confirmed ? 'Network confirmation received' : 'Waiting for confirmation', done: confirmed, current: detected && !confirmed && !failed },
+        { label: `Credited to ${coin} wallet`, detail: deposit.credited_at ? formatDateTime(deposit.credited_at) : 'Not credited', done: Boolean(deposit.credited_at), current: confirmed && !failed },
+    ];
+    if (failed) {
+        steps.push({ label: statusLabel(status), detail: 'This deposit will not be credited', done: false, failed: true });
+    }
+
+    timeline.replaceChildren(...steps.map((step) => {
+        const item = document.createElement('li');
+        item.className = 'receipt-step'
+            + (step.done ? ' is-done' : '')
+            + (step.current ? ' is-current' : '')
+            + (step.failed ? ' is-failed' : '');
+        const mark = document.createElement('span');
+        mark.className = 'receipt-step-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = step.done ? '✓' : step.failed ? '×' : '';
+        const copy = document.createElement('span');
+        copy.className = 'receipt-step-copy';
+        const label = document.createElement('strong');
+        label.textContent = step.label;
+        const detail = document.createElement('span');
+        detail.textContent = step.detail;
+        copy.append(label, detail);
+        item.append(mark, copy);
+        return item;
+    }));
+    timeline.hidden = false;
+}
+
 function renderFacts(deposit) {
     const facts = document.getElementById('receipt-facts');
     if (!facts) return;
-    const rows = [
-        ['Amount', `${formatMoney(deposit.amount)} ${deposit.currency_code || 'USD'}`]
-    ];
-    if (deposit.asset_code) rows.push(['Asset', deposit.asset_code]);
+    const asset = String(deposit.asset_code || 'USD').toUpperCase();
+    const creditedCoin = deposit.creditedCoinAmount ?? deposit.coin_credited ?? deposit.actually_paid;
+    const rows = [];
+
+    if (creditedCoin && asset !== 'USD') {
+        rows.push(['Credited', `${formatCoinAmount(creditedCoin)} ${asset}`]);
+    }
+    rows.push(['Value', `${formatMoney(deposit.amount)} ${deposit.currency_code || 'USD'}`]);
+    if (asset !== 'USD') rows.push(['Wallet', `${asset} wallet`]);
     if (deposit.network) rows.push(['Network', deposit.network]);
-    if (deposit.pay_amount) rows.push(['Sent', `${deposit.pay_amount} ${deposit.asset_code || ''}`.trim()]);
+    if (deposit.pay_amount) rows.push(['Quoted amount', `${deposit.pay_amount} ${asset}`.trim()]);
+    if (deposit.actually_paid && !sameAmount(deposit.actually_paid, creditedCoin)) {
+        rows.push(['Actually received', `${formatCoinAmount(deposit.actually_paid)} ${asset}`.trim()]);
+    }
     rows.push(['Status', statusLabel(deposit.status)]);
-    rows.push(['Reference', `#${deposit.id}`]);
+    rows.push(['Deposit reference', `#${deposit.id}`]);
+    if (deposit.tx_hash) rows.push(['Transaction hash', shorten(deposit.tx_hash)]);
     if (deposit.deposit_address) rows.push(['Address', deposit.deposit_address]);
     rows.push(['Created', formatDateTime(deposit.created_at)]);
     // Only while the deposit can still be paid. Once it is settled the deadline is history, and
@@ -205,7 +292,7 @@ function renderFacts(deposit) {
         rows.push(['Pay by', formatDateTime(deposit.expires_at)]);
     }
     if (deposit.credited_at) {
-        rows.push(['Credited', formatDateTime(deposit.credited_at)]);
+        rows.push(['Credited at', formatDateTime(deposit.credited_at)]);
     }
 
     const list = document.createElement('div');
@@ -227,13 +314,25 @@ function renderFacts(deposit) {
     // transaction they never opened.
     const explorer = deposit.explorer || {};
     const txLink = explorerLink(
-        explorer.transactionUrl ? `View transaction on ${explorer.explorerName}` : '',
+        explorer.transactionUrl ? `View ${asset} transaction on ${explorer.explorerName}` : '',
         explorer.transactionUrl
     );
-    if (txLink) {
+    const addressLink = explorerLink(
+        explorer.addressUrl ? `View deposit address on ${explorer.explorerName}` : '',
+        explorer.addressUrl,
+        { secondary: true }
+    );
+    if (txLink || addressLink) {
         const links = document.createElement('div');
         links.className = 'receipt-links';
-        links.append(txLink);
+        if (txLink) links.append(txLink);
+        if (addressLink) links.append(addressLink);
+        if (!txLink && addressLink) {
+            const note = document.createElement('p');
+            note.className = 'receipt-link-note';
+            note.textContent = 'The provider has not published a transaction hash for this deposit. The address link is the verifiable record of where it was sent.';
+            links.append(note);
+        }
         list.append(links);
     }
 
@@ -310,15 +409,18 @@ async function load(showFooter) {
 
     card.setAttribute('aria-busy', 'false');
     renderFacts(deposit);
+    renderTimeline(deposit);
     const actions = document.getElementById('receipt-actions');
     if (actions) actions.hidden = false;
 
     const status = String(deposit.status || '').toLowerCase();
     if (status === 'confirmed' || status === 'paid') {
         stopPolling();
+        const credited = deposit.creditedCoinAmount ?? deposit.actually_paid;
+        const asset = deposit.asset_code || 'crypto';
         setMessage(
-            `Credited ${formatMoney(deposit.amount)} ${deposit.currency_code || 'USD'}`,
-            'This deposit has been confirmed and added to your balance.',
+            credited ? `${formatCoinAmount(credited)} ${asset} added to your ${asset} wallet` : `Credited ${formatMoney(deposit.amount)} USD`,
+            `This deposit has been confirmed and is available in your ${asset} wallet.`,
             'confirmed'
         );
         setFootnote('Keep this link if you need to show the deposit again.');
@@ -334,7 +436,7 @@ async function load(showFooter) {
         // already goes back where they came from; this sentence only has to be true everywhere.
         setMessage(
             statusLabel(status),
-            'This deposit will not be credited, and nothing has been added to your balance. You can start a new one whenever you are ready.',
+            'This deposit will not be credited, and nothing has been added to your wallet. You can start a new one whenever you are ready.',
             'failed'
         );
         return;

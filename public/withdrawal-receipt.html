@@ -22,6 +22,7 @@
     <script src="/session-gate.js" defer></script>
     <script src="/withdrawal-receipt.js" defer></script>
     <script src="/site-sidebar.js?v=20261206-37" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
 </head>
 <body data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -46,6 +47,8 @@
             </div>
 
             <dl class="receipt-facts" id="receipt-facts" hidden></dl>
+
+            <ol class="receipt-timeline" id="receipt-timeline" aria-label="Withdrawal progress" hidden></ol>
 
             <div class="receipt-actions" id="receipt-actions" hidden>
                 <a class="button button-accent button-wide" href="/account">Back to account</a>

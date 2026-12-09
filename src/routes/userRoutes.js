@@ -230,6 +230,9 @@ function withDepositDetails(deposit) {
         // Both are returned, in one object, so a client cannot show the address while claiming to
         // show the payment. Which one is *primary* is a client decision, and both clients here make
         // the same one: the transaction when there is one.
+        // What actually reached the wallet, in the coin that arrived. The receipt used to be
+        // able to say only the USD value, which made a SOL deposit look like a cash credit.
+        creditedCoinAmount: deposit.coin_credited ?? deposit.actually_paid ?? null,
         explorer: explorerLinks({
             assetCode: deposit.asset_code,
             network: deposit.network,
@@ -1445,7 +1448,7 @@ router.get('/withdrawals', async (req, res) => {
  * and "the money is on the balance" are the same thing only when the credit ran, and the person
  * reading is the one who cannot tell the two apart.
  */
-const DEPOSIT_COLUMNS = 'id, amount, pay_amount, actually_paid, pay_currency, underpaid_at, expires_at, ' +
+const DEPOSIT_COLUMNS = 'id, amount, pay_amount, actually_paid, coin_credited, pay_currency, underpaid_at, expires_at, ' +
     // `tx_hash` is here so the explorer link below has something to build a *transaction* link
     // from. Without this column the receipt could only ever offer the address the payment was sent
     // to, which is the answer to a different question.

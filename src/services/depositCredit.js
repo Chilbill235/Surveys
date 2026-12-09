@@ -152,7 +152,9 @@ async function creditConfirmedDeposit(client, deposit, description) {
              updated_at = NOW(),
              provider_payment_id = COALESCE(provider_payment_id, $2)
          WHERE id = $1 AND credited_at IS NULL
-         RETURNING user_id, amount, asset_code, COALESCE(actually_paid, pay_amount, 0) AS coin_amount, credited_at`,
+         RETURNING user_id, amount, asset_code, pay_currency,
+                   COALESCE(actually_paid, pay_amount, 0) AS coin_amount,
+                   COALESCE(coin_credited, 0) AS coin_credited, credited_at`,
         [deposit.id, deposit.provider_payment_id || null]
     );
 
@@ -160,15 +162,34 @@ async function creditConfirmedDeposit(client, deposit, description) {
         return { credited: false, amount: null };
     }
 
-    const { user_id: userId, amount, asset_code: assetCode, coin_amount: coinAmount, credited_at: creditedAt } = claimed.rows[0];
+    const {
+        user_id: userId, amount, asset_code: assetCode, pay_currency: payCurrency,
+        coin_amount: coinAmount, coin_credited: alreadyCoinCredited, credited_at: creditedAt
+    } = claimed.rows[0];
 
-    const balanceUpdate = await client.query(
-        'UPDATE users SET balance = balance + $1 WHERE id = $2',
-        [amount, userId]
-    );
+    // A crypto deposit belongs in the wallet for the coin that arrived. Crediting cash as
+    // well made one deposit spendable twice -- once from USD and once from the selected
+    // coin -- and it is the reason a SOL deposit could show in USD and nowhere else.
+    const coinAsset = String(payCurrency || assetCode || '').trim().toUpperCase();
+    const numericCoin = Number(coinAmount);
+    const numericFiat = Number(amount);
+    // The asset decides the wallet; the amount only decides whether there is anything to add.
+    // Using `numericCoin > 0` as part of the asset test meant a crypto deposit whose coin
+    // amount was zero or missing fell through to the USD cash branch -- the exact wrong-wallet
+    // bug this path is meant to prevent.
+    const isCryptoAsset = Boolean(coinAsset) && coinAsset !== 'USD';
+    const coinDelta = isCryptoAsset && Number.isFinite(numericCoin)
+        ? Math.max(0, numericCoin - (Number(alreadyCoinCredited) || 0))
+        : 0;
 
-    if (balanceUpdate.rowCount !== 1) {
-        throw new Error(`Deposit ${deposit.id} was claimed but user ${userId} could not be credited.`);
+    if (!isCryptoAsset) {
+        const balanceUpdate = await client.query(
+            'UPDATE users SET balance = balance + $1 WHERE id = $2',
+            [amount, userId]
+        );
+        if (balanceUpdate.rowCount !== 1) {
+            throw new Error(`Deposit ${deposit.id} was claimed but user ${userId} could not be credited.`);
+        }
     }
 
     // Award XP for deposit
@@ -198,11 +219,11 @@ async function creditConfirmedDeposit(client, deposit, description) {
         throw new Error(`Deposit ${deposit.id} conflicts with an existing ledger entry for ${deposit.ledger_source_id}.`);
     }
 
-    // Keep per-coin holdings in sync with confirmed crypto deposits
-    const normalizedAsset = String(assetCode || '').trim().toUpperCase();
-    const numericCoin = Number(coinAmount);
-    const numericFiat = Number(amount);
-    if (normalizedAsset && normalizedAsset !== 'USD' && Number.isFinite(numericCoin) && numericCoin > 0) {
+    // Keep the coin holding in step with what actually arrived. `coin_credited` is the
+    // running total, not `actually_paid`: the permanent-address path writes the arrival to
+    // `actually_paid` before this runs, so using that column here produced a zero delta and
+    // silently skipped the wallet credit.
+    if (isCryptoAsset && coinDelta > 0) {
         await client.query(
             `INSERT INTO user_coin_balances (user_id, asset_code, amount, fiat_amount, updated_at)
              VALUES ($1, $2, $3, $4, NOW())
@@ -210,11 +231,15 @@ async function creditConfirmedDeposit(client, deposit, description) {
              SET amount = user_coin_balances.amount + EXCLUDED.amount,
                  fiat_amount = COALESCE(user_coin_balances.fiat_amount, 0) + EXCLUDED.fiat_amount,
                  updated_at = NOW()`,
-            [userId, normalizedAsset, numericCoin, Number.isFinite(numericFiat) ? numericFiat : null]
+            [userId, coinAsset, coinDelta, Number.isFinite(numericFiat) ? numericFiat : null]
+        );
+        await client.query(
+            'UPDATE deposits SET coin_credited = COALESCE(coin_credited, 0) + $1, updated_at = NOW() WHERE id = $2',
+            [coinDelta, deposit.id]
         );
     }
 
-    return { credited: true, amount, credited_at: creditedAt };
+    return { credited: true, amount, credited_at: creditedAt, coinAsset: isCryptoAsset ? coinAsset : null, coinCredited: coinDelta };
 }
 
 /**
@@ -389,7 +414,8 @@ async function creditArrivedValue(client, {
     if (!Number.isInteger(id) || id <= 0) throw new Error('creditArrivedValue needs a deposit id.');
 
     const locked = await client.query(
-        `SELECT id, user_id, amount, usd_credited, credited_at, actually_paid, asset_code
+        `SELECT id, user_id, amount, usd_credited, credited_at, actually_paid, asset_code,
+                pay_currency, COALESCE(coin_credited, 0) AS coin_credited
            FROM deposits WHERE id = $1 FOR UPDATE`,
         [id]
     );
@@ -405,7 +431,10 @@ async function creditArrivedValue(client, {
     const delta = incrementalCreditAmount(total, previouslyCredited);
 
     const coin = Number(coinTotal);
-    const previousCoin = Number(row.actually_paid) || 0;
+    // `actually_paid` records the arrival, not what has been added to the wallet. Using it
+    // as the running total made every permanent-address credit look like a duplicate coin
+    // amount, so the wallet stayed empty while the USD side was credited.
+    const previousCoin = Number(row.coin_credited) || 0;
     const coinDelta = Number.isFinite(coin) && coin > previousCoin ? coin - previousCoin : 0;
 
     const recordArrival = async () => {
@@ -417,11 +446,17 @@ async function creditArrivedValue(client, {
         );
     };
 
-    if (delta < MIN_CREDITABLE_DEPOSIT_USD) {
+    // The asset decides the wallet; the amount does not. A crypto arrival whose coin delta is
+    // zero must not fall through to the USD branch and make the same money spendable as cash.
+    const normalizedAsset = String(coinAsset || row.pay_currency || row.asset_code || '')
+        .trim().toUpperCase();
+    const isCryptoAsset = Boolean(normalizedAsset) && normalizedAsset !== 'USD';
+
+    if (delta < MIN_CREDITABLE_DEPOSIT_USD || (isCryptoAsset && coinDelta <= 0)) {
         await recordArrival();
         return {
             credited: false,
-            duplicate: delta === 0,
+            duplicate: delta === 0 || (isCryptoAsset && coinDelta <= 0),
             delta: 0,
             total: previouslyCredited,
             userId: row.user_id,
@@ -452,21 +487,20 @@ async function creditArrivedValue(client, {
         };
     }
 
-    const balanceUpdate = await client.query(
-        'UPDATE users SET balance = balance + $1 WHERE id = $2',
-        [delta, row.user_id]
-    );
-    if (balanceUpdate.rowCount !== 1) {
-        throw new Error(`Deposit ${id} was claimed but user ${row.user_id} could not be credited.`);
-    }
-
-    // Only the coin the address is for counts as a holding. A wrong-asset send is still credited
-    // for its USD value -- that is what arrived -- but it must not be recorded as a balance of the
-    // coin the user meant to send, which is what would happen if the address's asset code were
-    // used for the quantity.
-    const normalizedAsset = String(coinAsset || '').trim().toUpperCase();
-    if (coinDelta > 0 && normalizedAsset && normalizedAsset !== 'USD' &&
-        normalizedAsset === String(row.asset_code || '').trim().toUpperCase()) {
+    // Crypto deposits fund the coin wallet only. Cash is a separate ledger, and adding the
+    // same arrival to both lets a player stake it twice -- once by selecting USD and again
+    // by selecting the coin. A wrong-asset send is credited to the coin that actually
+    // arrived (`pay_currency`), not to the address's coin, because that is what the provider
+    // received.
+    if (!isCryptoAsset) {
+        const balanceUpdate = await client.query(
+            'UPDATE users SET balance = balance + $1 WHERE id = $2',
+            [delta, row.user_id]
+        );
+        if (balanceUpdate.rowCount !== 1) {
+            throw new Error(`Deposit ${id} was claimed but user ${row.user_id} could not be credited.`);
+        }
+    } else {
         await client.query(
             `INSERT INTO user_coin_balances (user_id, asset_code, amount, fiat_amount, updated_at)
              VALUES ($1, $2, $3, $4, NOW())
@@ -492,12 +526,13 @@ async function creditArrivedValue(client, {
             SET amount = $2,
                 usd_credited = $2,
                 actually_paid = GREATEST(COALESCE(actually_paid, 0), $3),
+                coin_credited = COALESCE(coin_credited, 0) + $4,
                 status = 'confirmed',
                 credited_at = COALESCE(credited_at, NOW()),
                 updated_at = NOW()
           WHERE id = $1
           RETURNING credited_at`,
-        [id, total, Number.isFinite(coin) ? coin : null]
+        [id, total, Number.isFinite(coin) ? coin : null, coinDelta > 0 ? coinDelta : 0]
     );
 
     return {
@@ -507,6 +542,8 @@ async function creditArrivedValue(client, {
         total,
         userId: row.user_id,
         creditedAt: updated.rows[0]?.credited_at || null,
+        coinAsset: isCryptoAsset ? normalizedAsset : null,
+        coinCredited: isCryptoAsset ? coinDelta : 0
     };
 }
 

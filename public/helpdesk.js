@@ -1,188 +1,466 @@
 /**
- * Help desk, presented as a chat.
+ * Hoodbits support centre.
  *
- * ## What this is, and what it is not
+ * The old widget was a chat-shaped form that sent one email and forgot it. This is a small
+ * support desk: searchable topics, a ticket reference, a status, a request list, and a
+ * thread that can be continued after the first message. Email remains the reply channel, and
+ * the interface says that plainly rather than pretending an agent is online.
  *
- * It looks like a live-agent widget because that is the shape people arrive expecting, and a
- * support request from someone who is mid-problem is easier to write in a conversation than in
- * a four-field form. It is not a live agent, and it does not pretend to be one. There is no
- * agent on the other end typing back, so the UI does not show a typing indicator that resolves
- * into nothing, does not show a green "online" dot, and does not imply a reply is seconds away.
- * A visitor who is told an agent is typing and then waits ten minutes has been lied to, and on a
- * payments site that is a bad way to lose trust over a support form.
- *
- * So: a chat-shaped transcript, honest about the channel. The opening line states the response
- * time, the send confirmation names the address the answer goes to, and the composer stays
- * available after sending so the thread can be continued. The message goes through the same
- * `/api/contact` endpoint the email form uses, with the same validation, so there is one
- * delivery path and one place where a support request can fail.
- *
- * ## One copy, injected
- *
- * The dialog is built here and appended to `document.body` rather than pasted into twelve
- * pages. Twelve copies of this markup would be twelve copies to keep in step, and the earlier
- * contact dialog already showed how that goes: a page that carries a `data-contact-trigger`
- * link but not the dialog is a link that silently does nothing. Building it in one place means
- * the trigger and the thing it opens can never come apart.
- *
- * The trigger is `data-helpdesk-trigger`, deliberately distinct from the existing
- * `data-contact-trigger`. "Help desk" and "Contact support" are two different affordances --
- * one is a conversation, one is the email form -- and pointing both at the same dialog makes
- * two links that look different and do the same thing.
+ * The dialog is built here and injected into every page, so a page with a
+ * `data-helpdesk-trigger` cannot disagree with the thing it opens.
  */
 (function () {
     'use strict';
 
     const DIALOG_ID = 'helpdesk-dialog';
-    const AGENT_NAME = 'Hoodbits Support';
+    const TOKEN_KEY = 'hoodbitsCasinoSession';
+    const EMAIL_KEY = 'hoodbitsEmail';
+    const STORAGE_KEY = 'hoodbitsSupportRequests';
+    const DRAFT_KEY = 'hoodbitsSupportDraft';
+    const COMPOSER_MAX = 150;
+    const MAX_STORED = 20;
 
-    /* The composer's growth cap. Matches the `max-height` on `.helpdesk-input`; the script has
-     * to know it because it writes an inline height that would otherwise win over the
-     * stylesheet. The base height is CSS's job and is deliberately not repeated here. */
-    const COMPOSER_MAX = 120;
-
-    /**
-     * Opening topics, as chips under the first message.
-     *
-     * A chip does three jobs: it saves someone typing "my deposit says complete but my balance
-     * has not changed", it puts the wording support actually searches for into the subject line,
-     * and it tells a visitor who has not written anything yet that these are the things that
-     * arrive here. That last one is why there are more than four of them -- a chip list is also
-     * the menu, and a menu with three items in it reads as a support desk that handles three
-     * things.
-     *
-     * A chip only fills the composer -- it never sends. A one-tap send would be the fastest
-     * possible way to file a ticket the person did not mean to file.
-     */
     const TOPICS = [
         {
-            label: 'A deposit is missing',
-            subject: 'Deposit not credited',
-            prompt: 'My deposit shows as complete but my balance has not changed. '
+            key: 'deposit',
+            label: 'Deposits',
+            title: 'A deposit is missing',
+            description: 'Not credited, in the wrong wallet, or stuck confirming.',
+            prompt: 'My deposit has not arrived in my wallet. ',
+            icon: 'deposit'
         },
         {
-            label: 'My deposit was cancelled',
-            subject: 'Cancelled deposit',
-            prompt: 'I cancelled a deposit and I want to check it closed correctly. '
+            key: 'withdrawal',
+            label: 'Withdrawals',
+            title: 'A withdrawal is stuck',
+            description: 'Pending, cancelled, or sent to the wrong place.',
+            prompt: 'I need help with a withdrawal. ',
+            icon: 'withdrawal'
         },
         {
-            label: 'My deposit expired',
-            subject: 'Deposit expired',
-            prompt: 'I waited for my deposit to confirm and it did not arrive in time. '
+            key: 'payment',
+            label: 'Payments',
+            title: 'A payment looks wrong',
+            description: 'An amount, network, fee, or transaction does not match.',
+            prompt: 'Something about a payment does not look right. ',
+            icon: 'payment'
         },
         {
-            label: 'My withdrawal is pending',
-            subject: 'Withdrawal status',
-            prompt: 'I would like an update on my withdrawal request. '
+            key: 'account',
+            label: 'Account',
+            title: 'Sign-in and account',
+            description: 'Access, email, linked accounts, or verification.',
+            prompt: 'I need help with my account. ',
+            icon: 'account'
         },
         {
-            label: 'Cancel a withdrawal',
-            subject: 'Cancel a withdrawal',
-            prompt: 'I would like to cancel a withdrawal I have not sent yet. '
+            key: 'game',
+            label: 'Games and bets',
+            title: 'A bet or game result',
+            description: 'A round, payout, or balance does not look right.',
+            prompt: 'A game or bet result does not look right. ',
+            icon: 'game'
         },
         {
-            label: 'Change my withdrawal method',
-            subject: 'Withdrawal method',
-            prompt: 'I need to change where a withdrawal is being sent. '
+            key: 'bonus',
+            label: 'Bonuses',
+            title: 'A bonus or reward',
+            description: 'A reward, level, race, or promo did not apply.',
+            prompt: 'I have a question about a bonus or reward. ',
+            icon: 'bonus'
         },
         {
-            label: 'A question about a game',
-            subject: 'Question about a game',
-            prompt: 'I have a question about one of the casino games: '
+            key: 'responsible',
+            label: 'Responsible gambling',
+            title: 'Take a break or set a limit',
+            description: 'Close your account, pause play, or set limits.',
+            prompt: 'I would like help with a responsible gambling setting. ',
+            icon: 'shield'
         },
         {
-            label: 'A bet result looks wrong',
-            subject: 'Bet result',
-            prompt: 'A settled bet does not match what I expected: '
+            key: 'security',
+            label: 'Security',
+            title: 'Report a security issue',
+            description: 'A login you do not recognise or a suspected compromise.',
+            prompt: 'I need to report a security issue with my account. ',
+            icon: 'lock'
         },
         {
-            label: 'A balance looks wrong',
-            subject: 'Balance looks wrong',
-            prompt: 'The amount in my balance does not match what I expect. '
-        },
-        {
-            label: 'Sign in or account',
-            subject: 'Sign in or account',
-            prompt: 'I cannot sign in, or I need something changed on my account. '
-        },
-        {
+            key: 'other',
             label: 'Something else',
-            subject: 'Support request',
-            prompt: ''
+            title: 'Something else',
+            description: 'Anything that does not fit the topics above.',
+            prompt: '',
+            icon: 'chat'
         }
     ];
 
-    /**
-     * How long the opening "someone is typing" beat runs before the greeting appears.
-     *
-     * Long enough to read as a reply being composed rather than as a loading spinner, short enough
-     * that opening the desk does not feel like waiting. Deliberately not randomised: a variable
-     * delay reads as slowness when it lands long, and the point of this is to make the desk feel
-     * alive on open, not to simulate thinking.
-     */
-    const OPENING_TYPING_MS = 650;
+    const FAQS = [
+        {
+            label: 'Where is my crypto deposit?',
+            topic: 'deposit',
+            prompt: 'I sent crypto to my deposit address and it has not appeared in my wallet. The transaction hash is: '
+        },
+        {
+            label: 'Why is my withdrawal still pending?',
+            topic: 'withdrawal',
+            prompt: 'My withdrawal is still pending and I would like an update. The withdrawal reference is: '
+        },
+        {
+            label: 'Which wallet will my crypto go into?',
+            topic: 'deposit',
+            prompt: 'I want to check which wallet a crypto deposit will be credited to. The coin and network were: '
+        },
+        {
+            label: 'My deposit went to the wrong wallet',
+            topic: 'deposit',
+            prompt: 'My deposit was credited to the wrong wallet. The coin, amount and deposit reference are: '
+        },
+        {
+            label: 'How do I verify my identity?',
+            topic: 'account',
+            prompt: 'I need help completing identity verification. '
+        },
+        {
+            label: 'A withdrawal was sent to the wrong address',
+            topic: 'withdrawal',
+            prompt: 'A withdrawal was sent to an address I did not intend. Please do not create another request; here are the details: '
+        }
+    ];
 
-    const OPENING_GREETING = 'Hello. Tell us what happened and we will look into it. '
-        + 'Answers go to your email, usually within one business day.';
+    const ICONS = {
+        deposit: '<path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/>',
+        withdrawal: '<path d="M12 21V9m0 0 4 4m-4-4-4 4M5 3h14"/>',
+        payment: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+        account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+        game: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 10h2m-1-1v2m5 0h.01M17 12h.01M8 15h8"/>',
+        bonus: '<path d="M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-3 0-4-1-4-2.5S9 3 10 4s2 3 2 3Zm0 0c3 0 4-1 4-2.5S15 3 14 4s-2 3-2 3Z"/>',
+        shield: '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+        lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+        chat: '<path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a9 9 0 1 1 18 0Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+        arrow: '<path d="M7 17 17 7M8 7h9v9"/>',
+        close: '<path d="m6 6 12 12M18 6 6 18"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        check: '<path d="m5 12 4 4L19 6"/>'
+    };
 
     let dialog = null;
+    let body = null;
     let thread = null;
+    let home = null;
+    let requestsView = null;
     let composer = null;
+    let messageInput = null;
+    let emailInput = null;
+    let subjectInput = null;
     let sendButton = null;
     let statusLine = null;
-    let submitting = false;
+    let countLine = null;
+    let topicLabel = null;
+    let ticketChip = null;
     let wired = false;
-    let openingTimer = null;
+    let submitting = false;
+    let searchTerm = '';
+    let activeTicket = null;
+    let currentTopic = 'other';
+    let view = 'home';
 
-    /**
-     * Builds the dialog once. Returns the existing element on later calls, so a page that
-     * somehow has two triggers still opens one dialog.
-     */
-    function ensureDialog() {
-        const existing = document.getElementById(DIALOG_ID);
-        if (existing) return existing;
+    function icon(name, className = 'support-icon') {
+        return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.chat}</svg>`;
+    }
 
-        const topics = TOPICS.map((topic, index) => `
-            <button type="button" class="helpdesk-chip" data-topic="${index}">${escapeHtml(topic.label)}</button>
-        `).join('');
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[char]));
+    }
 
+    function token() {
+        try {
+            const value = sessionStorage.getItem(TOKEN_KEY);
+            return typeof value === 'string' && value.split('.').length === 3 ? value : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function rememberedEmail() {
+        try {
+            return sessionStorage.getItem(EMAIL_KEY) || localStorage.getItem('hoodbitsSupportEmail') || '';
+        } catch {
+            return '';
+        }
+    }
+
+    function rememberEmail(value) {
+        const email = String(value || '').trim();
+        if (!email) return;
+        try { localStorage.setItem('hoodbitsSupportEmail', email); } catch { /* storage disabled */ }
+    }
+
+    function topicFor(key) {
+        return TOPICS.find((topic) => topic.key === key) || TOPICS[TOPICS.length - 1];
+    }
+
+    function formatDate(value) {
+        const date = new Date(value || Date.now());
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString(undefined, {
+            month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+        });
+    }
+
+    function readStored() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+            return Array.isArray(raw) ? raw.filter((entry) => entry && entry.reference) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function writeStored(entries) {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_STORED)));
+        } catch { /* storage disabled: the current ticket still works in this tab */ }
+    }
+
+    function storedTicket(reference) {
+        return readStored().find((entry) => entry.reference === reference) || null;
+    }
+
+    function saveTicket(ticket) {
+        if (!ticket?.reference) return;
+        const entries = readStored().filter((entry) => entry.reference !== ticket.reference);
+        entries.unshift({
+            reference: ticket.reference,
+            accessToken: ticket.accessToken || storedTicket(ticket.reference)?.accessToken || null,
+            subject: ticket.subject || 'Support request',
+            topic: ticket.topic || currentTopic,
+            priority: ticket.priority || 'normal',
+            status: ticket.status || 'open',
+            createdAt: ticket.createdAt || new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            messages: Array.isArray(ticket.messages) ? ticket.messages.slice(-20) : (storedTicket(ticket.reference)?.messages || []),
+            lastMessage: ticket.lastMessage || ticket.messages?.at(-1)?.body || ''
+        });
+        writeStored(entries);
+    }
+
+    function setStatus(text, tone = '') {
+        if (!statusLine) return;
+        statusLine.textContent = text || '';
+        statusLine.className = `support-compose-status${tone ? ` is-${tone}` : ''}`;
+    }
+
+    function setBusy(busy) {
+        submitting = busy;
+        if (sendButton) {
+            sendButton.disabled = busy;
+            sendButton.innerHTML = busy
+                ? '<span class="support-spinner" aria-hidden="true"></span> Sending…'
+                : `${icon('arrow', 'support-send-icon')} Send`;
+        }
+        if (messageInput) messageInput.disabled = busy;
+    }
+
+    function autoResize() {
+        if (!messageInput) return;
+        if (messageInput.scrollHeight <= messageInput.clientHeight) {
+            messageInput.style.height = '';
+            return;
+        }
+        messageInput.style.height = `${Math.min(messageInput.scrollHeight, COMPOSER_MAX)}px`;
+    }
+
+    function updateCount() {
+        if (!messageInput || !countLine) return;
+        const limit = Number(messageInput.getAttribute('maxlength')) || 2000;
+        const remaining = limit - messageInput.value.length;
+        countLine.textContent = remaining <= 0 ? 'Message is full' : `${remaining} characters left`;
+        countLine.classList.toggle('is-warning', remaining > 0 && remaining <= 200);
+    }
+
+    function selectedTopic() {
+        return topicFor(currentTopic);
+    }
+
+    function syncComposer() {
+        const topic = selectedTopic();
+        if (topicLabel) topicLabel.textContent = topic.label;
+        if (ticketChip) {
+            if (activeTicket) {
+                ticketChip.hidden = false;
+                ticketChip.innerHTML = `<span class="support-ticket-dot" aria-hidden="true"></span>${escapeHtml(activeTicket.reference)} · ${escapeHtml(activeTicket.status || 'open')}`;
+            } else {
+                ticketChip.hidden = true;
+                ticketChip.textContent = '';
+            }
+        }
+        if (subjectInput && !subjectInput.value.trim()) {
+            subjectInput.value = topic.title;
+        }
+    }
+
+    function buildDialog() {
         const element = document.createElement('dialog');
-        element.className = 'dialog dialog-helpdesk';
+        element.className = 'dialog dialog-helpdesk support-dialog';
         element.id = DIALOG_ID;
         element.setAttribute('aria-labelledby', 'helpdesk-title');
         element.innerHTML = `
-            <div class="dialog-panel helpdesk-panel">
-                <div class="dialog-heading helpdesk-heading">
-                    <div class="helpdesk-agent">
-                        <span class="helpdesk-avatar" aria-hidden="true">RZ</span>
-                        <div class="helpdesk-agent-text">
-                            <h2 id="helpdesk-title">${escapeHtml(AGENT_NAME)}</h2>
-                            <p class="helpdesk-presence" id="helpdesk-presence">Replies by email, usually within one business day</p>
+            <div class="support-shell">
+                <aside class="support-rail">
+                    <div class="support-rail-brand">
+                        <span class="support-brand-mark" aria-hidden="true">HB</span>
+                        <div>
+                            <strong>Hoodbits</strong>
+                            <span>Support centre</span>
                         </div>
                     </div>
-                    <button class="icon-button" type="button" data-helpdesk-close aria-label="Close the help desk">&times;</button>
-                </div>
 
-                <div class="helpdesk-thread" id="helpdesk-thread" role="log" aria-live="polite" aria-label="Conversation with support"></div>
+                    <label class="support-search">
+                        ${icon('search', 'support-search-icon')}
+                        <input type="search" id="helpdesk-search" placeholder="Search help" autocomplete="off" aria-label="Search help topics">
+                    </label>
 
-                <!-- The identity block is built by buildIdentityBlock() below rather than
-                     written here, so that resetThread() can rebuild the one a send removes
-                     without this template and that function holding two copies of it. -->
+                    <nav class="support-nav" aria-label="Support sections">
+                        <button type="button" class="support-nav-button is-active" data-support-view="home">
+                            ${icon('chat')}<span>Help centre</span>
+                        </button>
+                        <button type="button" class="support-nav-button" data-support-view="requests">
+                            ${icon('payment')}<span>My requests</span>
+                        </button>
+                    </nav>
 
-                <form class="helpdesk-composer" id="helpdesk-form" novalidate>
-                    <!-- Not shown to a visitor who is only reading the thread; the same words
-                         are already on screen in the presence line. It is for a screen reader,
-                         which reads the transcript aloud and needs to know who is speaking. -->
-                    <label class="visually-hidden" for="helpdesk-message">Your message to support</label>
-                    <textarea class="form-input helpdesk-input" id="helpdesk-message" name="message" rows="1"
-                              maxlength="2000" placeholder="Describe what happened&hellip;"
-                              aria-describedby="helpdesk-count"></textarea>
-                    <div class="helpdesk-actions">
-                        <span class="field-count" id="helpdesk-count" aria-live="polite"></span>
-                        <button class="button button-accent" id="helpdesk-send" type="submit">Send</button>
+                    <div class="support-rail-note">
+                        <span class="support-rail-note-icon" aria-hidden="true">◆</span>
+                        <div>
+                            <strong>Replies by email</strong>
+                            <p>Usually within one business day. Include a transaction hash for payment issues.</p>
+                        </div>
                     </div>
-                    <p class="helpdesk-status" id="helpdesk-status" role="status" aria-live="polite"></p>
-                </form>
+
+                    <div class="support-rail-secure">
+                        ${icon('lock', 'support-lock-icon')}
+                        <span>Your request is private to this account and the email you provide.</span>
+                    </div>
+                </aside>
+
+                <section class="support-main">
+                    <header class="support-head">
+                        <div class="support-heading">
+                            <span class="support-mobile-mark" aria-hidden="true">HB</span>
+                            <div>
+                                <p class="support-eyebrow">Hoodbits help centre</p>
+                                <h2 id="helpdesk-title">How can we help?</h2>
+                            </div>
+                        </div>
+                        <div class="support-head-actions">
+                            <button type="button" class="support-head-requests" data-support-view="requests">My requests</button>
+                            <button type="button" class="support-close" data-support-close aria-label="Close support">
+                                ${icon('close')}
+                            </button>
+                        </div>
+                    </header>
+
+                    <div class="support-body" id="helpdesk-body">
+                        <div class="support-home" id="helpdesk-home">
+                            <div class="support-hero">
+                                <p class="support-hero-eyebrow">Support that keeps a record</p>
+                                <h3>Tell us what happened.<br><span>We’ll take it from there.</span></h3>
+                                <p>Pick a topic to start a request. You’ll get a reference, a status and a thread you can come back to.</p>
+                                <div class="support-hero-points">
+                                    <span>${icon('check', 'support-point-icon')} No account needed</span>
+                                    <span>${icon('check', 'support-point-icon')} Reply by email</span>
+                                    <span>${icon('check', 'support-point-icon')} Private reference</span>
+                                </div>
+                            </div>
+
+                            <section class="support-section">
+                                <div class="support-section-head">
+                                    <h3>Choose a topic</h3>
+                                    <span>Start a new request</span>
+                                </div>
+                                <div class="support-topic-grid" id="support-topic-grid"></div>
+                            </section>
+
+                            <section class="support-section">
+                                <div class="support-section-head">
+                                    <h3>Quick answers</h3>
+                                    <span>Common questions</span>
+                                </div>
+                                <div class="support-faq-list" id="support-faq-list"></div>
+                            </section>
+                        </div>
+
+                        <div class="support-ticket-view" id="helpdesk-ticket" hidden>
+                            <div class="support-ticket-banner">
+                                <div>
+                                    <p class="support-eyebrow">Support request</p>
+                                    <h3 id="helpdesk-ticket-title">Your request</h3>
+                                </div>
+                                <button type="button" class="support-new-button" data-support-new>
+                                    ${icon('plus', 'support-new-icon')} New request
+                                </button>
+                            </div>
+                            <div class="support-ticket-summary" id="helpdesk-ticket-summary"></div>
+                            <div class="support-thread" id="helpdesk-thread" role="log" aria-live="polite" aria-label="Support conversation"></div>
+                        </div>
+
+                        <div class="support-requests-view" id="helpdesk-requests" hidden>
+                            <div class="support-ticket-banner">
+                                <div>
+                                    <p class="support-eyebrow">Your history</p>
+                                    <h3>My requests</h3>
+                                </div>
+                                <button type="button" class="support-new-button" data-support-view="home">
+                                    ${icon('plus', 'support-new-icon')} New request
+                                </button>
+                            </div>
+                            <div class="support-requests-list" id="support-requests-list"></div>
+                        </div>
+                    </div>
+
+                    <div class="support-composer" id="helpdesk-composer-wrap">
+                        <div class="support-composer-top">
+                            <div class="support-context">
+                                <span class="support-context-label">Topic</span>
+                                <button type="button" class="support-topic-pill" data-support-view="home">
+                                    <span id="helpdesk-topic-label">Something else</span>
+                                    <span aria-hidden="true">Change</span>
+                                </button>
+                                <span class="support-ticket-chip" id="helpdesk-ticket-chip" hidden></span>
+                            </div>
+                            <span class="support-composer-response">${icon('lock', 'support-inline-icon')} Replies by email, usually within 1 business day</span>
+                        </div>
+
+                        <form class="support-form" id="helpdesk-form" novalidate>
+                            <div class="support-fields">
+                                <label class="support-field">
+                                    <span>Reply-to email</span>
+                                    <input class="support-input" type="email" id="helpdesk-email" name="email" maxlength="254" autocomplete="email" placeholder="you@example.com">
+                                </label>
+                                <label class="support-field">
+                                    <span>Subject</span>
+                                    <input class="support-input" type="text" id="helpdesk-subject" name="subject" maxlength="200" autocomplete="off" placeholder="What is this about?">
+                                </label>
+                            </div>
+
+                            <div class="support-message-box">
+                                <label class="visually-hidden" for="helpdesk-message">Your message to support</label>
+                                <textarea class="support-textarea" id="helpdesk-message" name="message" rows="2" maxlength="2000" placeholder="Describe what happened…" aria-describedby="helpdesk-count"></textarea>
+                                <div class="support-compose-actions">
+                                    <span class="support-count" id="helpdesk-count" aria-live="polite"></span>
+                                    <button class="support-send" id="helpdesk-send" type="submit">
+                                        ${icon('arrow', 'support-send-icon')} Send
+                                    </button>
+                                </div>
+                            </div>
+                            <p class="support-compose-status" id="helpdesk-status" role="status" aria-live="polite"></p>
+                        </form>
+                    </div>
+                </section>
             </div>
         `;
 
@@ -190,523 +468,545 @@
         return element;
     }
 
-    /**
-     * Appends a message to the transcript.
-     *
-     * `role="log"` on the thread means assistive technology announces additions without
-     * stealing focus, which is what a conversation needs: the user is typing, and an
-     * announcement should not move the caret.
-     */
-    function addMessage(role, text) {
-        if (!thread) return;
-        const bubble = document.createElement('div');
-        bubble.className = `helpdesk-message is-${role}`;
-        const who = document.createElement('p');
-        who.className = 'helpdesk-message-who';
-        who.textContent = role === 'you' ? 'You' : AGENT_NAME;
-        const body = document.createElement('p');
-        body.className = 'helpdesk-message-body';
-        body.textContent = text;
-        bubble.append(who, body);
-        thread.appendChild(bubble);
-        thread.scrollTop = thread.scrollHeight;
+    function ensureDialog() {
+        return document.getElementById(DIALOG_ID) || buildDialog();
     }
 
-    function addTopicChips() {
-        if (!thread) return;
-        const row = document.createElement('div');
-        row.className = 'helpdesk-topics';
-        const label = document.createElement('p');
-        label.className = 'helpdesk-topics-label';
-        label.id = 'helpdesk-topics-label';
-        label.textContent = 'Common questions';
-        row.appendChild(label);
-        for (const [index, topic] of TOPICS.entries()) {
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'helpdesk-chip';
-            chip.dataset.topic = String(index);
-            chip.textContent = topic.label;
-            row.appendChild(chip);
+    function renderHome() {
+        const filter = searchTerm.trim().toLowerCase();
+        const topics = TOPICS.filter((topic) => !filter
+            || topic.label.toLowerCase().includes(filter)
+            || topic.title.toLowerCase().includes(filter)
+            || topic.description.toLowerCase().includes(filter));
+
+        const grid = document.getElementById('support-topic-grid');
+        if (grid) {
+            grid.replaceChildren(...topics.map((topic) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'support-topic-card';
+                button.dataset.supportTopic = topic.key;
+                button.innerHTML = `
+                    <span class="support-topic-icon">${icon(topic.icon)}</span>
+                    <span class="support-topic-copy">
+                        <strong>${escapeHtml(topic.title)}</strong>
+                        <span>${escapeHtml(topic.description)}</span>
+                    </span>
+                    <span class="support-topic-arrow" aria-hidden="true">${icon('arrow')}</span>
+                `;
+                return button;
+            }));
+            if (topics.length === 0) {
+                const empty = document.createElement('p');
+                empty.className = 'support-empty';
+                empty.textContent = 'No topic matches that search. Try a shorter word, or send a message below.';
+                grid.append(empty);
+            }
         }
-        thread.appendChild(row);
-        thread.scrollTop = thread.scrollHeight;
-    }
 
-    function setStatus(text, tone) {
-        if (!statusLine) return;
-        statusLine.textContent = text || '';
-        statusLine.className = `helpdesk-status${tone ? ` is-${tone}` : ''}`;
-    }
-
-    function setBusy(busy) {
-        submitting = busy;
-        if (sendButton) {
-            sendButton.disabled = busy;
-            sendButton.textContent = busy ? 'Sending...' : 'Send';
+        const faqList = document.getElementById('support-faq-list');
+        if (faqList) {
+            const faqs = FAQS.filter((faq) => !filter || faq.label.toLowerCase().includes(filter));
+            faqList.replaceChildren(...faqs.map((faq) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'support-faq';
+                button.dataset.supportFaq = faq.label;
+                button.innerHTML = `<span>${escapeHtml(faq.label)}</span><span aria-hidden="true">${icon('arrow')}</span>`;
+                return button;
+            }));
+            if (faqs.length === 0 && filter) {
+                const empty = document.createElement('p');
+                empty.className = 'support-empty';
+                empty.textContent = 'No quick answer matches. The message box below reaches a person.';
+                faqList.append(empty);
+            }
+            faqList.hidden = faqs.length === 0 && !filter;
         }
-        if (composer) composer.disabled = busy;
-        for (const chip of document.querySelectorAll('.helpdesk-chip')) chip.disabled = busy;
     }
 
-    function updateCount() {
-        if (!composer) return;
-        const counter = document.getElementById('helpdesk-count');
-        if (!counter) return;
-        const limit = composer.maxLength || 0;
-        if (limit === 0) return;
-        const remaining = limit - composer.value.length;
-        counter.textContent = remaining <= 0
-            ? 'Message is full'
-            : `${remaining} characters left`;
-        counter.classList.toggle('is-warning', remaining > 0 && remaining <= 200);
+    function showView(next) {
+        view = next;
+        if (home) home.hidden = next !== 'home';
+        if (body?.querySelector('#helpdesk-ticket')) body.querySelector('#helpdesk-ticket').hidden = next !== 'ticket';
+        if (requestsView) requestsView.hidden = next !== 'requests';
+        if (composer) composer.hidden = next === 'requests';
+        document.querySelectorAll('[data-support-view]').forEach((control) => {
+            control.classList.toggle('is-active', control.dataset.supportView === next && control.classList.contains('support-nav-button'));
+        });
+        const heading = document.getElementById('helpdesk-title');
+        if (heading) {
+            heading.textContent = next === 'requests' ? 'My requests' : next === 'ticket' ? 'Your request' : 'How can we help?';
+        }
+        if (next === 'requests') loadRequests();
+        if (next === 'home') {
+            renderHome();
+            setTimeout(() => document.getElementById('helpdesk-search')?.focus(), 30);
+        }
+        if (next === 'ticket') {
+            renderThread();
+            setTimeout(() => messageInput?.focus(), 30);
+        }
     }
 
-    /**
-     * Grows the composer only when what is in it genuinely does not fit.
-     *
-     * The previous version set the height to `auto`, read `scrollHeight`, and wrote that back.
-     * For an empty box that returned 120px -- at or past the cap -- so the composer opened
-     * 271px tall on a 360x640 phone, the transcript was squeezed to its minimum, and the Send
-     * button finished below the bottom of its own dialog. A chat box taller than the
-     * conversation in it is wrong before any of that.
-     *
-     * The fix is to measure against the height the box already has rather than against `auto`:
-     * if the content fits in what the stylesheet gives it, the inline height is cleared and
-     * CSS decides. Only real overflow grows it, and only up to the cap. The cap matches the
-     * `max-height` in the stylesheet, because a textarea that grows past its own `max-height`
-     * is clipped rather than scrolled, which loses the last line of what someone typed.
-     */
-    function autoResize() {
-        if (!composer) return;
-        if (composer.scrollHeight <= composer.clientHeight) {
-            composer.style.height = '';
+    function renderThread() {
+        if (!thread) return;
+        if (!activeTicket) {
+            thread.replaceChildren();
             return;
         }
-        composer.style.height = `${Math.min(composer.scrollHeight, COMPOSER_MAX)}px`;
-    }
-
-    /** Rebuilds the opening transcript, so reopening the desk is a fresh conversation. */
-    /**
-     * The opening beat: a typing indicator, then the greeting and the chips.
-     *
-     * Added because the desk used to appear fully formed, which reads as a form that was already
-     * open before you got there rather than as somebody answering you. The delay is the whole
-     * effect and it is also the risk: an indicator that never resolves is worse than no indicator,
-     * so the timer is cleared and the reveal forced on close, and the greeting is guaranteed to
-     * arrive whether or not the timer fires.
-     */
-    function addTypingIndicator() {
-        if (!thread) return;
-        const row = document.createElement('div');
-        row.className = 'helpdesk-typing';
-        row.id = 'helpdesk-typing';
-        // `role="status"` so the wait is announced. The dots themselves are hidden from assistive
-        // technology because "dot dot dot" is not a useful rendering of what is happening.
-        row.setAttribute('role', 'status');
-        row.innerHTML = `
-            <span class="visually-hidden">${escapeHtml(AGENT_NAME)} is typing&hellip;</span>
-            <span class="helpdesk-typing-dots" aria-hidden="true">
-                <span></span><span></span><span></span>
-            </span>
-        `;
-        thread.appendChild(row);
-    }
-
-    /** Puts the greeting and the chips up, and takes the indicator down. */
-    function revealOpening() {
-        if (!thread) return;
-        thread.replaceChildren();
-        addMessage('agent', OPENING_GREETING);
-        addTopicChips();
-        composer?.focus();
-    }
-
-    function resetThread() {
-        if (!thread) return;
-        clearTimeout(openingTimer);
-        openingTimer = null;
-
-        thread.replaceChildren();
-        addTypingIndicator();
-
-        openingTimer = setTimeout(() => {
-            openingTimer = null;
-            revealOpening();
-        }, OPENING_TYPING_MS);
-        setStatus('', '');
-
-        // The identity block is built once and then left in place for the rest of the session --
-        // the reply-to address and the topic stay editable across every message in the thread.
-        // Rebuilding it on open is what used to throw those away.
-        let identity = dialog?.querySelector('#helpdesk-identity');
-        if (!identity) {
-            identity = buildIdentityBlock();
-            dialog?.querySelector('.helpdesk-composer')?.before(identity);
+        const messages = Array.isArray(activeTicket.messages) ? activeTicket.messages : [];
+        const summary = document.getElementById('helpdesk-ticket-summary');
+        const title = document.getElementById('helpdesk-ticket-title');
+        if (title) title.textContent = activeTicket.subject || 'Your request';
+        if (summary) {
+            summary.innerHTML = `
+                <span class="support-status support-status-${escapeHtml(activeTicket.status || 'open')}">${escapeHtml(activeTicket.status || 'open')}</span>
+                <span class="support-reference">${escapeHtml(activeTicket.reference)}</span>
+                <span class="support-summary-meta">${escapeHtml(topicFor(activeTicket.topic).label)} · ${escapeHtml(activeTicket.priority || 'normal')} priority</span>
+                <span class="support-summary-meta">${messages.length} message${messages.length === 1 ? '' : 's'}</span>
+            `;
         }
-        const emailInput = identity.querySelector('#helpdesk-email');
-        let email = '';
-        try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
-            // Storage unavailable; the visitor types it.
+
+        const nodes = [];
+        for (const message of messages) {
+            const isSupport = String(message.author || message.role || '').toLowerCase() === 'support'
+                || String(message.role || '').toLowerCase() === 'agent';
+            const bubble = document.createElement('div');
+            bubble.className = `support-message ${isSupport ? 'is-support' : 'is-player'}`;
+            const who = document.createElement('span');
+            who.className = 'support-message-who';
+            who.textContent = isSupport ? 'Hoodbits Support' : 'You';
+            const text = document.createElement('p');
+            text.className = 'support-message-body';
+            text.textContent = message.body || message.message || '';
+            const when = document.createElement('span');
+            when.className = 'support-message-time';
+            when.textContent = formatDate(message.created_at || message.createdAt);
+            bubble.append(who, text, when);
+            nodes.push(bubble);
         }
-        // Seeded only when the field is empty. Reopening the desk used to overwrite whatever was
-        // in it with the stored address, which silently undid a correction the reader had just
-        // made -- and did it in a way that looked like the field had refused to keep the edit.
-        if (emailInput && !emailInput.value.trim()) emailInput.value = email;
+        if (nodes.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'support-empty';
+            empty.textContent = 'No messages on this request yet.';
+            nodes.push(empty);
+        }
+        if (activeTicket.status !== 'closed') {
+            const note = document.createElement('div');
+            note.className = 'support-system-note';
+            note.innerHTML = `<strong>We reply by email.</strong><span>You can add more details below. The thread and reference stay attached to this request.</span>`;
+            nodes.push(note);
+        }
+        thread.replaceChildren(...nodes);
+        thread.scrollTop = thread.scrollHeight;
+    }
 
-        // The topic is prefilled rather than replaced, for the same reason. A chip sets this
-        // when one is picked, and that is more specific than a generic default, so a topic the
-        // reader chose is never overwritten by "Support request" on the way back in.
-        const subject = dialog.querySelector('#helpdesk-subject');
-        if (subject && !subject.value.trim()) subject.value = 'Support request';
-
-        // Open exactly when it has something to fill in. Empty means the address still has to be
-        // typed, and hiding a form field behind a disclosure that says so is a field nobody finds;
-        // filled means it can collapse and give its height back to the composer, which is what
-        // keeps Send on screen at a 640px-tall viewport.
-        identity.open = !(emailInput?.value || '').trim();
-        syncIdentitySummary();
-
-        if (composer) {
-            composer.value = '';
+    function startRequest(topicKey, prompt = '') {
+        activeTicket = null;
+        currentTopic = topicKey || 'other';
+        const topic = selectedTopic();
+        if (subjectInput) subjectInput.value = topic.title;
+        if (messageInput) {
+            messageInput.value = prompt || topic.prompt || '';
+            messageInput.placeholder = topic.key === 'other'
+                ? 'Describe what happened…'
+                : `Describe the ${topic.label.toLowerCase()} issue…`;
+        }
+        syncComposer();
+        showView('home');
+        if (messageInput) {
+            messageInput.focus();
             autoResize();
+            updateCount();
+            messageInput.setSelectionRange(messageInput.value.length, messageInput.value.length);
         }
+        setStatus('');
+    }
+
+    function openTicket(ticket) {
+        activeTicket = ticket;
+        currentTopic = ticket.topic || currentTopic;
+        if (subjectInput) subjectInput.value = ticket.subject || selectedTopic().title;
+        if (messageInput) {
+            messageInput.value = '';
+            messageInput.placeholder = 'Add more details to this request…';
+        }
+        syncComposer();
+        showView('ticket');
         updateCount();
+        setStatus('');
     }
 
-    /**
-     * The identity block, kept as its own function because `resetThread` has to be able to
-     * rebuild the one `send` used to remove, and two copies of this markup is already one too many.
-     *
-     * A `<details>`, which is what makes this block affordable at all. Two visible fields rather
-     * than the one it had -- the subject used to be a `type="hidden"` input, so the topic the chips
-     * set was invisible and unchangeable, and someone whose problem did not match a chip could not
-     * correct it in words. That fix cost about 90px of height, and at a 640px-tall viewport that
-     * was the 90px that pushed the Send button off the bottom of the dialog. A composer you have to
-     * scroll for is the one thing this dialog is not allowed to have.
-     *
-     * So the block collapses. It is open when there is no address -- when it has to be filled in,
-     * nobody has to ask for it -- and closed once there is, leaving one line that says where the
-     * reply is going and a control to change it. `<details>` rather than a button and a class,
-     * because the open state is then real DOM state rather than a flag that can disagree with what
-     * is on screen, and because the keyboard and the screen-reader announcement come with it.
-     */
-    function buildIdentityBlock() {
-        const block = document.createElement('details');
-        block.className = 'helpdesk-identity';
-        block.id = 'helpdesk-identity';
-        block.innerHTML = `
-            <summary class="helpdesk-identity-summary">
-                <span class="helpdesk-identity-summary-text" id="helpdesk-identity-summary-text">Reply-to address</span>
-                <span class="helpdesk-identity-summary-action" aria-hidden="true">Change</span>
-            </summary>
+    async function loadRequests() {
+        const list = document.getElementById('support-requests-list');
+        if (!list) return;
+        let entries = readStored();
 
-            <div class="helpdesk-identity-fields">
-                <label class="helpdesk-identity-label" for="helpdesk-email">Reply-to email</label>
-                <input class="form-input helpdesk-email" type="email" id="helpdesk-email"
-                       name="email" maxlength="254" autocomplete="email"
-                       placeholder="you@example.com" aria-describedby="helpdesk-email-hint">
-                <!-- Deliberately short. This block is what had to lose height to make room for the
-                     topic field, so every word here is a word taken from the transcript. "Where our
-                     answer goes" is the part that matters; the rest is reassurance the reader does
-                     not need twice. -->
-                <p class="field-hint" id="helpdesk-email-hint">Where our answer goes.</p>
+        const session = token();
+        if (session) {
+            try {
+                const response = await fetch('/api/support/tickets', {
+                    headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                    credentials: 'same-origin'
+                });
+                if (response.ok) {
+                    const payload = await response.json();
+                    const serverTickets = Array.isArray(payload.tickets) ? payload.tickets : [];
+                    for (const ticket of serverTickets) {
+                        const local = entries.find((entry) => entry.reference === ticket.reference);
+                        if (!local) {
+                            entries.push({
+                                reference: ticket.reference,
+                                subject: ticket.subject,
+                                topic: ticket.topic,
+                                priority: ticket.priority,
+                                status: ticket.status,
+                                createdAt: ticket.createdAt,
+                                updatedAt: ticket.updatedAt,
+                                messages: [],
+                                lastMessage: ticket.lastMessage || ''
+                            });
+                        } else {
+                            local.status = ticket.status;
+                            local.updatedAt = ticket.updatedAt || local.updatedAt;
+                            local.lastMessage = ticket.lastMessage || local.lastMessage;
+                        }
+                    }
+                }
+            } catch {
+                // The local list is still useful when the account request fails.
+            }
+        }
 
-                <label class="helpdesk-identity-label is-second" for="helpdesk-subject">What is it about?</label>
-                <input class="form-input helpdesk-subject" type="text" id="helpdesk-subject"
-                       name="subject" maxlength="200" autocomplete="off"
-                       placeholder="A deposit, a withdrawal, a bet..."
-                       aria-describedby="helpdesk-subject-hint">
-                <p class="field-hint" id="helpdesk-subject-hint">One line is plenty. Pick a topic above to fill this in.</p>
-            </div>
-        `;
-        return block;
-    }
-
-    /**
-     * Keeps the summary line in step with what the fields actually hold.
-     *
-     * A collapsed block that still said "Reply-to address" would be worse than no summary at all:
-     * the whole reason to collapse it is that the reader can stop thinking about it, and that only
-     * works if the one line left on screen tells them the reply is going somewhere real.
-     */
-    function syncIdentitySummary() {
-        const block = dialog?.querySelector('#helpdesk-identity');
-        const text = block?.querySelector('#helpdesk-identity-summary-text');
-        if (!text) return;
-
-        const address = (block.querySelector('#helpdesk-email')?.value || '').trim();
-        const subject = (block.querySelector('#helpdesk-subject')?.value || '').trim();
-
-        if (!address) {
-            text.textContent = 'Add a reply-to email';
+        entries.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+        if (entries.length === 0) {
+            list.innerHTML = `
+                <div class="support-empty-card">
+                    <span class="support-empty-icon">${icon('chat')}</span>
+                    <h4>No requests yet</h4>
+                    <p>When you send one, its reference and status will appear here on this device. Signed-in requests follow your account.</p>
+                    <button type="button" class="support-empty-action" data-support-view="home">Start a request</button>
+                </div>
+            `;
             return;
         }
-        text.textContent = subject
-            ? `Replying to ${address} · ${subject}`
-            : `Replying to ${address}`;
+
+        list.replaceChildren(...entries.map((entry) => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'support-request-card';
+            card.dataset.supportTicket = entry.reference;
+            card.innerHTML = `
+                <span class="support-request-top">
+                    <span class="support-status support-status-${escapeHtml(entry.status || 'open')}">${escapeHtml(entry.status || 'open')}</span>
+                    <span class="support-request-reference">${escapeHtml(entry.reference)}</span>
+                    <span class="support-request-date">${escapeHtml(formatDate(entry.updatedAt || entry.createdAt))}</span>
+                </span>
+                <strong>${escapeHtml(entry.subject || 'Support request')}</strong>
+                <span class="support-request-preview">${escapeHtml(entry.lastMessage || 'Open this request to view the thread.')}</span>
+                <span class="support-request-foot">${escapeHtml(topicFor(entry.topic).label)} · ${escapeHtml(entry.priority || 'normal')} priority <span aria-hidden="true">→</span></span>
+            `;
+            return card;
+        }));
+    }
+
+    async function openRequest(reference) {
+        const local = storedTicket(reference);
+        let ticket = local;
+        const session = token();
+        if (session && (!ticket || !Array.isArray(ticket.messages) || ticket.messages.length === 0)) {
+            try {
+                const response = await fetch(`/api/support/tickets/${encodeURIComponent(reference)}`, {
+                    headers: { Authorization: `Bearer ${session}`, Accept: 'application/json' },
+                    credentials: 'same-origin'
+                });
+                if (response.ok) {
+                    const payload = await response.json();
+                    ticket = {
+                        ...(local || {}),
+                        ...payload.ticket,
+                        accessToken: local?.accessToken || null,
+                        messages: payload.ticket.messages || []
+                    };
+                }
+            } catch {
+                // Fall back to the local copy below.
+            }
+        }
+        if (!ticket) {
+            setStatus('That request could not be opened on this device. Sign in to reload it from your account.', 'error');
+            return;
+        }
+        saveTicket(ticket);
+        openTicket(ticket);
+    }
+
+    function validateEmail(value) {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
+    }
+
+    async function send(event) {
+        event.preventDefault();
+        if (submitting) return;
+        const message = String(messageInput?.value || '').trim();
+        const email = String(emailInput?.value || '').trim();
+        const subject = String(subjectInput?.value || '').trim() || selectedTopic().title;
+        if (!message) {
+            setStatus('Write your message first.', 'error');
+            messageInput?.focus();
+            return;
+        }
+        if (!validateEmail(email)) {
+            setStatus('Add an email address we can reply to.', 'error');
+            emailInput?.focus();
+            return;
+        }
+
+        rememberEmail(email);
+        const session = token();
+        setBusy(true);
+        setStatus(activeTicket ? 'Adding your details…' : 'Creating your request…');
+
+        try {
+            if (activeTicket) {
+                const response = await fetch(`/api/support/tickets/${encodeURIComponent(activeTicket.reference)}/messages`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(session ? { Authorization: `Bearer ${session}` } : {})
+                    },
+                    body: JSON.stringify({
+                        message,
+                        accessToken: activeTicket.accessToken || undefined
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.error || 'Your reply could not be sent.');
+                const messages = [...(activeTicket.messages || []), {
+                    author: 'player', body: message, created_at: new Date().toISOString()
+                }];
+                activeTicket = { ...activeTicket, messages, updatedAt: new Date().toISOString() };
+                saveTicket(activeTicket);
+                clearDraft();
+                renderThread();
+                messageInput.value = '';
+                autoResize();
+                updateCount();
+                setStatus(`Added to ${activeTicket.reference}. We’ll reply to ${email}.`, 'success');
+            } else {
+                const response = await fetch('/api/contact', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(session ? { Authorization: `Bearer ${session}` } : {})
+                    },
+                    body: JSON.stringify({
+                        name: email.split('@')[0] || 'Player',
+                        email,
+                        subject,
+                        topic: currentTopic,
+                        message
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.error || 'Your request could not be sent.');
+
+                const created = result.ticket;
+                activeTicket = {
+                    ...created,
+                    messages: [{ author: 'player', body: message, created_at: new Date().toISOString() }]
+                };
+                currentTopic = created.topic || currentTopic;
+                saveTicket(activeTicket);
+                clearDraft();
+                if (subjectInput) subjectInput.value = created.subject || subject;
+                showView('ticket');
+                syncComposer();
+                renderThread();
+                messageInput.value = '';
+                messageInput.placeholder = 'Add more details to this request…';
+                autoResize();
+                updateCount();
+                setStatus(`Request ${created.reference} created. We’ll reply to ${email}.`, 'success');
+            }
+        } catch (error) {
+            setStatus(error.message || 'That did not send. Your message is still in the box.', 'error');
+        } finally {
+            setBusy(false);
+            messageInput?.focus();
+        }
+    }
+
+    function bind() {
+        if (wired || !dialog) return;
+        wired = true;
+
+        dialog.addEventListener('click', (event) => {
+            const close = event.target.closest('[data-support-close]');
+            if (close) {
+                dialog.close();
+                return;
+            }
+            const viewButton = event.target.closest('[data-support-view]');
+            if (viewButton) {
+                const next = viewButton.dataset.supportView;
+                if (next === 'home') {
+                    activeTicket = null;
+                    if (messageInput) {
+                        messageInput.value = '';
+                        messageInput.placeholder = 'Describe what happened…';
+                    }
+                    if (subjectInput) subjectInput.value = selectedTopic().title;
+                    setStatus('');
+                }
+                showView(next);
+                return;
+            }
+            const topic = event.target.closest('[data-support-topic]');
+            if (topic) {
+                startRequest(topic.dataset.supportTopic);
+                return;
+            }
+            const faq = event.target.closest('[data-support-faq]');
+            if (faq) {
+                const item = FAQS.find((entry) => entry.label === faq.dataset.supportFaq);
+                if (item) startRequest(item.topic, item.prompt);
+                return;
+            }
+            const newRequest = event.target.closest('[data-support-new]');
+            if (newRequest) {
+                activeTicket = null;
+                if (messageInput) messageInput.value = '';
+                setStatus('');
+                showView('home');
+                return;
+            }
+            const request = event.target.closest('[data-support-ticket]');
+            if (request) {
+                openRequest(request.dataset.supportTicket);
+                return;
+            }
+            if (event.target === dialog) dialog.close();
+        });
+
+        dialog.querySelector('#helpdesk-search')?.addEventListener('input', (event) => {
+            searchTerm = event.target.value || '';
+            renderHome();
+        });
+
+        dialog.querySelector('#helpdesk-form')?.addEventListener('submit', send);
+
+        messageInput?.addEventListener('input', () => {
+            autoResize();
+            updateCount();
+            saveDraft();
+        });
+
+        emailInput?.addEventListener('input', () => {
+            rememberEmail(emailInput.value);
+            saveDraft();
+        });
+        subjectInput?.addEventListener('input', saveDraft);
+
+        dialog.addEventListener('close', () => {
+            if (messageInput) messageInput.style.height = '';
+        });
+    }
+
+    function saveDraft() {
+        try {
+            localStorage.setItem(DRAFT_KEY, JSON.stringify({
+                email: emailInput?.value || '',
+                subject: subjectInput?.value || '',
+                message: messageInput?.value || '',
+                topic: currentTopic
+            }));
+        } catch { /* storage disabled */ }
+    }
+
+    function clearDraft() {
+        try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage disabled */ }
+    }
+
+    function readDraft() {
+        try {
+            const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+            return draft && typeof draft === 'object' ? draft : null;
+        } catch {
+            return null;
+        }
     }
 
     function open() {
         dialog = ensureDialog();
+        body = dialog.querySelector('#helpdesk-body');
         thread = dialog.querySelector('#helpdesk-thread');
-        composer = dialog.querySelector('#helpdesk-message');
+        home = dialog.querySelector('#helpdesk-home');
+        requestsView = dialog.querySelector('#helpdesk-requests');
+        composer = dialog.querySelector('#helpdesk-composer-wrap');
+        messageInput = dialog.querySelector('#helpdesk-message');
+        emailInput = dialog.querySelector('#helpdesk-email');
+        subjectInput = dialog.querySelector('#helpdesk-subject');
         sendButton = dialog.querySelector('#helpdesk-send');
         statusLine = dialog.querySelector('#helpdesk-status');
+        countLine = dialog.querySelector('#helpdesk-count');
+        topicLabel = dialog.querySelector('#helpdesk-topic-label');
+        ticketChip = dialog.querySelector('#helpdesk-ticket-chip');
 
-        // Wired once, on the first open. The dialog element is created lazily and then kept,
-        // so re-binding on every open would attach a second `submit` handler each time and
-        // every send would go out twice.
-        if (!wired) {
-            wired = true;
-            dialog.querySelector('#helpdesk-form')?.addEventListener('submit', send);
-            composer?.addEventListener('input', () => {
-                autoResize();
-                updateCount();
-            });
-            // Keeps the collapsed summary truthful while the fields are being edited. Delegated
-            // rather than bound per input because both fields live inside a block that is built
-            // once and kept, so they could be bound directly -- but the summary has to react to
-            // the topic input being filled by a chip as well as typed into, and one `input`
-            // listener on the container covers both without knowing which changed.
-            dialog.querySelector('#helpdesk-identity')?.addEventListener('input', syncIdentitySummary);
-            dialog.addEventListener('click', (event) => {
-                if (event.target === dialog) close();
-            });
+        bind();
+
+        const draft = readDraft();
+        if (emailInput && !emailInput.value.trim()) {
+            emailInput.value = rememberedEmail() || draft?.email || '';
         }
-
-// The reply-to address used to be set here by writing
-// `identity.textContent = 'Replying to ...'`.
-//
-// That destroyed the identity block. `#helpdesk-identity` is the element that *contains* the
-// email and subject inputs, and assigning `textContent` to it replaces every child with one text
-// node -- so for a signed-in visitor, whose address is in `sessionStorage` and therefore took
-// this branch, opening the desk deleted both fields. That is the whole of "I cannot change the
-// email address": there was no address to change, and the next send failed on a missing input.
-//
-// `resetThread` seeds the address into the input instead, which is where it belongs, and it
-// seeds it only when the field is empty so a correction survives.
-if (!dialog.open) dialog.showModal();
-resetThread();
-// The composer, not the close button and not the first chip. Someone opening a help desk
-// has a problem in mind, and the fastest route to describing it is typing.
-composer?.focus();
-}
-
-function close() {
-            if (!dialog?.open) return;
-            // Cleared here rather than only in `resetThread`, so a desk closed during the opening
-            // beat cannot leave a pending timer that fires against a closed dialog. The greeting is
-            // not lost either way -- reopening runs `resetThread` again -- but a timer firing into
-            // a dialog nobody is looking at is the kind of thing that turns into a bug report.
-            clearTimeout(openingTimer);
-            openingTimer = null;
-            dialog.close();
+        if (subjectInput && !subjectInput.value.trim()) {
+            subjectInput.value = draft?.subject || selectedTopic().title;
         }
-
-    async function send(event) {
-        event.preventDefault();
-        if (submitting || !composer) return;
-
-        const message = composer.value.trim();
-        if (!message) {
-            setStatus('Write your message first.', 'error');
-            composer.focus();
-            return;
+        if (messageInput && !messageInput.value.trim() && draft?.message) {
+            messageInput.value = draft.message;
         }
+        if (draft?.topic && !activeTicket) currentTopic = draft.topic;
 
-        // Where the answer goes. A chat with no address is a chat with no reply, so this is
-        // asked for before anything is sent, not discovered from a failure.
-        let email = '';
-        try { email = sessionStorage.getItem('hoodbitsEmail') || ''; } catch {
-            // Storage unavailable.
-        }
-        const emailInput = dialog.querySelector('#helpdesk-email');
-        const address = (emailInput?.value || email).trim();
-        if (!address) {
-            setStatus('Add an email address so we can reply to you.', 'error');
-            emailInput?.focus();
-            return;
-        }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) {
-            setStatus('That email address does not look right, so nobody would be able to reply.', 'error');
-            emailInput?.focus();
-            return;
-        }
-
-        const name = (dialog.querySelector('#helpdesk-name')?.value || '').trim() || address;
-        const subject = dialog.querySelector('#helpdesk-subject')?.value || 'Support request';
-
-        setBusy(true);
-        setStatus('Sending...', '');
-        addMessage('you', message);
-        composer.value = '';
-        autoResize();
+        syncComposer();
         updateCount();
+        autoResize();
+        setStatus('');
 
-        try {
-            const response = await fetch('/api/contact', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, email: address, subject, message })
-            });
-            const result = await response.json().catch(() => ({}));
+        if (activeTicket) showView('ticket');
+        else showView('home');
 
-            if (!response.ok) {
-                // The message stays in the composer. Losing what someone typed because the
-                // network blipped is the worst possible moment to clear a textarea.
-                composer.value = message;
-                autoResize();
-                updateCount();
-                setStatus(result.error || 'That did not send. Your message is back in the box.', 'error');
-                return;
-            }
-
-addMessage('agent', `Sent. We will reply to ${address}, usually within one business day. `
-                + 'You can close this and we will find you in your inbox.');
-            setStatus('Sent. Check your inbox for the reply.', 'success');
-            // The identity block stays, and it stays editable. It used to be removed here, on the
-            // reasoning that there is nothing left to correct once a reply is on its way -- which
-            // is true of the *first* message and wrong for every one after it. A chat is a thread:
-            // the reply that goes to a second message is sent to whatever is in that field at that
-            // moment, so taking the field away makes the second message either unsendable or
-            // silently aimed at an address the reader has since changed in another tab and cannot
-            // see from here.
-            //
-            // Collapsed rather than expanded: it has done its job for this message, and the height
-            // is what the composer needs. The summary keeps saying where the reply is going, and
-            // one click opens it again.
-            const identityBlock = dialog.querySelector('#helpdesk-identity');
-            if (identityBlock) {
-                syncIdentitySummary();
-                identityBlock.open = false;
-            }
-        } catch (error) {
-            composer.value = message;
-            autoResize();
-            updateCount();
-            setStatus(error.message || 'That did not send. Your message is back in the box.', 'error');
-        } finally {
-            setBusy(false);
-            composer?.focus();
-        }
+        if (!dialog.open) dialog.showModal();
+        if (activeTicket) messageInput?.focus();
+        else document.getElementById('helpdesk-search')?.focus();
     }
 
-    function escapeHtml(value) {
-        return String(value).replace(/[&<>"']/g, (char) => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        })[char]);
-    }
-
-    /**
-     * The always-there launcher, bottom right, on every page.
-     *
-     * Built here for the same reason the dialog is: it is one piece of behaviour that has to be
-     * identical everywhere, and a copy pasted into each page is a copy that will be missing from
-     * the page someone adds next.
-     *
-     * Bottom right rather than in the header, and that is the point of it: a help control in a
-     * header competes with the balance, the bell and the account menu, and the one moment someone
-     * reaches for it is when they are already looking at the page -- mid-deposit,
-     * mid-withdrawal, reading a receipt. Fixed, so it is there at every scroll position.
-     *
-     * The launcher opens a card, not the conversation. The card is where the promise lives -- what
-     * support is for, and one button that starts it -- and the conversation is a modal, which is
-     * not something to throw up over a page because somebody hovered a corner. Two taps on a
-     * phone and two on a desktop is the price of not covering the page someone is asking about.
-     *
-     * Hover and focus open the card, because that is where a pointer and a keyboard both already
-     * expect it. Tap toggles it, because a touch device has no hover and a control that only
-     * reveals itself on hover does not exist on half the site.
-     */
-    /**
-     * The launcher: one button that opens the desk.
-     *
-     * It used to be a button that opened a *card*, and the card held the sentence "Have a question
-     * about a deposit, a withdrawal, or a payment? Reach out to our support team" above a "Contact
-     * support" button that opened the desk. So getting to a conversation took two clicks and three
-     * pieces of text, and the text was pure restatement -- the card described the thing the second
-     * click already did, so every reader paid for a sentence to avoid a click.
-     *
-     * The card is gone and the button now opens the desk directly. Nothing was lost with it: the
-     * desk says the same thing in its first message, says how long a reply takes, and offers the
-     * topics. The launcher only has to say what it does.
-     *
-     * Which also removes the hover, pin and outside-click machinery that only existed to manage
-     * that card -- about forty lines of state for a panel nobody should have to dismiss.
-     */
     function ensureLauncher() {
         if (document.getElementById('helpdesk-launcher')) return;
-
         const launcher = document.createElement('div');
         launcher.className = 'helpdesk-launcher';
         launcher.id = 'helpdesk-launcher';
-        // `aria-label` because the visible label is hidden at 560px and below, where the button
-        // becomes a round icon. Without it the control would be named by the words that are
-        // no longer rendered, and a screen reader on a phone -- the reader most likely to be
-        // using the small button -- would be reading a name that is not on the screen. The
-        // accessible name does not change across breakpoints, so neither does what it says.
-        launcher.innerHTML = '<button type="button" class="helpdesk-launcher-button"'
-            + ' aria-label="Need help? Open the support chat"'
-            + ' data-helpdesk-trigger>'
-            + '<span class="helpdesk-launcher-icon" aria-hidden="true"></span>'
-            + '<span class="helpdesk-launcher-label" aria-hidden="true">Need help?</span>'
-            + '</button>';
-        // `has-helpdesk` is what style.css keys the page's bottom breathing room off. The
-        // launcher floats over the viewport corner, so without it the last line of the page
-        // -- the login card's footnote, the end of a legal page, the last row of a table --
-        // sat underneath the button. The class is added here rather than in the markup so a
-        // page that never mounts the launcher keeps its spacing and nothing reserves an
-        // empty strip at the bottom for a control that is not there.
+        launcher.innerHTML = `
+            <button type="button" class="helpdesk-launcher-button" aria-label="Open Hoodbits support"
+                    data-helpdesk-trigger>
+                <span class="helpdesk-launcher-icon" aria-hidden="true"></span>
+                <span class="helpdesk-launcher-label" aria-hidden="true">Support</span>
+                <span class="helpdesk-launcher-live" aria-hidden="true"></span>
+            </button>
+        `;
         document.body.classList.add('has-helpdesk');
         document.body.appendChild(launcher);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         ensureLauncher();
-
-        // Delegated rather than bound per trigger, because the launcher above is created here and
-        // a listener bound before it existed would be a listener attached to nothing. The dialog's
-        // own chips and close button are handled by the delegated listeners below.
         document.addEventListener('click', (event) => {
             const trigger = event.target.closest('[data-helpdesk-trigger]');
             if (!trigger) return;
             event.preventDefault();
             open();
         });
-
-        // Delegated on the document because the dialog is built after this runs, and the chips
-        // inside it are created fresh on every open. A listener bound once to a node that is
-        // replaced would be attached to a node that no longer exists.
-        document.addEventListener('click', (event) => {
-            const chip = event.target.closest('.helpdesk-chip');
-            if (!chip || !dialog?.contains(chip)) return;
-            const topic = TOPICS[Number(chip.dataset.topic)];
-            if (!topic || !composer) return;
-            // Fills, never sends.
-            composer.value = topic.prompt;
-            // The subject is what support triages on, so choosing a topic has to carry through
-            // to it. Without this every message arrives as "Support request" and the four most
-            // common problems become one undifferentiated queue.
-            const subject = dialog.querySelector('#helpdesk-subject');
-            if (subject) subject.value = topic.subject;
-            // A chip replaces the topic outright, so the summary -- which names the topic -- has to
-            // be told. The block is collapsed by now if it has an address, and a stale summary
-            // would say "Support request" while the message goes out as "Deposit not credited".
-            syncIdentitySummary();
-            composer.focus();
-            // Put the caret at the end of the prompt, so the next thing typed continues it
-            // rather than landing in the middle of the sentence.
-            composer.setSelectionRange(topic.prompt.length, topic.prompt.length);
-            autoResize();
-            updateCount();
-        });
-
-        // The close button and the backdrop, delegated on the document so they work no matter
-        // when the dialog was built. Escape needs no handler: `showModal()` gives a dialog
-        // that behaviour already, and adding a second one races the first.
-        document.addEventListener('click', (event) => {
-            if (event.target.closest('[data-helpdesk-close]') || event.target === dialog) close();
-        });
     });
+
+    window.HoodbitsSupport = { open };
 })();

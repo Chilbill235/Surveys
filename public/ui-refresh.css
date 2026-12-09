@@ -3012,3 +3012,4 @@ body .topbar #topbar-clock-date {
 @media (prefers-reduced-motion: reduce) {
     .button, .kyc-v2-primary, .toast { transition: none; animation: none; }
 }
+

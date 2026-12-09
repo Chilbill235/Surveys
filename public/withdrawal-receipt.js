@@ -210,17 +210,74 @@ function setFootnote(text) {
  * chain table in the client is a second copy to get wrong, and a wrong one produces a link to a
  * transaction that was never on any chain.
  */
-function explorerCell(label, url) {
+function explorerCell(label, url, { secondary = false } = {}) {
     if (!url) return null;
     const link = document.createElement('a');
-    link.className = 'receipt-link';
+    link.className = `receipt-link${secondary ? ' is-secondary' : ''}`;
     link.href = url;
-    link.textContent = label;
+    const text = document.createElement('span');
+    text.textContent = label;
+    const arrow = document.createElement('span');
+    arrow.className = 'receipt-link-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '↗';
+    link.append(text, arrow);
     // A new tab, and no opener: the explorer is a third party, and `noopener` is the difference
     // between "can read this page" and "cannot".
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     return link;
+}
+
+function shorten(value) {
+    const text = String(value || '');
+    return text.length > 18 ? `${text.slice(0, 8)}…${text.slice(-6)}` : text;
+}
+
+/** The payout's progress, rather than one word that hides which part is still moving. */
+function renderTimeline(withdrawal) {
+    const timeline = document.getElementById('receipt-timeline');
+    if (!timeline) return;
+    const status = String(withdrawal.status || '').toLowerCase();
+    const payout = String(withdrawal.payout_status || '').toUpperCase();
+    const refunded = Boolean(withdrawal.refunded_at) || status === 'refunded';
+    const failed = ['failed', 'cancelled'].includes(status) || refunded;
+    const sent = Boolean(withdrawal.payout_submitted_at) || Boolean(withdrawal.provider_reference)
+        || ['SENDING', 'PROCESSING', 'FINISHED'].includes(payout);
+    const paid = status === 'paid' || Boolean(withdrawal.paid_at)
+        || payout === 'FINISHED';
+
+    const steps = [
+        { label: 'Requested', detail: formatDateTime(withdrawal.created_at), done: true },
+        { label: 'Approved', detail: 'Ready to send', done: ['processing', 'paid'].includes(status) || sent, current: status === 'pending' },
+        { label: 'Sent to the network', detail: withdrawal.payout_submitted_at ? formatDateTime(withdrawal.payout_submitted_at) : 'Waiting to broadcast', done: sent, current: status === 'processing' && !sent },
+        { label: refunded ? 'Returned to balance' : 'Confirmed', detail: refunded ? formatDateTime(withdrawal.refunded_at) : (withdrawal.paid_at ? formatDateTime(withdrawal.paid_at) : 'Waiting for confirmation'), done: refunded || paid, current: sent && !paid && !refunded },
+    ];
+    if (failed && !refunded) {
+        steps.push({ label: 'Not sent', detail: withdrawalFailureText(withdrawal) || 'The payout could not be completed', done: false, failed: true });
+    }
+
+    timeline.replaceChildren(...steps.map((step) => {
+        const item = document.createElement('li');
+        item.className = 'receipt-step'
+            + (step.done ? ' is-done' : '')
+            + (step.current ? ' is-current' : '')
+            + (step.failed ? ' is-failed' : '');
+        const mark = document.createElement('span');
+        mark.className = 'receipt-step-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = step.done ? '✓' : step.failed ? '×' : '';
+        const copy = document.createElement('span');
+        copy.className = 'receipt-step-copy';
+        const label = document.createElement('strong');
+        label.textContent = step.label;
+        const detail = document.createElement('span');
+        detail.textContent = step.detail;
+        copy.append(label, detail);
+        item.append(mark, copy);
+        return item;
+    }));
+    timeline.hidden = false;
 }
 
 /**
@@ -296,8 +353,11 @@ function renderFacts(withdrawal) {
     }
     const reason = withdrawalFailureText(withdrawal);
     if (reason) rows.push(['Reason', reason]);
-    if (withdrawal.provider_reference) {
-        rows.push(['Transaction reference', withdrawal.provider_reference]);
+    // The explorer block below is the transaction record. A raw provider reference is an
+    // internal payout id, not something a player can look up, so it is not shown as if it were
+    // a transaction.
+    if (withdrawal.explorer?.transactionUrl && withdrawal.provider_reference) {
+        rows.push(['Transaction hash', shorten(withdrawal.provider_reference)]);
     }
 
     const list = document.createElement('div');
@@ -325,10 +385,22 @@ function renderFacts(withdrawal) {
         explorer.transactionUrl ? `View transaction on ${explorer.explorerName}` : '',
         explorer.transactionUrl
     );
-    if (txLink) {
+    const addressLink = explorerCell(
+        explorer.addressUrl ? `View destination on ${explorer.explorerName}` : '',
+        explorer.addressUrl,
+        { secondary: true }
+    );
+    if (txLink || addressLink) {
         const links = document.createElement('div');
         links.className = 'receipt-links';
-        links.append(txLink);
+        if (txLink) links.append(txLink);
+        if (addressLink) links.append(addressLink);
+        if (!txLink && addressLink) {
+            const note = document.createElement('p');
+            note.className = 'receipt-link-note';
+            note.textContent = 'The payout provider has not published a transaction hash yet. The destination link is available while it confirms.';
+            links.append(note);
+        }
         list.append(links);
     }
 
@@ -405,6 +477,7 @@ async function load() {
     const outcome = outcomeOf(withdrawal);
     setMessage(outcome.title, outcome.lead, outcome.state);
     renderFacts(withdrawal);
+    renderTimeline(withdrawal);
 
     const actions = document.getElementById('receipt-actions');
     if (actions) actions.hidden = false;

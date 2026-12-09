@@ -89,6 +89,10 @@ const casinoBonusCss = read('casino-bonus.css');
 // this refresh layer, also loaded last. It is part of the page's real CSS, so it belongs in
 // the class-coverage check for the same reason the two above do.
 const uiRefreshCss = read('ui-refresh.css');
+// The support centre and receipt explorer styles were split out so the rebuilt dialog could
+// ship without editing every page's stylesheet list by hand. It is linked by every page, so
+// its classes belong in the same coverage check as the other real stylesheets.
+const supportCentreCss = read('support-centre.css');
 
 // ---------------------------------------------------------------- JS parses
 //
@@ -736,7 +740,7 @@ for (const htmlFile of pages) {
 const embeddedCss = allScripts
     .map((jsFile) => [...read(jsFile).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n'))
     .join('\n');
-const allCssForClasses = `${css}\n${cashierCss}\n${authUiCss}\n${fairnessUiCss}\n${mobileUiCss}\n${casinoBonusCss}\n${uiRefreshCss}\n${embeddedCss}`;
+const allCssForClasses = `${css}\n${cashierCss}\n${authUiCss}\n${fairnessUiCss}\n${mobileUiCss}\n${casinoBonusCss}\n${uiRefreshCss}\n${supportCentreCss}\n${embeddedCss}`;
 const cssClasses = new Set([...allCssForClasses.matchAll(/\.([a-z][a-z0-9_-]*)/g)].map((m) => m[1]));
 
 const builtClasses = new Set();

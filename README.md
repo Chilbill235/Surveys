@@ -242,8 +242,9 @@ Configuration (all optional):
 | `GEO_ALLOWED_COUNTRIES` | Licensed-market allowlist. When set, every country not named is refused. |
 | `GEO_BLOCKED_COUNTRIES` | Extra countries to refuse in addition to the built-in prohibited/sanctioned list. |
 | `GEO_EXEMPT_COUNTRIES` | Removes specific countries from the built-in list. Use only with a licence that covers them. |
-| `GEO_ALLOW_US` | Default `false`. Set `true` only with `GEO_ALLOWED_US_STATES` for a US-licensed operation. |
-| `GEO_ALLOWED_US_STATES` | Comma-separated two-letter US states when `GEO_ALLOW_US=true`. Empty means no US state. |
+| `GEO_ALLOW_US` | Emergency switch. Set `false` to refuse the entire US; otherwise the state policy applies. |
+| `GEO_BLOCKED_US_STATES` | Extra two-letter US states to refuse on top of the built-in sweepstakes-prohibited list. |
+| `GEO_ALLOWED_US_STATES` | Optional US state allowlist. When set, only these states are accepted and the denylist is ignored. |
 
 The country header (`cf-ipcountry`, or `x-vercel-ip-country`) and US state header
 (`cf-region-code`, or `x-vercel-ip-country-region`) drive `/src/middlewares/geoGuard.js`.

@@ -20,6 +20,7 @@
     <script src="/session-gate.js" defer></script>
     <script src="/helpdesk.js?v=20261209-02" defer></script>
     <script src="/kyc.js?v=20261209-02" defer></script>
+    <link rel="stylesheet" href="/support-centre.css?v=20261209-03">
 </head>
 <body class="kyc-page" data-page="verify" data-requires-session="true">
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
@@ -57,34 +58,6 @@
                 It takes about two minutes and unlocks every deposit, withdrawal and game.
             </p>
 
-            <div class="kyc-v2-trust">
-                <span class="kyc-v2-trust-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
-                </span>
-                <span><strong>ID document + selfie</strong><small>Securely processed by Didit. We never store your document images.</small></span>
-            </div>
-
-            <ul class="kyc-v2-checks">
-                <li class="kyc-v2-check">
-                    <span class="kyc-v2-check-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2"/><path d="M14 10h4M14 14h3"/></svg>
-                    </span>
-                    <span class="kyc-v2-check-copy"><strong>Government ID</strong><span>Passport, driving licence or national ID card.</span></span>
-                </li>
-                <li class="kyc-v2-check">
-                    <span class="kyc-v2-check-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="4"/><path d="M4 21c.7-4 3.4-6 8-6s7.3 2 8 6"/></svg>
-                    </span>
-                    <span class="kyc-v2-check-copy"><strong>Live selfie</strong><span>Passive liveness and a face match to the document.</span></span>
-                </li>
-                <li class="kyc-v2-check">
-                    <span class="kyc-v2-check-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
-                    </span>
-                    <span class="kyc-v2-check-copy"><strong>Age and identity</strong><span>We confirm you are 18+ and that the identity is yours.</span></span>
-                </li>
-            </ul>
-
             <p class="kyc-v2-age">
                 <span class="kyc-v2-age-mark">18+</span>
                 Hoodbits only accepts players aged 18 or over. One account per person. Accounts
@@ -95,10 +68,6 @@
         <section class="kyc-v2-panel" aria-labelledby="kyc-status-title">
             <div class="kyc-v2-statusbar">
                 <span class="kyc-pill is-unverified" id="kyc-status-pill">Checking status</span>
-                <span class="kyc-v2-secure">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-                    Encrypted
-                </span>
             </div>
 
             <h2 class="kyc-v2-state-title" id="kyc-status-title">Loading your verification…</h2>
