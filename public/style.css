@@ -26501,3 +26501,136 @@ body {
 }@media (max-width: 380px) {
     .site-footer { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ==========================================================================
+   Receipt pages (moved here so the standalone receipt pages, which load only
+   style.css, actually receive them)
+   ========================================================================== */
+
+/* --- Receipt pages -------------------------------------------------------- */
+
+.receipt-shell {
+    width: min(720px, calc(100% - 28px));
+    margin: clamp(16px, 3.6vw, 40px) auto;
+}
+.receipt-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: clamp(20px, 3.4vw, 30px);
+    border-top-width: 4px;
+    border-top-color: var(--v2-accent, var(--indigo-700, #2449d8));
+}
+.receipt-card[data-state="confirmed"] { border-top-color: #22c55e; }
+.receipt-card[data-state="pending"] { border-top-color: var(--v2-warning, #f59e0b); }
+.receipt-card[data-state="failed"] { border-top-color: #f43f5e; }
+.receipt-card[data-state="refunded"] { border-top-color: #f59e0b; }
+.receipt-card .eyebrow { margin: 0; }
+.receipt-state { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.receipt-state h1 { font-size: clamp(1.45rem, 3.2vw, 2rem); line-height: 1.15; }
+.receipt-state-mark { width: 48px; height: 48px; margin-bottom: 6px; }
+.receipt-lead { max-width: 54ch; margin: 0 auto; color: var(--v2-muted, var(--muted)); font-size: 0.84rem; line-height: 1.55; }
+
+.receipt-facts {
+    gap: 0;
+    margin: 0;
+    padding: 4px 14px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--v2-surface, var(--surface-2)) 92%, #0b0f14);
+}
+.receipt-facts dt,
+.receipt-facts dd {
+    padding: 9px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--v2-line, var(--line)) 68%, transparent);
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+.receipt-facts dt:last-of-type,
+.receipt-facts dd:last-of-type { border-bottom: 0; }
+.receipt-facts dt { color: var(--v2-muted, var(--muted)); }
+.receipt-facts dd { color: var(--v2-text, var(--heading)); font-weight: 650; }
+.receipt-facts .receipt-links { margin: 0; padding: 12px 0; }
+
+.receipt-link {
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 13px;
+    border-color: color-mix(in srgb, var(--v2-accent, #10b981) 34%, transparent);
+    background: color-mix(in srgb, var(--v2-accent, #10b981) 10%, transparent);
+    color: var(--v2-accent, #10b981);
+    font-size: 0.76rem;
+    font-weight: 750;
+}
+.receipt-link:hover {
+    border-color: var(--v2-accent, #10b981);
+    background: color-mix(in srgb, var(--v2-accent, #10b981) 18%, transparent);
+}
+.receipt-link.is-secondary {
+    border-color: color-mix(in srgb, var(--v2-line, var(--line)) 80%, transparent);
+    background: transparent;
+    color: var(--v2-muted, var(--muted));
+}
+.receipt-link.is-inline {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.receipt-link-arrow { font-size: 0.8rem; opacity: 0.8; }
+.receipt-link-note { flex: 1 1 100%; margin: 0; color: var(--v2-muted, var(--muted)); font-size: 0.7rem; line-height: 1.5; }
+
+/* The progress strip reads as one horizontal journey on a laptop and as a
+   compact vertical list on a phone. */
+.receipt-timeline {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.receipt-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 11px;
+    border: 1px solid color-mix(in srgb, var(--v2-line, var(--line)) 78%, transparent);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--v2-surface, var(--surface-2)) 88%, transparent);
+}
+.receipt-step-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.receipt-step-copy strong { font-size: 0.74rem; font-weight: 750; }
+.receipt-step-copy span { color: var(--v2-muted, var(--muted)); font-size: 0.66rem; line-height: 1.35; overflow-wrap: anywhere; }
+.receipt-step-mark {
+    display: grid;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--v2-line, var(--line)) 90%, transparent);
+    border-radius: 50%;
+    font-size: 0.66rem;
+    font-weight: 800;
+}
+.receipt-step.is-done { border-color: color-mix(in srgb, #22c55e 40%, transparent); }
+.receipt-step.is-done .receipt-step-mark { border-color: #22c55e; background: color-mix(in srgb, #22c55e 22%, transparent); color: #6ee7b7; }
+.receipt-step.is-current { border-color: color-mix(in srgb, #38bdf8 45%, transparent); }
+.receipt-step.is-current .receipt-step-mark { border-color: #38bdf8; box-shadow: 0 0 0 3px color-mix(in srgb, #38bdf8 16%, transparent); }
+.receipt-step.is-failed { border-color: color-mix(in srgb, #fb7185 45%, transparent); }
+.receipt-step.is-failed .receipt-step-mark { border-color: #fb7185; color: #fda4af; }
+.receipt-actions { margin-top: 4px; }
+.receipt-actions .button { min-height: 42px; }
+
+
+/* Receipt pages on a phone: the same compact card, one column. Kept beside the base rules
+   because the receipt pages do not load the account stylesheet. */
+@media (max-width: 760px) {
+    .receipt-shell { width: calc(100% - 20px); margin: 12px auto 24px; }
+    .receipt-card { gap: 11px; padding: 16px; border-radius: 14px; }
+    .receipt-state h1 { font-size: 1.3rem; }
+    .receipt-timeline { grid-template-columns: 1fr; gap: 6px; }
+    .receipt-step { padding: 8px 10px; }
+    .receipt-actions { grid-template-columns: 1fr; }
+}

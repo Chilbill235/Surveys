@@ -4904,3 +4904,254 @@ body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(7) { transition-d
 }
 .limits-head .eyebrow { margin: 0; }
 .limits-intro { flex: 1 1 380px; }
+
+/* ==========================================================================
+   Final polish pass
+   --------------------------------------------------------------------------
+   History references, receipt pages, money toasts, the cashier wallet and the
+   account dashboard. Everything here is density and legibility work: the page
+   should show its whole state without the reader hunting for it.
+   ========================================================================== */
+
+/* --- Blockchain reference buttons in history ----------------------------- */
+
+/* The reference cell used to be a truncated run of monospace text, and for a
+   deposit it was often the provider's payment id rather than a transaction.
+   It is now a real control that says where it goes. */
+.tx-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 5px 10px 5px 9px;
+    border: 1px solid color-mix(in srgb, var(--v2-accent, #10b981) 34%, transparent);
+    border-radius: 999px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--v2-accent, #10b981) 12%, transparent), transparent);
+    color: var(--v2-accent, #10b981);
+    font-size: 0.7rem;
+    font-weight: 750;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.tx-link:hover {
+    border-color: var(--v2-accent, #10b981);
+    background: color-mix(in srgb, var(--v2-accent, #10b981) 18%, transparent);
+    transform: translateY(-1px);
+}
+.tx-link-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-accent, #10b981) 18%, transparent);
+}
+.tx-link-chain {
+    overflow: hidden;
+    max-width: 76px;
+    color: color-mix(in srgb, var(--v2-accent, #10b981) 62%, var(--v2-muted, #94a3b8));
+    font-size: 0.64rem;
+    font-weight: 650;
+    text-overflow: ellipsis;
+}
+.tx-link-arrow { font-size: 0.72rem; opacity: 0.85; }
+.tx-pending {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border: 1px dashed color-mix(in srgb, var(--v2-warning, #f59e0b) 45%, transparent);
+    border-radius: 999px;
+    color: var(--v2-warning, #f59e0b);
+    font-size: 0.66rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.tx-pending::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: tx-pending-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tx-pending-pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1); }
+}
+
+/* --- Money toasts --------------------------------------------------------- */
+
+.toast .toast-body { gap: 4px; }
+.toast-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.toast-stage {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.toast-stage.is-pending {
+    border-color: color-mix(in srgb, #38bdf8 45%, transparent);
+    background: color-mix(in srgb, #38bdf8 14%, transparent);
+    color: #7dd3fc;
+}
+.toast-stage.is-success {
+    border-color: color-mix(in srgb, #34d399 45%, transparent);
+    background: color-mix(in srgb, #34d399 14%, transparent);
+    color: #6ee7b7;
+}
+.toast-stage.is-error {
+    border-color: color-mix(in srgb, #fb7185 45%, transparent);
+    background: color-mix(in srgb, #fb7185 14%, transparent);
+    color: #fda4af;
+}
+.toast-stage.is-warning {
+    border-color: color-mix(in srgb, #fbbf24 45%, transparent);
+    background: color-mix(in srgb, #fbbf24 14%, transparent);
+    color: #fcd34d;
+}
+/* A deposit that is still confirming keeps a slow ring, so it reads at a glance
+   as "working" rather than as a finished credit. */
+.toast[data-category="deposit_detected"] .toast-icon,
+.toast[data-category="deposit_chain_confirmed"] .toast-icon {
+    animation: toast-icon-breathe 2.2s ease-in-out infinite;
+}
+@keyframes toast-icon-breathe {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, #38bdf8 26%, transparent); }
+    50% { box-shadow: 0 0 0 5px color-mix(in srgb, #38bdf8 0%, transparent); }
+}
+.toast[data-category="deposit"] { border-left-color: #34d399; }
+.toast[data-category="deposit_detected"],
+.toast[data-category="deposit_chain_confirmed"] { border-left-color: #38bdf8; }
+
+/* --- Cashier wallet: denser, so the whole flow fits one screen ------------ */
+
+@media (min-width: 900px) {
+    .cashier-wallet-panel { gap: 10px; padding: 13px; }
+    #cashier-wallet-body { gap: 9px; }
+    .cashier-wallet-hero-copy strong { font-size: 13.5px; }
+    .cashier-wallet-amount input { height: 42px; font-size: 16px; }
+    .cashier-wallet-connect,
+    .cashier-wallet-send { min-height: 42px; }
+    .cashier-wallet-quote,
+    .cashier-wallet-fee { padding: 8px 10px; }
+    .cashier-wallet-steps { padding-top: 9px; }
+    .cashier-wallet-account { padding: 8px 10px; }
+    /* Only the coin/network pickers should need a scroll. The panel itself is
+       sized to the viewport, and the tab body scrolls internally if a very
+       short window cannot fit it. */
+    .cashier-tabpanel { max-height: calc(100dvh - 190px); overflow-y: auto; overscroll-behavior: contain; }
+    .cashier-tabpanel::-webkit-scrollbar { width: 8px; }
+    .cashier-tabpanel::-webkit-scrollbar-thumb { border-radius: 8px; background: color-mix(in srgb, var(--v2-line, #334155) 80%, transparent); }
+}
+
+/* --- Account dashboard: tighter cards, one-screen tabs -------------------- */
+
+.account-panel .profile-stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+}
+.account-panel .profile-stats-grid .stat-card {
+    min-height: 0;
+    padding: 10px 12px;
+    border-radius: 13px;
+}
+.account-panel .stat-content .stat-label { font-size: 0.68rem; }
+.account-panel .stat-content .stat-value { font-size: 1rem; }
+.account-panel .profile-header-card { padding: 14px 16px; border-radius: 16px; }
+.account-panel .profile-hero-body { gap: 12px; }
+.account-panel .profile-avatar-ring { width: 72px; height: 72px; }
+.account-panel .profile-level-card .account-level-card { padding: 16px; }
+.account-panel .history-header .display { font-size: clamp(1.35rem, 2vw, 1.7rem); }
+.account-panel .history-intro { font-size: 0.78rem; }
+.history-sub-tabs { gap: 6px; }
+.history-sub-tab { padding: 7px 11px; font-size: 0.78rem; }
+
+/* --- Small screens -------------------------------------------------------- */
+
+@media (max-width: 760px) {
+    .tx-link { padding: 4px 8px 4px 7px; font-size: 0.66rem; }
+    .tx-link-chain { display: none; }
+    .receipt-shell { width: calc(100% - 20px); margin: 12px auto 24px; }
+    .receipt-card { gap: 11px; padding: 16px; border-radius: 14px; }
+    .receipt-state h1 { font-size: 1.3rem; }
+    .receipt-timeline { grid-template-columns: 1fr; gap: 6px; }
+    .receipt-step { padding: 8px 10px; }
+    .receipt-actions { grid-template-columns: 1fr; }
+    .toast-region { width: auto; }
+    .toast .toast-head { gap: 6px; }
+    .toast-stage { font-size: 0.56rem; padding: 2px 6px; }
+    .account-panel .profile-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .account-panel .profile-stats-grid .stat-card { padding: 8px 10px; }
+    .account-panel .stat-content .stat-value { font-size: 0.9rem; }
+}
+/* The links out of one wallet deposit row. The transaction is the primary action on a
+   credited row, and the receipt is the record either way. */
+.wallet-deposit-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.wallet-deposit-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid var(--v2-line, #334155);
+    border-radius: 999px;
+    color: var(--v2-muted, #94a3b8);
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-decoration: none;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.wallet-deposit-link:hover {
+    border-color: var(--v2-accent, #10b981);
+    background: color-mix(in srgb, var(--v2-accent, #10b981) 10%, transparent);
+    color: var(--v2-accent, #10b981);
+}
+.wallet-deposit-link.is-tx {
+    border-color: color-mix(in srgb, var(--v2-accent, #10b981) 40%, transparent);
+    background: color-mix(in srgb, var(--v2-accent, #10b981) 10%, transparent);
+    color: var(--v2-accent, #10b981);
+}
+@media (max-width: 760px) {
+    .wallet-deposit-link { padding: 4px 8px; font-size: 0.63rem; }
+}
+
+/* Deposit flow: the QR and the address sit side by side on a desktop, which is
+   what keeps the whole panel inside one screen. Everything else in the form --
+   the message, the coin pickers, the method switch and the wallet panel -- stays
+   full width, so the reading order is unchanged. */
+@media (min-width: 720px) {
+    #cashier-deposit-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px;
+        align-items: start;
+    }
+    #cashier-deposit-form > * { grid-column: 1 / -1; }
+    #cashier-deposit-form > #cashier-deposit-qr,
+    #cashier-deposit-form > #cashier-deposit-address-section {
+        grid-column: auto;
+        margin: 0;
+    }
+    #cashier-deposit-qr[hidden],
+    #cashier-deposit-address-section[hidden] { display: none; }
+    #cashier-deposit-qr .cashier-qr-image { max-width: 170px; margin: 0 auto; }
+    /* An address with no QR beside it takes the full row rather than half of one. */
+    #cashier-deposit-qr[hidden] + #cashier-deposit-address-section { grid-column: 1 / -1; }
+}

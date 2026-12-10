@@ -118,7 +118,7 @@ async function sendWithdrawalStartedEmail({ to, amount, assetCode, network, dest
 }
 
 /** Sent when a payout is confirmed on-chain and the withdrawal is marked paid. */
-async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destination, batchId }) {
+async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destination, batchId, txHash = null, explorer = null, receiptId = null }) {
     if (!isEmailConfigured()) {
         console.error('Withdrawal-sent email was not sent (email is not configured).');
         return { sent: false, reason: 'email-not-configured' };
@@ -138,8 +138,20 @@ async function sendWithdrawalSentEmail({ to, amount, assetCode, network, destina
             { label: 'Sent to', value: destinationLabel || 'Your wallet' }
         ] }
     ];
-    if (batchId) {
-        blocks[1].items.push({ label: 'Reference', value: String(batchId) });
+    // A transaction hash is the only reference a recipient can check against the chain, so it is
+    // named as such. A batch id is an internal provider handle and is only shown when there is no
+    // hash at all, rather than being presented as if it were the transaction.
+    if (txHash) {
+        blocks[1].items.push({ label: 'Transaction hash', value: String(txHash) });
+    }
+
+    const txUrl = explorer?.transactionUrl || null;
+    if (txUrl) {
+        blocks.push({ type: 'link', label: `View this transaction on ${explorer.explorerName || 'the blockchain'}:`, url: txUrl });
+    }
+    const root = siteUrl();
+    if (root && receiptId) {
+        blocks.push({ type: 'link', label: 'Open your withdrawal receipt:', url: `${root}/receipt/withdrawal/${encodeURIComponent(receiptId)}` });
     }
 
     const history = historyUrl();

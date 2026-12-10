@@ -726,7 +726,7 @@ async function sendWithdrawalCode(req, res) {
     if (!validated.ok) {
         return res.status(validated.status).json({ error: validated.error });
     }
-    const { amount, destination, paymentMethod, assetCode, network } = validated.data;
+    const { amount, destination, paymentMethod, assetCode, network, sourceAsset } = validated.data;
 
     try {
         const userRes = await pool.query('SELECT email, balance FROM users WHERE id = $1', [userId]);
@@ -743,7 +743,25 @@ async function sendWithdrawalCode(req, res) {
             console.error(`User ${userId} has a non-numeric balance; refusing to issue a code.`);
             return res.status(500).json({ error: 'Internal server error processing payout.' });
         }
-        if (currentBalance < amount) {
+        // The source of a withdrawal is either the cash balance or one coin holding, and only
+        // that ledger is checked. Reading the cash balance for a coin withdrawal refused a user
+        // who had 500 USDT and $0 cash -- which is the common shape right after a crypto deposit
+        // is credited into the coin wallet -- and would have under-reported what they could send.
+        if (sourceAsset && sourceAsset !== 'USD') {
+            const coinRes = await pool.query(
+                `SELECT amount, fiat_amount FROM user_coin_balances
+                  WHERE user_id = $1 AND asset_code = $2`,
+                [userId, sourceAsset]
+            );
+            const heldCoin = Number(coinRes.rows[0]?.amount || 0);
+            const heldFiat = Number(coinRes.rows[0]?.fiat_amount || 0);
+            if (!Number.isFinite(heldFiat) || heldFiat <= 0 || heldFiat + 0.01 < amount) {
+                return res.status(400).json({
+                    error: `Insufficient ${sourceAsset} balance. Available: ${Number.isFinite(heldCoin) ? heldCoin : 0} ${sourceAsset}`
+                        + `${heldFiat > 0 ? ` (worth $${formatUsd(heldFiat)})` : ''}, requested: $${formatUsd(amount)}.`
+                });
+            }
+        } else if (currentBalance < amount) {
             return res.status(400).json({
                 error: `Insufficient balance. Available: $${formatUsd(currentBalance)}, requested: $${formatUsd(amount)}.`
             });
@@ -833,9 +851,9 @@ async function requestWithdrawal(req, res) {
     const { paymentMethod, sourceAsset, paymentAddress, assetCode, network, destinationTag, amount, destination } = validated.data;
 
     // Only require a confirmation code when the user has withdrawal codes enabled. Users who
-    // disabled them (settings †’ Require withdrawal code) can withdraw without the email code.
+    // disabled them (settings -> Require withdrawal code) can withdraw without the email code.
     // When codes are required but none was submitted yet, tell the client to show the code panel
-    // instead of rejecting outright "” that way the flow is: submit form †’ get code †’ resubmit.
+    // instead of rejecting outright -- that way the flow is: submit form -> get code -> resubmit.
     const codeRequired = await withdrawalCode.isWithdrawalCodeRequiredForUser(userId);
     const submittedCode = String(req.body.code || '').trim();
 
@@ -853,7 +871,7 @@ async function requestWithdrawal(req, res) {
 
     // Skip the code verification entirely when codes are not required for this user.
     if (!codeRequired) {
-        // No code to consume "” proceed directly to idempotency and balance check.
+        // No code to consume -- proceed directly to idempotency and balance check.
     } else {
         try {
             const verdict = await withdrawalCode.consumeWithdrawalCode({
@@ -909,14 +927,18 @@ async function requestWithdrawal(req, res) {
             console.error(`User ${userId} has a non-numeric balance; refusing withdrawal.`);
             return res.status(500).json({ error: 'Internal server error processing payout.' });
         }
-        if (currentBalance < amount) {
+        // A coin-source withdrawal is paid out of the coin holding and must not touch the cash
+        // balance. The check used to run against cash regardless of source, so a holding-only
+        // account could not withdraw and a mixed account was debited twice.
+        const usingCoinSource = Boolean(sourceAsset && sourceAsset !== 'USD');
+        if (!usingCoinSource && currentBalance < amount) {
             await client.query('ROLLBACK');
             return res.status(400).json({
                 error: `Insufficient balance. Available: $${formatUsd(currentBalance)}, requested: $${formatUsd(amount)}.`
             });
         }
 
-        if (sourceAsset && sourceAsset !== 'USD') {
+        if (usingCoinSource) {
             const coinBalRes = await client.query(
                 `SELECT amount, fiat_amount
                    FROM user_coin_balances
@@ -927,7 +949,12 @@ async function requestWithdrawal(req, res) {
             const coinRow = coinBalRes.rows[0];
             const heldCoin = Number(coinRow?.amount || 0);
             const heldFiat = Number(coinRow?.fiat_amount || 0);
-            if (!coinRow || !Number.isFinite(heldCoin) || heldCoin <= 0 || (Number.isFinite(heldFiat) && heldFiat > 0 && heldFiat + 0.01 < amount)) {
+            // A zero or missing USD value is a refusal, not a pass. The old condition only
+            // rejected a short holding when the value was positive, so a row with no priced
+            // fiat value skipped the check and then deducted zero coins -- creating a payout
+            // the account never funded.
+            if (!coinRow || !Number.isFinite(heldCoin) || heldCoin <= 0
+                || !Number.isFinite(heldFiat) || heldFiat <= 0 || heldFiat + 0.01 < amount) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({
                     error: `Insufficient ${sourceAsset} balance for this withdrawal (available: ${heldCoin} ${sourceAsset}).`
@@ -993,11 +1020,15 @@ async function requestWithdrawal(req, res) {
         const withdrawalId = withdrawalRes.rows[0].id;
 
         // The balance deduction happens after the insert, so an idempotent retry
-        // never reaches this line and cannot double-debit.
-        await client.query(
-            'UPDATE users SET balance = balance - $1 WHERE id = $2',
-            [amount, userId]
-        );
+        // never reaches this line and cannot double-debit. When the request is funded by a coin
+        // holding, that holding was already debited above and the cash balance is left alone --
+        // taking the amount from both ledgers charged the user twice for one payout.
+        if (!usingCoinSource) {
+            await client.query(
+                'UPDATE users SET balance = balance - $1 WHERE id = $2',
+                [amount, userId]
+            );
+        }
 
         await client.query(
             `INSERT INTO balance_transactions

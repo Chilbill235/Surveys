@@ -320,6 +320,29 @@ const TOAST_ICONS = {
     error: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4L4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
 };
 
+/**
+ * The short stage label a money toast carries beside its title.
+ *
+ * A deposit and a withdrawal each move through several states, and the sentence beneath the
+ * title is prose. The pill is the one word a reader can scan -- "Detected", "Confirming",
+ * "Credited" -- so the same toast can change stage without the reader re-reading the paragraph,
+ * and so a pending deposit is visibly not a credited one.
+ */
+const TOAST_STAGES = {
+    deposit_detected: { label: 'Detected', tone: 'pending' },
+    deposit_chain_confirmed: { label: 'Confirming', tone: 'pending' },
+    deposit: { label: 'Credited', tone: 'success' },
+    deposit_failed: { label: 'Not credited', tone: 'error' },
+    deposit_cancelled: { label: 'Cancelled', tone: 'warning' },
+    withdrawal_requested: { label: 'Requested', tone: 'pending' },
+    withdrawal_processing: { label: 'Processing', tone: 'pending' },
+    withdrawal_sending: { label: 'Sending', tone: 'pending' },
+    withdrawal_confirming: { label: 'Confirming', tone: 'pending' },
+    withdrawal_paid: { label: 'Sent', tone: 'success' },
+    withdrawal_failed: { label: 'Returned', tone: 'error' },
+    withdrawal_cancelled: { label: 'Cancelled', tone: 'warning' }
+};
+
 const NOTIFICATION_CATEGORY_ICONS = {
     deposit: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M14 10h2v6H2v-6h2M6 2h4v4H6zM6 2l-4 4M10 2l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     deposit_detected: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M14 10h2v6H2v-6h2M6 2h4v4H6zM6 2l-4 4M10 2l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -711,11 +734,19 @@ function showToast(title, message, { tone = 'info', duration = 4500, category = 
     // The animation reads this custom property, and so does the pause below -- which is why
     // the duration has to live on the element rather than only in the timeout.
     toast.style.setProperty('--toast-duration', `${duration / 1000}s`);
+    // The category is on the element so the stylesheet can give a deposit-progress toast its
+    // own treatment (a scanning ring while pending, a solid check when credited) without the
+    // JavaScript carrying a class name for every stage.
+    if (category) toast.dataset.category = String(category);
 
+    const stage = TOAST_STAGES[String(category || '')] || null;
     const body = `
         <span class="toast-icon" aria-hidden="true">${TOAST_ICONS[tone] || TOAST_ICONS.info}</span>
         <div class="toast-body">
-            <div class="toast-title">${escapeHtml(title)}</div>
+            <div class="toast-head">
+                <div class="toast-title">${escapeHtml(title)}</div>
+                ${stage ? `<span class="toast-stage is-${stage.tone}">${escapeHtml(stage.label)}</span>` : ''}
+            </div>
             ${message ? `<div class="toast-message">${escapeHtml(message)}</div>` : ''}
         </div>
     `;
@@ -9607,14 +9638,29 @@ function renderActivityTable(tbody, rows) {
     }
     tbody.innerHTML = rows.map((row) => {
         const status = activityStatus(row.status);
+        const rawStatus = String(row.status || '').toLowerCase();
         const reference = String(row.reference || '');
-        const shortReference = reference.length > 18 ? `${reference.slice(0, 10)}…${reference.slice(-6)}` : reference;
         const explorerUrl = row.explorer?.transactionUrl || '';
-        const referenceCell = reference
-            ? explorerUrl
-                ? `<a class="tx-hash is-link" href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(reference)}" aria-label="View ${escapeHtml(row.type === 'deposit' ? 'deposit' : 'transaction')} on the blockchain explorer">${escapeHtml(shortReference)}</a>`
-                : `<span class="tx-hash">${escapeHtml(shortReference)}</span>`
-            : '<span class="activity-muted">—</span>';
+        const explorerName = row.explorer?.explorerName || 'block explorer';
+        const cryptoMovement = row.type === 'deposit' || row.type === 'withdrawal';
+        // The reference column is a blockchain transaction, not a payment-provider id. It is a
+        // real button-shaped link so it reads as "go and check this", and it is only rendered
+        // when the server could build an explorer URL for a genuine hash -- a provider reference
+        // that is really an internal `payout:`/`batch:` id is shown as nothing rather than as a
+        // link to a transaction that never existed.
+        let referenceCell;
+        if (explorerUrl) {
+            referenceCell = `<a class="tx-link" href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(reference)}" aria-label="View ${escapeHtml(row.type === 'deposit' ? 'deposit' : 'withdrawal')} transaction on ${escapeHtml(explorerName)}"><span class="tx-link-dot" aria-hidden="true"></span><span class="tx-link-label">View tx</span><span class="tx-link-chain">${escapeHtml(explorerName)}</span><span class="tx-link-arrow" aria-hidden="true">↗</span></a>`;
+        } else if (cryptoMovement && (rawStatus === 'pending' || rawStatus === 'confirming' || rawStatus === 'processing')) {
+            referenceCell = '<span class="tx-pending">Awaiting transaction</span>';
+        } else if (reference && !cryptoMovement) {
+            // Bets, rewards and tips are not chain transactions, and their own id is still the
+            // useful reference. Only the two crypto movements are restricted to a tx hash.
+            const shortReference = reference.length > 18 ? `${reference.slice(0, 10)}…${reference.slice(-6)}` : reference;
+            referenceCell = `<span class="tx-hash">${escapeHtml(shortReference)}</span>`;
+        } else {
+            referenceCell = '<span class="activity-muted">—</span>';
+        }
         const amount = Number(row.amount) || 0;
         const amountTone = row.type === 'withdrawal' || row.status === 'sent' ? 'is-negative'
             : row.status === 'lost' ? 'is-muted' : 'is-positive';
@@ -14182,9 +14228,20 @@ async function loadCashierWithdrawalOptions() {
         const maxBtn = document.getElementById('cashier-withdraw-max');
         if (maxBtn) {
             maxBtn.onclick = () => {
-                const available = accountState.balance;
-                if (Number.isFinite(available) && amountInput) {
-                    amountInput.value = available.toFixed(2);
+                // "Max" means the most this request can send, which is the selected source's
+                // value, not always the cash balance. Pasting the cash figure while a coin is
+                // selected asked for more than that holding was worth, and the form refused.
+                const sourceAsset = String(cashierWithdrawState.sourceAsset || 'USD').toUpperCase();
+                let available = Number(accountState.balance);
+                if (sourceAsset !== 'USD') {
+                    const held = (Array.isArray(accountState.coins) ? accountState.coins : [])
+                        .find((coin) => String(coin.symbol || '').toUpperCase() === sourceAsset);
+                    available = Number(held?.fiatAmount);
+                }
+                const maximum = Number(cashierWithdrawState.maximumUsd) || available;
+                const ceiling = Number.isFinite(available) ? Math.min(available, maximum) : maximum;
+                if (Number.isFinite(ceiling) && amountInput) {
+                    amountInput.value = ceiling.toFixed(2);
                     amountInput.dispatchEvent(new Event('input'));
                 }
             };
@@ -14389,10 +14446,26 @@ function updateCashierWithdrawFields() {
     }
 
     // Enable/disable submit and explain any blocking constraint clearly
-    const balance = accountState.balance;
+    // The amount is denominated in USD, but the ledger it is taken from depends on the source
+    // picker: cash, or one coin holding. Checking only the cash balance blocked a coin-funded
+    // withdrawal outright, which is the state every account is in right after a crypto deposit
+    // is credited into its coin wallet.
+    const sourceAsset = String(cashierWithdrawState.sourceAsset || 'USD').toUpperCase();
+    const heldSource = sourceAsset === 'USD'
+        ? null
+        : (Array.isArray(accountState.coins) ? accountState.coins : [])
+            .find((coin) => String(coin.symbol || '').toUpperCase() === sourceAsset);
+    const availableUsd = sourceAsset === 'USD'
+        ? Number(accountState.balance)
+        : Number(heldSource?.fiatAmount);
+    const availableText = sourceAsset === 'USD'
+        ? (Number.isFinite(availableUsd) ? `$${availableUsd.toFixed(2)}` : 'your cash balance')
+        : (heldSource
+            ? `${formatCoinAmount(heldSource.amount)} ${sourceAsset}`
+            : `0 ${sourceAsset}`);
     const minimum = cashierWithdrawState.minimumUsd || 1;
     const maximum = cashierWithdrawState.maximumUsd || 10000;
-    const hasBalance = Number.isFinite(balance) && balance >= minimum;
+    const hasBalance = Number.isFinite(availableUsd) && availableUsd >= minimum;
     const addressInput = document.getElementById('cashier-withdraw-address');
     const rawAddress = addressInput ? addressInput.value.trim() : '';
     const hasAddress = rawAddress.length > 0;
@@ -14410,20 +14483,20 @@ function updateCashierWithdrawFields() {
     }
     const rawAmount = amountInput ? amountInput.value.trim() : '';
     const parsedAmount = Number(rawAmount);
-    const amountWithinBounds = Number.isFinite(parsedAmount) && parsedAmount >= minimum && parsedAmount <= maximum && (!Number.isFinite(balance) || parsedAmount <= balance);
+    const amountWithinBounds = Number.isFinite(parsedAmount) && parsedAmount >= minimum && parsedAmount <= maximum && (!Number.isFinite(availableUsd) || parsedAmount <= availableUsd);
     const hasTag = !requiresTag || (tagInput && tagInput.value.trim().length > 0);
 
     const amountHint = document.getElementById('cashier-withdraw-amount-hint');
     if (amountHint) {
-        if (!hasBalance && Number.isFinite(balance)) {
-            amountHint.textContent = `Available balance (${balance.toFixed(2)}) is below the ${minimum.toFixed(2)} minimum withdrawal.`;
+        if (!hasBalance && Number.isFinite(availableUsd)) {
+            amountHint.textContent = `Available ${sourceAsset === 'USD' ? 'cash' : sourceAsset} (${availableText}${sourceAsset !== 'USD' && Number.isFinite(availableUsd) ? `, worth $${availableUsd.toFixed(2)}` : ''}) is below the $${minimum.toFixed(2)} minimum withdrawal.`;
         } else if (rawAmount && Number.isFinite(parsedAmount)) {
             if (parsedAmount < minimum) {
                 amountHint.textContent = `Minimum withdrawal is ${minimum.toFixed(2)} USD.`;
             } else if (parsedAmount > maximum) {
                 amountHint.textContent = `Maximum withdrawal is ${maximum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD.`;
-            } else if (Number.isFinite(balance) && parsedAmount > balance) {
-                amountHint.textContent = `Amount exceeds your available balance (${balance.toFixed(2)} USD).`;
+            } else if (Number.isFinite(availableUsd) && parsedAmount > availableUsd) {
+                amountHint.textContent = `Amount exceeds your available ${sourceAsset === 'USD' ? 'balance' : `${sourceAsset} holdings`} (${availableText}).`;
             } else {
                 amountHint.textContent = `Minimum ${minimum.toFixed(2)}. Maximum ${maximum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
             }
@@ -14454,12 +14527,25 @@ function updateCashierWithdrawConversion() {
 
     if (Number.isFinite(amount) && amount > 0 && asset) {
         conversion.hidden = false;
-        // For USD-pegged stablecoins, show 1:1
-        if (['USDT', 'USDC', 'BUSD', 'DAI'].includes(asset.toUpperCase())) {
-            conversionValue.textContent = `${amount.toFixed(2)} ${asset.toUpperCase()}`;
+        const ticker = asset.toUpperCase();
+        // For USD-pegged stablecoins the figure is exact at 1:1.
+        if (['USDT', 'USDC', 'BUSD', 'DAI'].includes(ticker)) {
+            conversionValue.textContent = `${amount.toFixed(2)} ${ticker}`;
         } else {
-            // For other coins, just show the amount in the coin
-            conversionValue.textContent = `${amount.toFixed(8)} ${asset.toUpperCase()}`;
+            // Any other coin is converted at the live rate when the payout is created, so the
+            // form must not print the USD figure as if it were a coin amount. `50.00000000 BTC`
+            // for a $50 request was wrong by four orders of magnitude. When this account holds
+            // the same coin, its own average rate gives a useful estimate; otherwise the line
+            // says plainly that the coin amount is set at payout time.
+            const held = (Array.isArray(accountState.coins) ? accountState.coins : [])
+                .find((coin) => String(coin.symbol || '').toUpperCase() === ticker);
+            const heldCoin = Number(held?.amount);
+            const heldFiat = Number(held?.fiatAmount);
+            if (heldCoin > 0 && heldFiat > 0) {
+                conversionValue.textContent = `≈ ${formatCoinAmount(amount * (heldCoin / heldFiat))} ${ticker}`;
+            } else {
+                conversionValue.textContent = `≈ $${amount.toFixed(2)} of ${ticker}`;
+            }
         }
         if (symbolEl) symbolEl.textContent = '$';
     } else {
@@ -14512,8 +14598,21 @@ async function submitCashierWithdrawal() {
         setCashierWithdrawMessage(`The maximum withdrawal is $${maximum.toFixed(2)} USD.`, 'error');
         return;
     }
-    if (Number.isFinite(balance) && amount > balance) {
-        setCashierWithdrawMessage(`Insufficient balance. You have $${balance.toFixed(2)} USD available.`, 'error');
+    // Same source-aware ceiling as the form: a coin-funded payout is limited by that holding,
+    // not by the cash balance it never touches.
+    const sourceAsset = String(cashierWithdrawState.sourceAsset || 'USD').toUpperCase();
+    const heldSource = sourceAsset === 'USD'
+        ? null
+        : (Array.isArray(accountState.coins) ? accountState.coins : [])
+            .find((coin) => String(coin.symbol || '').toUpperCase() === sourceAsset);
+    const availableUsd = sourceAsset === 'USD' ? Number(accountState.balance) : Number(heldSource?.fiatAmount);
+    if (Number.isFinite(availableUsd) && amount > availableUsd) {
+        setCashierWithdrawMessage(
+            `Insufficient balance. You have ${sourceAsset === 'USD'
+                ? `$${availableUsd.toFixed(2)} USD`
+                : `${formatCoinAmount(heldSource?.amount)} ${sourceAsset}`} available.`,
+            'error'
+        );
         return;
     }
 
@@ -14556,7 +14655,15 @@ async function submitCashierWithdrawal() {
                 showToast('Withdrawal submitted', successMsg, { tone: 'success' });
             }
             cashierWithdrawLastSentAt = Date.now();
-            refreshBalance();
+            await refreshBalance();
+            showWithdrawalSuccessDialog({
+                amount,
+                assetCode: cashierWithdrawState.asset,
+                network: cashierWithdrawState.network,
+                address,
+                withdrawalId: response.withdrawalId ?? null,
+                sent: Boolean(response.payout?.sent || response.success)
+            });
             setTimeout(() => {
                 resetCashierForms();
                 switchCashierTab('withdraw');
@@ -14577,6 +14684,49 @@ async function submitCashierWithdrawal() {
             updateCashierWithdrawFields();
         }
     }
+}
+
+/**
+ * The "your withdrawal was sent" receipt.
+ *
+ * The markup for this dialog has existed on the account page with nothing that ever opened it,
+ * so a successful withdrawal only produced a line inside the cashier. A payout is the moment a
+ * reader most needs a record of what left, where it went and how to check it, and the dialog is
+ * the one surface already built for that.
+ *
+ * Returns false when the dialog is not on this page, so the caller keeps its in-panel message.
+ */
+function showWithdrawalSuccessDialog({ amount, assetCode, network, address, withdrawalId, sent }) {
+    const dialog = document.getElementById('withdrawal-success-dialog');
+    if (!dialog) return false;
+
+    const amountEl = document.getElementById('withdrawal-success-amount');
+    if (amountEl) amountEl.textContent = formatBalance(amount);
+    const leadEl = document.getElementById('withdrawal-success-lead');
+    if (leadEl) {
+        leadEl.textContent = sent
+            ? 'Your payout has been sent and will confirm on the network shortly.'
+            : 'Your request is queued for review. Nothing has been sent yet.';
+    }
+
+    const rows = [['Amount', formatBalance(amount)]];
+    const method = [assetCode, network ? `on ${network}` : ''].filter(Boolean).join(' ');
+    if (method) rows.push(['Method', method]);
+    if (address) rows.push(['Sent to', shortenAddress(address)]);
+    if (withdrawalId) rows.push(['Reference', `#${withdrawalId}`]);
+    renderReceiptFacts(document.getElementById('withdrawal-success-facts'), rows);
+
+    const balanceEl = document.getElementById('withdrawal-success-balance');
+    if (balanceEl) balanceEl.textContent = Number.isFinite(accountState.balance)
+        ? formatBalance(accountState.balance)
+        : '--';
+
+    const receiptLink = document.getElementById('withdrawal-success-receipt');
+    if (receiptLink && withdrawalId) receiptLink.href = `/receipt/withdrawal/${encodeURIComponent(withdrawalId)}`;
+    if (receiptLink && !withdrawalId) receiptLink.hidden = true;
+
+    if (!dialog.open) dialog.showModal();
+    return true;
 }
 
 function showCashierWithdrawConfirmation(data) {
@@ -14628,6 +14778,10 @@ function showCashierWithdrawConfirmation(data) {
             try {
                 const payload = {
                     paymentMethod: 'crypto',
+                    // The source decides which balance the code is issued against. Without it the
+                    // code request validated the cash balance for a coin-funded payout and told
+                    // the user they were short when they were not.
+                    sourceAsset: cashierWithdrawState.sourceAsset || 'USD',
                     paymentAddress: String(address || '').trim(),
                     assetCode: currency,
                     network,
@@ -14733,9 +14887,19 @@ async function confirmCashierWithdrawal() {
 
         if (response.withdrawalId || response.message || response.success) {
             const successMsg = response.message || 'Withdrawal confirmed and submitted.';
+            const confirmedAmount = Number(document.getElementById('cashier-withdraw-amount')?.value);
+            const confirmedAddress = document.getElementById('cashier-withdraw-address')?.value.trim();
             if (confirmSection) confirmSection.hidden = true;
             if (entry) entry.hidden = false;
-            refreshBalance();
+            await refreshBalance();
+            showWithdrawalSuccessDialog({
+                amount: confirmedAmount,
+                assetCode: cashierWithdrawState.asset,
+                network: cashierWithdrawState.network,
+                address: confirmedAddress,
+                withdrawalId: response.withdrawalId ?? null,
+                sent: Boolean(response.payout?.sent || response.success)
+            });
             resetCashierForms();
             switchCashierTab('withdraw');
             updateCashierWithdrawFields();
@@ -16780,10 +16944,12 @@ function buildWithdrawalDetails(item) {
         ['Method', item.payment_method === 'crypto'
             ? `${item.asset_code || ''}${item.network ? ` on ${item.network}` : ''}`.trim()
             : (item.payment_method || 'Card')],
-        ['Sent', coinAmount(item.payout_coin_amount, payoutCurrency)],
+        ['Sent', coinAmount(item.payoutCoinAmount ?? item.payout_coin_amount, payoutCurrency)],
         ['Network fee', coinAmount(item.payout_fee_coin, payoutCurrency)],
-        ['Destination', item.payout_address || item.payment_address || ''],
-        ['Transaction reference', item.provider_reference || ''],
+        ['Destination', item.payoutAddress || item.payout_address || item.payment_address || ''],
+        // The on-chain hash, when the provider has published one. The provider's own payout / batch
+        // id is not a transaction and is never shown here in its place.
+        ['Transaction hash', item.txHash || ''],
         ['Requested', detailTime(item.created_at)],
         ['Sent to provider', detailTime(item.payout_submitted_at)],
 ['Payout stage', payoutStageLabel(item)],
@@ -16818,9 +16984,9 @@ function buildWithdrawalDetails(item) {
         term.textContent = name;
         const definition = document.createElement('dd');
         definition.className = 'history-detail-value';
-        const mono = name === 'Destination' || name === 'Transaction reference';
+        const mono = name === 'Destination' || name === 'Transaction hash';
         if (mono) definition.classList.add('history-detail-mono');
-        if (name === 'Transaction reference' && explorer.transactionUrl) {
+        if (name === 'Transaction hash' && explorer.transactionUrl) {
             const link = document.createElement('a');
             link.className = 'history-detail-link is-inline';
             link.href = explorer.transactionUrl;
@@ -16873,7 +17039,7 @@ function buildWithdrawalDetails(item) {
     // checks an address, does not find it, and concludes the payout is missing.
     // Only when the reference row above could not carry the link itself, so the same
     // transaction is never offered twice.
-    if (explorer.transactionUrl && !item.provider_reference) {
+    if (explorer.transactionUrl && !item.txHash) {
         const tx = document.createElement('a');
         tx.className = 'history-detail-link';
         tx.href = explorer.transactionUrl;
@@ -16931,7 +17097,7 @@ function buildDepositDetails(item) {
         ['Network', item.network || ''],
         // The deposit reference is the on-chain hash, the same fact a withdrawal exposes, and
         // the row below turns it into the explorer link itself.
-        ['Transaction reference', item.tx_hash || item.reference || ''],
+        ['Transaction hash', item.txHash || item.reference || ''],
         ['Address', item.deposit_address || ''],
         ['Created', detailTime(item.created_at)],
         status === 'confirmed' || status === 'paid' ? ['Credited', detailTime(item.credited_at)] : null
@@ -16960,9 +17126,9 @@ function buildDepositDetails(item) {
         term.textContent = name;
         const definition = document.createElement('dd');
         definition.className = 'history-detail-value';
-        const mono = name === 'Address' || name === 'Transaction reference';
+        const mono = name === 'Address' || name === 'Transaction hash';
         if (mono) definition.classList.add('history-detail-mono');
-        if (name === 'Transaction reference' && explorer.transactionUrl) {
+        if (name === 'Transaction hash' && explorer.transactionUrl) {
             const link = document.createElement('a');
             link.className = 'history-detail-link is-inline';
             link.href = explorer.transactionUrl;
@@ -16991,7 +17157,7 @@ function buildDepositDetails(item) {
     //
     // The urls are the server's, not built here: the chain table lives in one place and a
     // client-side copy is a second one to get wrong.
-    const hasReferenceRow = rows.some(([name, value]) => name === 'Transaction reference' && value);
+    const hasReferenceRow = rows.some(([name, value]) => name === 'Transaction hash' && value);
     if (explorer.transactionUrl && !hasReferenceRow) {
         const actions = document.createElement('div');
         actions.className = 'history-detail-links';
@@ -17021,6 +17187,20 @@ function buildDepositDetails(item) {
         note.className = 'history-detail-note';
         note.textContent = 'The payment provider has not published a transaction hash for this deposit. The deposit address is the verifiable record of where it was sent.';
         actions.append(link, note);
+        details.append(actions);
+    }
+
+    // The full receipt is one click away, from the row the reader is already looking at. A
+    // deposit's disclosure can name every fact, but the receipt is the page that also shows the
+    // payment address and the progress timeline.
+    if (item.receipt_url) {
+        const actions = document.createElement('div');
+        actions.className = 'history-detail-links';
+        const receipt = document.createElement('a');
+        receipt.className = 'history-detail-link';
+        receipt.href = item.receipt_url;
+        receipt.textContent = 'View full receipt';
+        actions.append(receipt);
         details.append(actions);
     }
 
@@ -17464,6 +17644,12 @@ async function showDepositSuccess(deposit) {
         if (deposit.network) rows.push(['Network', deposit.network]);
         if (deposit.pay_amount) rows.push(['Sent', `${deposit.pay_amount} ${deposit.asset_code}`]);
     }
+    // The transaction hash is a link, so the one fact a person wants to verify can be opened
+    // from the confirmation itself instead of from a second page.
+    const receiptExplorer = deposit.explorer || {};
+    if (deposit.tx_hash) {
+        rows.push(['Transaction', shortenAddress(deposit.tx_hash), receiptExplorer.transactionUrl || null]);
+    }
     rows.push(['Credited', formatDateTime(deposit.credited_at || deposit.created_at)]);
     renderReceiptFacts(document.getElementById('deposit-success-facts'), rows);
 
@@ -17497,11 +17683,24 @@ async function showDepositSuccess(deposit) {
 
 function renderReceiptFacts(container, rows) {
     const list = document.createElement('div');
-    for (const [term, value] of rows) {
+    for (const [term, value, href] of rows) {
         const dt = document.createElement('dt');
         dt.textContent = term;
         const dd = document.createElement('dd');
-        dd.textContent = value;
+        // A third element is an optional explorer URL. It turns the value into a real link so
+        // the receipt can hand the reader the transaction instead of naming it.
+        if (href) {
+            const link = document.createElement('a');
+            link.className = 'receipt-link is-inline';
+            link.href = href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = value;
+            link.title = value;
+            dd.append(link);
+        } else {
+            dd.textContent = value;
+        }
         list.append(dt, dd);
     }
     if (container) {
@@ -18556,6 +18755,31 @@ function renderWalletDepositRow(row) {
     detail.textContent = stage.detail;
 
     item.append(top, steps, meta, detail);
+
+    // The verifiable record, attached to the row that is about it. A credited deposit gets the
+    // on-chain transaction when the provider published a hash, and every row gets the receipt,
+    // which is the page that also shows the address and the exact amount to send.
+    const links = document.createElement('div');
+    links.className = 'wallet-deposit-links';
+    const explorer = row?.explorer || {};
+    if (status === 'credited' && explorer.transactionUrl) {
+        const tx = document.createElement('a');
+        tx.className = 'wallet-deposit-link is-tx';
+        tx.href = explorer.transactionUrl;
+        tx.target = '_blank';
+        tx.rel = 'noopener noreferrer';
+        tx.textContent = `View tx${explorer.explorerName ? ` on ${explorer.explorerName}` : ''}`;
+        links.append(tx);
+    }
+    if (row?.id) {
+        const receipt = document.createElement('a');
+        receipt.className = 'wallet-deposit-link';
+        receipt.href = `/receipt/deposit/${encodeURIComponent(row.id)}`;
+        receipt.textContent = status === 'credited' ? 'Receipt' : 'View deposit';
+        links.append(receipt);
+    }
+    if (links.childElementCount > 0) item.append(links);
+
     return item;
 }
 

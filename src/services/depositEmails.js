@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { sendEmail, isEmailConfigured } = require('./mailer');
 const { renderEmail, renderEmailText } = require('./emailLayout');
 const { resolvePublicSiteUrl } = require('./publicBaseUrl');
+const { explorerLinks } = require('./explorerLinks');
 
 /**
  * The two messages a deposit produces: the instructions to pay, and the receipt once it lands.
@@ -236,6 +237,12 @@ async function sendDepositConfirmedEmail({
     balance,
     method,
     reference,
+    coinAmount = null,
+    assetCode = null,
+    network = null,
+    txHash = null,
+    explorer = null,
+    receiptId = null,
 }) {
     const addressee = recipient(to);
     if (!addressee) return { sent: false, reason: 'no-recipient' };
@@ -247,12 +254,25 @@ async function sendDepositConfirmedEmail({
     const money = formatUsd(amount);
     const balanceLine = formatUsd(balance);
 
+    const asset = String(assetCode || '').trim().toUpperCase();
+    const coinLine = coinAmount !== null && Number.isFinite(Number(coinAmount)) && asset
+        ? `${formatCoin(coinAmount)} ${asset}${network ? ` (${network})` : ''}`
+        : null;
+
     const items = [
-        { label: 'Amount added', value: money || 'Unknown' },
-        { label: 'Paid with', value: method }
+        { label: 'Amount added', value: money || 'Unknown' }
     ];
+    // The coin that actually arrived, ahead of the fiat value, because a receipt that says only
+    // "$310 was added" cannot be matched against a wallet that sent 0.0042 BTC.
+    if (coinLine) items.push({ label: 'Crypto received', value: coinLine });
+    items.push({ label: 'Paid with', value: method });
     if (balanceLine) items.push({ label: 'New balance', value: balanceLine });
-    if (reference) items.push({ label: 'Reference', value: String(reference) });
+    // The on-chain hash is the one identifier a recipient can hand to an explorer or support.
+    // A provider payment id is deliberately not used in its place: it names nothing a customer
+    // can look up, and showing it as a "reference" is the confusion this line replaces.
+    if (txHash) items.push({ label: 'Transaction hash', value: String(txHash) });
+    if (receiptId) items.push({ label: 'Receipt', value: `#${receiptId}` });
+    if (!txHash && reference) items.push({ label: 'Reference', value: String(reference) });
 
     const account = accountUrl();
     const history = historyUrl();
@@ -260,9 +280,14 @@ async function sendDepositConfirmedEmail({
     // arrays. A receipt is the document a user is most likely to come back to, so the two
     // copies drifting apart here would show up as a message whose text version is missing
     // the facts the HTML version has.
+    const root = siteUrl();
+    const receipt = root && receiptId ? `${root}/receipt/deposit/${encodeURIComponent(receiptId)}` : null;
+    const txUrl = explorer?.transactionUrl || null;
     const blocks = [
         { type: 'callout', tone: 'success', text: `${money || 'The deposit'} has been added to your balance.` },
         { type: 'details', items },
+        ...(txUrl ? [{ type: 'link', label: `View this transaction on ${explorer.explorerName || 'the blockchain'}:`, url: txUrl }] : []),
+        ...(receipt ? [{ type: 'link', label: 'Open your deposit receipt:', url: receipt }] : []),
         ...(history ? [{ type: 'link', label: 'View your deposit history:', url: history }] : [])
     ];
 
@@ -420,7 +445,7 @@ async function notifyDepositCredited({ depositId }) {
     try {
         const result = await pool.query(
             `SELECT d.id, d.provider, d.asset_code, d.network, d.amount, d.provider_payment_id,
-                    u.email, u.balance
+                    d.tx_hash, d.pay_currency, d.actually_paid, u.email, u.balance
              FROM deposits d
              JOIN users u ON u.id = d.user_id
              WHERE d.id = $1`,
@@ -441,7 +466,20 @@ async function notifyDepositCredited({ depositId }) {
             amount: deposit.amount,
             balance: deposit.balance,
             method: methodFor(deposit),
-            reference: deposit.provider_payment_id || deposit.id
+            // Only a real hash is used as the reference. The provider's payment id is kept as a
+            // fallback inside the email so the message still has something to quote, but the
+            // transaction hash and its explorer link are what the recipient can verify.
+            reference: deposit.provider_payment_id || deposit.id,
+            coinAmount: deposit.actually_paid ?? null,
+            assetCode: deposit.pay_currency || deposit.asset_code,
+            network: deposit.network,
+            txHash: deposit.tx_hash || null,
+            explorer: explorerLinks({
+                assetCode: deposit.asset_code,
+                network: deposit.network,
+                transactionReference: deposit.tx_hash
+            }),
+            receiptId: deposit.id
         });
     } catch (error) {
         console.error(`Deposit ${depositId}: receipt email failed (${error.message}).`);

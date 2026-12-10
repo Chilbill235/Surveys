@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const payoutEmails = require('./payoutEmails');
 const eventNotifications = require('./eventNotifications');
+const { explorerLinks } = require('./explorerLinks');
 
 /**
  * The terminal states a withdrawal can be moved to, and which of them keep the money.
@@ -426,13 +427,25 @@ async function notifySent(withdrawal) {
 
     const email = String(withdrawal?.user_email || '').trim();
     if (!email) return;
+    const explorer = explorerLinks({
+        assetCode: withdrawal.asset_code,
+        network: withdrawal.network,
+        transactionReference: withdrawal.provider_reference,
+        address: withdrawal.payment_address
+    });
     await payoutEmails.sendWithdrawalSentEmail({
         to: email,
         amount: withdrawal.amount,
         assetCode: withdrawal.asset_code,
         network: withdrawal.network,
         destination: withdrawal.payment_address,
-        batchId: withdrawal.provider_reference
+        // `provider_reference` is our own `payout:`/`batch:` placeholder until the provider
+        // publishes a hash, and `explorerLinks` rejects those by name -- so the email never
+        // presents an internal id as a transaction.
+        batchId: withdrawal.provider_reference,
+        txHash: explorer.transactionUrl ? withdrawal.provider_reference : null,
+        explorer,
+        receiptId: withdrawal.id
     });
 }
 

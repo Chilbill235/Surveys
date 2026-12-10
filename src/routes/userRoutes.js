@@ -2962,7 +2962,7 @@ router.get('/transactions', async (req, res) => {
                    d.amount AS amount,
                    COALESCE(d.asset_code, d.currency_code, 'USD') AS currency,
                    COALESCE(d.status, 'pending') AS status,
-                   COALESCE(d.tx_hash, d.provider_payment_id) AS reference,
+                   d.tx_hash AS reference,
                    d.network,
                    d.deposit_address AS address,
                    d.created_at
@@ -2977,7 +2977,7 @@ router.get('/transactions', async (req, res) => {
                    w.amount AS amount,
                    COALESCE(w.asset_code, 'USD') AS currency,
                    COALESCE(w.status, 'pending') AS status,
-                   w.provider_reference AS reference,
+                   CASE WHEN w.provider_reference LIKE 'payout:%' OR w.provider_reference LIKE 'batch:%' THEN NULL ELSE w.provider_reference END AS reference,
                    w.network,
                    w.payment_address AS address,
                    w.created_at
@@ -3048,6 +3048,36 @@ router.get('/transactions', async (req, res) => {
             [userId, limit, offset]
         );
 
+        // The reference shown in history is a blockchain transaction, never a provider payment
+        // id. A deposit row carries the on-chain hash (or nothing while the provider has not
+        // published one), and a withdrawal carries the payout hash (or nothing while it is only
+        // a `payout:`/`batch:` placeholder). The wallet address and quote columns are attached
+        // here, in one extra read for the page, so the row's disclosure can name the coin that
+        // actually moved instead of only its USD value.
+        const detailByKey = new Map();
+        const depositIds = result.rows.filter((row) => row.type === 'deposit').map((row) => Number(row.record_id));
+        const withdrawalIds = result.rows.filter((row) => row.type === 'withdrawal').map((row) => Number(row.record_id));
+        if (depositIds.length > 0) {
+            const detail = await pool.query(
+                `SELECT id, tx_hash, pay_amount, pay_currency, actually_paid, credited_at,
+                        deposit_address, network, asset_code
+                   FROM deposits WHERE user_id = $1 AND id = ANY($2::bigint[])`,
+                [userId, depositIds]
+            );
+            for (const row of detail.rows) detailByKey.set(`deposit:${row.id}`, row);
+        }
+        if (withdrawalIds.length > 0) {
+            const detail = await pool.query(
+                `SELECT id,
+                        CASE WHEN provider_reference LIKE 'payout:%' OR provider_reference LIKE 'batch:%'
+                             THEN NULL ELSE provider_reference END AS tx_hash,
+                        payout_coin_amount, payout_currency, payout_address, payment_address, paid_at
+                   FROM withdrawals WHERE user_id = $1 AND id = ANY($2::bigint[])`,
+                [userId, withdrawalIds]
+            );
+            for (const row of detail.rows) detailByKey.set(`withdrawal:${row.id}`, row);
+        }
+
         const transactions = result.rows.map((row) => ({
             id: `${row.type}:${row.record_id}`,
             recordId: row.record_id,
@@ -3058,6 +3088,20 @@ router.get('/transactions', async (req, res) => {
             currency: row.currency,
             status: row.status,
             reference: row.reference || null,
+            // A receipt exists for every deposit, and for a withdrawal once it has settled.
+            receipt_url: row.type === 'deposit'
+                ? `/receipt/deposit/${encodeURIComponent(row.record_id)}`
+                : row.type === 'withdrawal'
+                    ? `/receipt/withdrawal/${encodeURIComponent(row.record_id)}`
+                    : null,
+            txHash: detailByKey.get(`${row.type}:${row.record_id}`)?.tx_hash || null,
+            payAmount: detailByKey.get(`${row.type}:${row.record_id}`)?.pay_amount ?? null,
+            payCurrency: detailByKey.get(`${row.type}:${row.record_id}`)?.pay_currency || null,
+            actuallyPaid: detailByKey.get(`${row.type}:${row.record_id}`)?.actually_paid ?? null,
+            creditedAt: detailByKey.get(`${row.type}:${row.record_id}`)?.credited_at || null,
+            payoutCoinAmount: detailByKey.get(`${row.type}:${row.record_id}`)?.payout_coin_amount ?? null,
+            payoutCurrency: detailByKey.get(`${row.type}:${row.record_id}`)?.payout_currency || null,
+            payoutAddress: detailByKey.get(`${row.type}:${row.record_id}`)?.payout_address || null,
             createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
             explorer: explorerLinks({
                 assetCode: row.currency,
