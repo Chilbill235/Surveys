@@ -26634,3 +26634,18 @@ body {
     .receipt-step { padding: 8px 10px; }
     .receipt-actions { grid-template-columns: 1fr; }
 }
+
+/* ---------------------------------------------------------------------------
+   Game table polish (added with the game fixes)
+   --------------------------------------------------------------------------- */
+
+/* Sic Bo exact-total and single-number pickers: a compact row under the bet type. */
+.casino-sicbo-detail { display: flex; flex-direction: column; gap: 6px; flex: 1 1 100%; }
+.casino-sicbo-detail[hidden] { display: none; }
+.casino-sicbo-detail .casino-seg { gap: 6px; }
+.casino-sicbo-detail .casino-seg-btn { flex: 1 1 52px; padding: 9px 4px; font-size: 0.9rem; }
+
+/* Auto Roulette bet cards: keep the win/loss toast above the footer on short screens. */
+@media (max-width: 720px) {
+    .ar-toast { bottom: 150px; padding: 12px 20px; font-size: 0.95rem; text-align: center; max-width: calc(100vw - 32px); }
+}

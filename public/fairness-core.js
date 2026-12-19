@@ -622,10 +622,10 @@
         while (bjTotal(cards) < 17) cards.push(shoe.draw());
         return cards;
     }
-    function bjSettle(player, dealer) {
+    function bjSettle(player, dealer, naturalAllowed = true) {
         const p = bjTotal(player);
         const d = bjTotal(dealer);
-        const naturalP = bjBlackjack(player);
+        const naturalP = naturalAllowed && bjBlackjack(player);
         const naturalD = bjBlackjack(dealer);
         let outcome;
         let multiplier;
@@ -643,36 +643,83 @@
             playerTotal: p,
             dealerTotal: d,
             outcome,
-            natural: naturalP || naturalD,
+            natural: naturalP || (naturalAllowed && naturalD),
             win: multiplier > 1,
             push: multiplier === 1,
             multiplier
         };
     }
+    function bjRank(card) { return String(card).slice(0, -1); }
     function playBlackjack(stream, params) {
         const actions = Array.isArray(params.actions) ? params.actions.map((a) => String(a).toLowerCase()) : [];
         const shoe = makeShoe(stream, 8);
-        let player = [shoe.draw(), shoe.draw()];
-        let dealer = [shoe.draw(), shoe.draw()];
+        const player = [shoe.draw(), shoe.draw()];
+        const dealer = [shoe.draw(), shoe.draw()];
         if (bjBlackjack(player) || bjBlackjack(dealer)) return bjSettle(player, dealer);
+        // Mirror the server's hand list: splits create up to four hands, doubles add a
+        // card and double the stake, and the dealer plays once when every hand is done.
+        const hands = [{ cards: player, done: false, fromSplit: false, doubled: false }];
+        let activeIndex = 0;
+        const finish = () => {
+            const fullDealer = bjDealer(dealer, shoe);
+            const settled = hands.map((hand) => bjSettle(hand.cards, fullDealer, !hand.fromSplit));
+            let totalStake = 0;
+            let totalReturn = 0;
+            hands.forEach((hand, index) => {
+                const stake = hand.doubled ? 2 : 1;
+                totalStake += stake;
+                totalReturn += stake * settled[index].multiplier;
+            });
+            const net = round(totalReturn - totalStake);
+            const first = settled[0];
+            return {
+                player: first.player,
+                dealer: fullDealer.map(cardLabel),
+                playerTotal: first.playerTotal,
+                dealerTotal: first.dealerTotal,
+                outcome: settled.length === 1 ? first.outcome : net > 0 ? 'win' : net === 0 ? 'push' : 'loss',
+                natural: settled.some((result) => result.natural),
+                hands: settled
+            };
+        };
         for (const step of actions) {
+            const active = hands[activeIndex];
+            if (!active || active.done) return { error: `Blackjack action applied to a finished hand: ${step}` };
             if (step === 'hit') {
-                player.push(shoe.draw());
-                const total = bjTotal(player);
-                if (total < 21) continue;
-                if (total === 21) dealer = bjDealer(dealer, shoe);
-                return bjSettle(player, dealer);
+                active.cards.push(shoe.draw());
+                if (bjTotal(active.cards) >= 21) active.done = true;
+            } else if (step === 'stand') {
+                active.done = true;
+            } else if (step === 'double') {
+                active.cards.push(shoe.draw());
+                active.doubled = true;
+                active.done = true;
+            } else if (step === 'split') {
+                if (active.cards.length !== 2 || bjRank(active.cards[0]) !== bjRank(active.cards[1])) {
+                    return { error: 'Blackjack split on cards that cannot split.' };
+                }
+                if (hands.length >= 4) return { error: 'Blackjack split into more than four hands.' };
+                const [firstCard, secondCard] = active.cards;
+                const fromSplitAces = bjRank(firstCard) === 'A';
+                const first = { cards: [firstCard, shoe.draw()], done: false, fromSplit: true, doubled: false };
+                const second = { cards: [secondCard, shoe.draw()], done: false, fromSplit: true, doubled: false };
+                if (fromSplitAces) {
+                    first.done = true;
+                    second.done = true;
+                } else {
+                    if (bjTotal(first.cards) >= 21) first.done = true;
+                    if (bjTotal(second.cards) >= 21) second.done = true;
+                }
+                hands.splice(activeIndex, 1, first, second);
+                activeIndex = first.done ? activeIndex + 1 : activeIndex;
+            } else {
+                return { error: `Unknown blackjack action: ${step}` };
             }
-            if (step === 'stand') {
-                dealer = bjDealer(dealer, shoe);
-                return bjSettle(player, dealer);
+            if (active.done) {
+                const next = hands.findIndex((hand, index) => index > activeIndex && !hand.done);
+                if (next !== -1) activeIndex = next;
             }
-            if (step === 'double') {
-                player.push(shoe.draw());
-                if (bjTotal(player) <= 21) dealer = bjDealer(dealer, shoe);
-                return bjSettle(player, dealer);
-            }
-            return { error: `Unknown blackjack action: ${step}` };
+            if (hands.every((hand) => hand.done)) return finish();
         }
         return { error: 'This blackjack hand has no completing action.' };
     }

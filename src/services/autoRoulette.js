@@ -354,13 +354,21 @@ async function recentResults(limit = 14) {
     // settled round put the winning number on screen while the wheel was still
     // spinning. The number belongs to the history once the wheel has stopped.
     const res = await pool.query(
-        `SELECT id, result_number FROM auto_roulette_rounds
+        `SELECT id, result_number, server_seed_hash, server_seed
+           FROM auto_roulette_rounds
           WHERE settled = TRUE AND result_number IS NOT NULL
             AND round_ends_at <= clock_timestamp()
           ORDER BY id DESC LIMIT $1`,
         [limit]
     );
-    return res.rows.map((r) => ({ id: r.id, number: r.result_number }));
+    // The hash and the revealed seed travel with each finished round so the
+    // client's history sheet can mark it verified and let the player replay it.
+    return res.rows.map((r) => ({
+        id: r.id,
+        number: r.result_number,
+        hash: r.server_seed_hash || null,
+        seed: r.server_seed || null
+    }));
 }
 
 /**

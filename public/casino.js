@@ -888,7 +888,7 @@
             <div class="bj-table" id="bj-table">
                 <div class="bj-table-rail">
                     <span class="bj-table-name"><span class="bj-shoe-dot" aria-hidden="true"></span> BLACKJACK · 8 DECKS</span>
-                    <span class="bj-table-rule">Dealer stands on 17 · Blackjack pays 3:2</span>
+                    <span class="bj-table-rule">Dealer stands on 17 · Blackjack pays 2.475×</span>
                 </div>
                 <div class="bj-dealer" id="bj-dealer">
                     <div class="bj-seat-label">DEALER <span class="bj-total" id="bj-dealer-total">--</span></div>
@@ -910,12 +910,12 @@
             <div class="casino-bet bj-bet">
                 <label for="bj-bet-input">Bet amount (USD value)</label>
                 <div class="casino-bet-wrap">
-                    <input class="casino-bet-input" id="bj-bet-input" type="number" min="0.1" max="5000" step="0.1" value="1.00" inputmode="decimal">
+                    <input class="casino-bet-input" id="bj-bet-input" type="number" min="${MIN_BET}" max="${MAX_BET}" step="0.1" value="1.00" inputmode="decimal">
                     <button class="casino-chip" type="button" data-bj-chip="half">½</button>
                     <button class="casino-chip" type="button" data-bj-chip="double">2x</button>
                     <button class="casino-chip" type="button" data-bj-chip="max">Max</button>
                 </div>
-                <p class="casino-bet-limits">Min $0.10 · Max bet $5,000 · Max win $10,000</p>
+                <p class="casino-bet-limits">${BET_LIMITS_COPY}</p>
                 <p class="casino-currency-note" id="bj-currency-note"></p>
             </div>
             <div class="bj-actions" id="bj-actions">
@@ -953,7 +953,7 @@
         let seenCards = new Set();
         let lastBet = 1;
         try { lastBet = Number(localStorage.getItem('hoodbits:blackjack-bet')) || 1; } catch { /* storage blocked */ }
-        betInput.value = Math.min(5000, Math.max(0.1, lastBet)).toFixed(2);
+        betInput.value = Math.min(MAX_BET, Math.max(MIN_BET, lastBet)).toFixed(2);
         const stats = { hands: 0, wins: 0, net: 0 };
         try {
             const saved = JSON.parse(sessionStorage.getItem('hoodbits:blackjack-session') || 'null');
@@ -972,7 +972,7 @@
         paintStats();
 
         const setError = (text) => { errorEl.textContent = text || ''; errorEl.style.display = text ? 'block' : 'none'; };
-        const clampBet = (value) => Math.min(5000, Math.max(0.1, Number(value) || 0.1));
+        const clampBet = (value) => Math.min(MAX_BET, Math.max(MIN_BET, Number(value) || MIN_BET));
 
         function paintCurrency() {
             const code = activeCurrency();
@@ -1156,7 +1156,7 @@
             const wager = Number(betInput.value);
             const available = playableBalance();
             if (!Number.isFinite(wager) || wager < 0.1) { setError('Enter a valid bet.'); return; }
-            if (wager > 5000) { setError('The maximum bet is $5,000.'); return; }
+            if (wager > MAX_BET) { setError(`The maximum bet is $${MAX_BET.toLocaleString('en-US')}.`); return; }
             if (available < 0.1) { setError(`No ${activeCurrency()} available to play.`); return; }
             if (wager > available) { setError(activeCurrency() === 'USD' ? 'Insufficient balance.' : `Insufficient ${activeCurrency()} balance.`); return; }
             busy = true;
@@ -1195,7 +1195,7 @@
                 const value = Number(betInput.value) || 0.1;
                 betInput.value = clampBet(button.dataset.bjChip === 'half' ? value / 2
                     : button.dataset.bjChip === 'double' ? value * 2
-                        : Math.min(playableBalance(), 5000)).toFixed(2);
+                        : Math.min(playableBalance(), MAX_BET)).toFixed(2);
             });
         });
         dealBtn.addEventListener('click', deal);
@@ -1212,10 +1212,12 @@
                 return;
             }
             const key = event.key.toLowerCase();
-            if (key === 'h') { event.preventDefault(); act('hit'); }
-            else if (key === 's') { event.preventDefault(); act('stand'); }
-            else if (key === 'd') { event.preventDefault(); act('double'); }
-            else if (key === 'p') { event.preventDefault(); act('split'); }
+            const moves = { h: [hitBtn, 'hit'], s: [standBtn, 'stand'], d: [doubleBtn, 'double'], p: [splitBtn, 'split'] };
+            const chosen = moves[key];
+            if (!chosen) return;
+            event.preventDefault();
+            // A disabled action must stay disabled from the keyboard too.
+            if (!chosen[0].disabled) act(chosen[1]);
         };
         document.addEventListener('keydown', keyHandler);
         window.addEventListener('pagehide', () => document.removeEventListener('keydown', keyHandler), { once: true });
@@ -1272,7 +1274,7 @@
         dbl.addEventListener('click', () => { betInput.value = clampBet(Number(betInput.value) * 2).toFixed(2); });
         // "Max" means the most that may be staked, not the whole balance: a balance above the
         // table limit must not fill the field with a number the server rejects.
-        maxBtn.addEventListener('click', () => { betInput.value = clampBet(Math.min(state.balance, MAX_BET)).toFixed(2); });
+        maxBtn.addEventListener('click', () => { betInput.value = clampBet(Math.min(playableBalance(), MAX_BET)).toFixed(2); });
         betWrap.append(half, dbl, maxBtn);
         betRow.append(el('label', null, 'Bet amount (USD value)'), betWrap);
         controls.append(betRow);
@@ -1362,7 +1364,7 @@
         const bind = (fn) => play.addEventListener('click', fn);
 
         // Rich segmented picker (card-style buttons, not plain selects).
-        const seg = (options) => {
+        const seg = (options, onChange) => {
             const wrap = el('div', 'casino-seg');
             let current = options[0].value;
             const btns = options.map((o) => {
@@ -1373,6 +1375,7 @@
                     current = o.value;
                     btns.forEach((x) => x.classList.remove('is-on'));
                     b.classList.add('is-on');
+                    if (typeof onChange === 'function') onChange(o.value);
                 });
                 wrap.append(b);
                 return b;
@@ -1552,9 +1555,33 @@
             params.append(el('label', null, 'Pick a side'), s.node);
             bind(() => doPlay(slug, { bet: s.value() }, bet, canvasHost, result, play));
         } else if (slug === 'sic_bo') {
-            const s = seg([{ value: 'big', label: 'Big 11-17', icon: '\u{1F53C}' }, { value: 'small', label: 'Small 4-10', icon: '\u{1F53D}' }, { value: 'any_triple', label: 'Any Triple', icon: '\u{1F3B2}' }]);
-            params.append(el('label', null, 'Pick a bet'), s.node);
-            bind(() => doPlay(slug, { bet: s.value() }, bet, canvasHost, result, play));
+            // The full table: big/small, any triple, an exact total (4-17) and a single face (1-6).
+            // The server already settles sum: and single: bets, so this exposes the whole game.
+            const sums = seg(Array.from({ length: 14 }, (_, i) => ({ value: String(i + 4), label: String(i + 4) })));
+            const faces = seg(Array.from({ length: 6 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })));
+            const sumsRow = el('div', 'casino-sicbo-detail');
+            sumsRow.append(el('label', null, 'Exact total (4-17)'), sums.node);
+            const facesRow = el('div', 'casino-sicbo-detail');
+            facesRow.append(el('label', null, 'Single number (1-6)'), faces.node);
+            sumsRow.hidden = true;
+            facesRow.hidden = true;
+            const showDetail = (kind) => {
+                sumsRow.hidden = kind !== 'sum';
+                facesRow.hidden = kind !== 'single';
+            };
+            const s = seg([
+                { value: 'big', label: 'Big 11-17', icon: '\u{1F53C}' },
+                { value: 'small', label: 'Small 4-10', icon: '\u{1F53D}' },
+                { value: 'any_triple', label: 'Any Triple', icon: '\u{1F3B2}' },
+                { value: 'sum', label: 'Exact total', icon: '\u{1F522}' },
+                { value: 'single', label: 'Single number', icon: '\u{1F3AF}' }
+            ], showDetail);
+            params.append(el('label', null, 'Pick a bet'), s.node, sumsRow, facesRow);
+            bind(() => {
+                const kind = s.value();
+                const pick = kind === 'sum' ? `sum:${sums.value()}` : kind === 'single' ? `single:${faces.value()}` : kind;
+                doPlay(slug, { bet: pick }, bet, canvasHost, result, play);
+            });
         } else if (slug === 'baccarat') {
             const s = seg([{ value: 'player', label: 'Player', icon: '\u{1F535}' }, { value: 'banker', label: 'Banker', icon: '\u{1F534}' }, { value: 'tie', label: 'Tie', icon: '\u{1F91D}' }]);
             const speed = seg([{ value: '250', label: 'Fast', icon: '\u{26A1}' }, { value: '450', label: 'Normal', icon: '\u{1F3B2}' }, { value: '750', label: 'Slow', icon: '\u{1F422}' }]);
@@ -1624,12 +1651,10 @@
 
     async function doPlay(slug, params, bet, host, resultEl, playBtn) {
         let settled = false;
-        if (state.busy) return;
         const betError = host.querySelector('.casino-bet-error') || playBtn.parentElement?.querySelector('.casino-bet-error');
         const clearError = () => { if (betError) betError.textContent = ''; };
         const showError = (msg) => { if (betError) { betError.textContent = msg; betError.style.display = 'block'; } };
 
-        if (state.busy) return;
         if (!token()) { showError('Sign in to play.'); return; }
         const wager = Number(bet());
         const currency = activeCurrency();
@@ -2144,7 +2169,22 @@
         if (!token() || state.busy) return;
         try {
             const data = await api('/api/user/casino/cross-road/active');
-            if (!data.round) return;
+            if (!data.round) {
+                // A round left open for too long is settled by the server: cashed out
+                // at the lanes it reached, or refunded if it never moved. Show that
+                // result and refresh the balance instead of dropping it silently.
+                if (data.settled) {
+                    state.balance = Number(data.settled.playBalance ?? data.settled.balance ?? state.balance);
+                    setBalance(state.balance);
+                    if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
+                    toast(data.settled.refunded
+                        ? 'Your open Cross the Road round was cancelled and the stake returned.'
+                        : `Your open Cross the Road round was cashed out for ${money(data.settled.payout)}.`, 'info');
+                    refreshCommit();
+                    loadHistory();
+                }
+                return;
+            }
             state.busy = true;
             playBtn.disabled = true;
             await playCrossRoadRound(data.round, host, resultEl);
@@ -2561,7 +2601,7 @@ function animateSlots(data, host, slug) {
             let skipped = false;
             hud.hidden = false;
             const spinLabel = el('strong', 'slot-hud-spin', '');
-            const totalLabel = el('strong', 'slot-hud-total', money(0));
+            const totalLabel = el('strong', 'slot-hud-total', '0.00x');
             const stickyLabel = el('span', 'slot-hud-sticky', 'Sticky wilds \u00B7 0');
             const skip = el('button', 'slot-hud-skip', 'Skip bonus');
             skip.type = 'button';
@@ -2578,7 +2618,7 @@ function animateSlots(data, host, slug) {
                 await drop(spin.grid, true, instant);
                 paintLines(spin.lines, spin.grid);
                 won = Math.round((won + Number(spin.win || 0)) * 100) / 100;
-                totalLabel.textContent = money(won);
+                totalLabel.textContent = won.toFixed(2) + 'x';
                 stickyLabel.textContent = `Sticky wilds \u00B7 ${spin.stickyWilds || 0}`;
                 frame.classList.toggle('is-retrigger', !!spin.retriggered);
                 cabinet.classList.toggle('has-line-win', (spin.lines || []).length > 0);
@@ -2586,7 +2626,7 @@ function animateSlots(data, host, slug) {
             }
             skip.remove();
             spinLabel.textContent = 'BONUS COMPLETE';
-            totalLabel.textContent = money(won);
+            totalLabel.textContent = won.toFixed(2) + 'x';
             stickyLabel.textContent = 'Wilds collected';
             cabinet.classList.remove('is-bonus');
             cabinet.classList.add('is-bonus-done');
@@ -2802,14 +2842,14 @@ function renderAutoRoulette(root, m) {
         <label class="ar-bet-label">Bet Amount (USD value)</label>
         <div class="ar-bet-wrap">
           <span class="ar-bet-coin" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16d96b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M6 12h12"/></svg></span>
-          <input class="ar-bet-input" id="ar-amount" type="number" min="0.1" max="5000" step="0.1" value="1.00" inputmode="decimal">
+          <input class="ar-bet-input" id="ar-amount" type="number" min="${MIN_BET}" max="${MAX_BET}" step="0.1" value="1.00" inputmode="decimal">
           <div class="ar-bet-chips">
             <button class="ar-chip" data-action="half" type="button">½</button>
             <button class="ar-chip" data-action="double" type="button">2x</button>
             <button class="ar-chip" data-action="max" type="button">Max</button>
           </div>
         </div>
-        <p class="ar-bet-limits">Min $0.10 \u00B7 Max bet $5,000 \u00B7 Max win $10,000</p>
+        <p class="ar-bet-limits">${BET_LIMITS_COPY}</p>
         <p class="ar-bet-currency" id="ar-bet-currency"></p>
       </div>
 
@@ -2905,7 +2945,21 @@ function renderAutoRoulette(root, m) {
   // The previous rolls are the way into the full history: the pill shows the
   // last few, the sheet shows the last hundred.
   previousBtnEl.addEventListener("click", () => { openHistorySheet(); });
-  favBtn.addEventListener("click", () => { favBtn.classList.toggle("is-active"); });
+  // Favorites are shared with the lobby tiles, so the star on this table survives a reload.
+  const paintFav = () => {
+    const on = readCasinoFavorites().has("auto_roulette");
+    favBtn.classList.toggle("is-active", on);
+    favBtn.setAttribute("aria-pressed", String(on));
+    favBtn.setAttribute("aria-label", on ? "Remove Auto Roulette from favorites" : "Add Auto Roulette to favorites");
+  };
+  paintFav();
+  window.addEventListener("casino:favorites-changed", paintFav);
+  favBtn.addEventListener("click", () => {
+    const favorites = readCasinoFavorites();
+    if (favorites.has("auto_roulette")) favorites.delete("auto_roulette");
+    else favorites.add("auto_roulette");
+    writeCasinoFavorites(favorites);
+  });
 
   // The last table state, so a sheet opened between polls still has the rounds
   // and the commitment it needs.
@@ -3064,7 +3118,7 @@ function renderAutoRoulette(root, m) {
 
   function paintRoundResult(color) {
     const won = Boolean(userPlacedBet) && userPlacedBet.value === color;
-    const payout = won ? userPlacedBet.amount * userPlacedBet.multiplier : 0;
+          const payout = won ? Math.min(MAX_WIN, userPlacedBet.amount * userPlacedBet.multiplier) : 0;
     for (const card of betCards) {
       const isWinner = card.dataset.value === color;
       card.classList.toggle("is-round-winner", isWinner);
@@ -3088,13 +3142,22 @@ function renderAutoRoulette(root, m) {
 
   // Sound on by default; the choice survives a reload. The first tap on this
   // button is also what unlocks audio in browsers that start suspended.
+  function paintSoundIcon() {
+    const svg = soundBtn.querySelector("svg");
+    if (!svg) return;
+    svg.innerHTML = soundOn
+      ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>'
+      : '<path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+  }
   soundBtn.classList.toggle("is-muted", !soundOn);
   soundBtn.setAttribute("aria-pressed", String(soundOn));
+  paintSoundIcon();
   soundBtn.addEventListener("click", () => {
     soundOn = !soundOn;
     try { localStorage.setItem("ar-sound", soundOn ? "on" : "off"); } catch (error) { /* private mode */ }
     soundBtn.classList.toggle("is-muted", !soundOn);
     soundBtn.setAttribute("aria-pressed", String(soundOn));
+    paintSoundIcon();
     if (soundOn) soundTone({ freq: 880, gain: 0.03, release: 0.09 });
   });
 
@@ -3149,7 +3212,7 @@ function renderAutoRoulette(root, m) {
   function closeModal(overlay) {
     if (!overlay) return;
     overlay.remove();
-    const opener = document.querySelector(".ar-shell .ar-how-btn, .ar-shell .ar-fair-btn-small");
+    const opener = document.getElementById("ar-fair-btn-small") || document.getElementById("ar-fair-btn") || document.getElementById("ar-previous-btn");
     if (opener) opener.focus();
   }
 
@@ -3216,6 +3279,10 @@ function renderAutoRoulette(root, m) {
         <span class="ar-lock-round">Round #${s.roundId} ${s.phase === "betting" ? "lock" : "revealed"}</span>
         <code class="ar-lock-hash" title="${lockHash}">${show(lockHash, 40)}</code>
       </div>` : ""}
+      ${s.roundId && s.serverSeed ? `<div class="ar-lock-row">
+        <span class="ar-lock-round">Seed</span>
+        <code class="ar-lock-hash" title="${String(s.serverSeed)}">${show(s.serverSeed, 40)}</code>
+      </div>` : ""}
       ${rounds.length ? `<ol class="ar-round-list">
         ${rounds.map((r) => `
           <li class="ar-round-row">
@@ -3229,16 +3296,6 @@ function renderAutoRoulette(root, m) {
       <a class="ar-modal-link" href="/fairness">Open the full verifier</a>
     `);
   }
-
-  // Sound toggle
-  let soundEnabled = true;
-  soundBtn.addEventListener("click", () => {
-    soundEnabled = !soundEnabled;
-    const svg = soundBtn.querySelector("svg");
-    svg.innerHTML = soundEnabled
-      ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>'
-      : '<path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
-  });
 
   // Mode tabs. Auto repeats the colour and amount you last placed at the start
   // of every round, until you switch back to Manual or run out of balance.
@@ -3262,10 +3319,10 @@ function renderAutoRoulette(root, m) {
     chip.addEventListener("click", () => {
       if (phase !== "betting" || performance.now() >= closesAt) return;
       const val = Number(betInput.value);
-      const clamp = (value) => Math.min(5000, Math.max(0.1, value));
+      const clamp = (value) => Math.min(MAX_BET, Math.max(MIN_BET, value));
       if (chip.dataset.action === "half") betInput.value = clamp(val / 2).toFixed(2);
       else if (chip.dataset.action === "double") betInput.value = clamp(val * 2).toFixed(2);
-      else if (chip.dataset.action === "max") betInput.value = clamp(Math.min(playableBalance(), 5000)).toFixed(2);
+      else if (chip.dataset.action === "max") betInput.value = clamp(Math.min(playableBalance(), MAX_BET)).toFixed(2);
       try { localStorage.setItem('hoodbits:roulette-bet', betInput.value); } catch { /* storage blocked */ }
     });
   });
@@ -3273,7 +3330,7 @@ function renderAutoRoulette(root, m) {
   let selectedBet = null;
   try {
     const savedAmount = Number(localStorage.getItem('hoodbits:roulette-bet'));
-    if (Number.isFinite(savedAmount) && savedAmount >= 0.1) betInput.value = Math.min(5000, savedAmount).toFixed(2);
+    if (Number.isFinite(savedAmount) && savedAmount >= MIN_BET) betInput.value = Math.min(MAX_BET, savedAmount).toFixed(2);
     const savedMode = localStorage.getItem('hoodbits:roulette-mode');
     if (savedMode === 'auto' || savedMode === 'manual') {
       betMode = savedMode;
@@ -3310,16 +3367,6 @@ function renderAutoRoulette(root, m) {
       localStorage.setItem('ar_user_bet', JSON.stringify({ ...userPlacedBet, roundId: lastRoundId }));
     }
   }
-
-  function clearUserBet() {
-    userPlacedBet = null;
-    localStorage.removeItem('ar_user_bet');
-    betCards.forEach(card => {
-      card.classList.remove("is-user-bet", "is-locked-other");
-    });
-  }
-
-
 
   // State
   let closesAt = 0;
@@ -3492,25 +3539,13 @@ function renderAutoRoulette(root, m) {
       const win = (color === "green" && userColor === "green") || 
                   (color === "red" && userColor === "red") || 
                   (color === "black" && userColor === "black");
-      const payout = win ? userPlacedBet.amount * userPlacedBet.multiplier : 0;
+      const payout = win ? Math.min(MAX_WIN, userPlacedBet.amount * userPlacedBet.multiplier) : 0;
       
-      // Show win/loss notification
-      const notification = document.createElement('div');
-      notification.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);padding:16px 32px;border-radius:12px;font-weight:900;font-size:1.2rem;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.4);animation:popIn 0.3s cubic-bezier(0.34,1.56,0.64,1);';
-      if (win) {
-        notification.style.background = 'linear-gradient(135deg,#16d96b,#0d8a42)';
-        notification.style.color = '#0b0f12';
-        notification.textContent = `YOU WON! +$${payout.toFixed(2)}`;
-      } else {
-        notification.style.background = 'linear-gradient(135deg,#e84838,#b32d20)';
-        notification.style.color = '#fff';
-        notification.textContent = `YOU LOST -$${userPlacedBet.amount.toFixed(2)}`;
-      }
-      document.body.appendChild(notification);
-      setTimeout(() => {
-        notification.style.animation = 'popIn 0.3s cubic-bezier(0.34,1.56,0.64,1) reverse';
-        setTimeout(() => notification.remove(), 300);
-      }, 2500);
+      // Show win/loss in the page's own toast style, not an inline-styled box.
+      showToast(
+        win ? `YOU WON! +$${payout.toFixed(2)}` : `YOU LOST -$${userPlacedBet.amount.toFixed(2)}`,
+        win ? "win" : "lose"
+      );
     }
 
     // Add to previous rolls, and hold it there until the server lists the round
@@ -3687,7 +3722,12 @@ function renderAutoRoulette(root, m) {
         reelTrack.style.transition = "none";
         reelTrack.style.transform = "translateX(" + (-reelPosition) + "px)";
         showBettingGuide();
-        clearUserBet(); // Clear user's bet for new round
+        // Clear the previous round's card state, then restore a bet that was saved
+        // for THIS round (a reload mid-round). Calling clearUserBet() here deleted
+        // the stored bet first, so Auto mode placed a second bet on the same round.
+        userPlacedBet = null;
+        betCards.forEach(card => card.classList.remove("is-user-bet", "is-locked-other", "is-selected"));
+        loadUserBet();
       } else {
         // Same round - try to restore user's bet
         loadUserBet();
@@ -3795,7 +3835,7 @@ function renderAutoRoulette(root, m) {
     const clearError = () => { betError.textContent = ""; betError.style.display = "none"; };
 
     if (!Number.isFinite(amount) || amount < 0.1) { showError("Enter a valid bet."); return; }
-    if (amount > 5000) { showError("The maximum bet is $5,000."); return; }
+    if (amount > MAX_BET) { showError(`The maximum bet is $${MAX_BET.toLocaleString("en-US")}.`); return; }
     if (amount > playableBalance()) {
       showError(activeCurrency() === 'USD' ? "Insufficient balance." : `Insufficient ${activeCurrency()} balance.`);
       return;
@@ -3843,7 +3883,7 @@ function renderAutoRoulette(root, m) {
         const wageredEl = card.querySelector(".ar-bet-wagered");
         if (playersEl) playersEl.textContent = "Your bet";
         if (wageredEl) {
-          const pays = Math.min(10000, userPlacedBet.amount * userPlacedBet.multiplier);
+          const pays = Math.min(MAX_WIN, userPlacedBet.amount * userPlacedBet.multiplier);
           wageredEl.textContent = "$" + userPlacedBet.amount.toFixed(2) + " (pays $" + pays.toFixed(2) + ")";
         }
       } else {
@@ -3854,6 +3894,7 @@ function renderAutoRoulette(root, m) {
 
   function clearUserBet() {
     userPlacedBet = null;
+    try { localStorage.removeItem("ar_user_bet"); } catch { /* storage blocked */ }
     betCards.forEach(card => {
       card.classList.remove("is-user-bet", "is-locked-other");
     });
@@ -3885,9 +3926,11 @@ function renderAutoRoulette(root, m) {
 }
 function animateWheel(data, host) {
         const segs = 16;
-        const colors = ['#10b981', '#0b1020', '#22d3ee', '#0b1020'];
+        // Mirrors WHEEL in src/services/casino.js: eight zero segments and eight pays.
+        const payBySegment = [0, 1.03, 0, 1.38, 0, 1.03, 0, 2.07, 0, 1.03, 0, 1.38, 0, 1.03, 0, 6.89];
+        const colorByPay = (pay) => pay >= 6 ? '#f472b6' : pay >= 2 ? '#fbbf24' : pay >= 1.3 ? '#22d3ee' : pay > 0 ? '#10b981' : '#0b1020';
         const wheel = el('div', 'casino-wheel');
-        wheel.style.background = `conic-gradient(${Array.from({ length: segs }, (_, i) => `${colors[i % colors.length]} ${(360 / segs) * i}deg ${(360 / segs) * (i + 1)}deg`).join(',')})`;
+        wheel.style.background = `conic-gradient(${Array.from({ length: segs }, (_, i) => `${colorByPay(payBySegment[i])} ${(360 / segs) * i}deg ${(360 / segs) * (i + 1)}deg`).join(',')})`;
         const pointer = el('div', 'casino-wheel-pointer');
         const wrap = el('div', 'casino-roulette');
         wrap.append(wheel, pointer);
@@ -4072,7 +4115,12 @@ function animateWheel(data, host) {
         return new Promise((resolve) => {
             let i = 0;
             const iv = setInterval(() => {
-                if (i >= order.length) { clearInterval(iv); resolve(); return; }
+                if (i >= order.length) {
+                    clearInterval(iv);
+                    host.append(resultBadge(`Matched ${r.hit || 0} of ${r.need || picks.size} picks`, r.win ? 'win' : 'loss'));
+                    resolve();
+                    return;
+                }
                 const cell = cells.find((x) => x.n === order[i]);
                 if (cell) { cell.c.classList.add('is-draw'); if (picks.has(cell.n)) cell.c.classList.add('is-hit'); }
                 i += 1;
