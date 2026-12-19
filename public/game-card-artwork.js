@@ -7,10 +7,34 @@
 
     function artwork(slug) {
         const key = String(slug || '').toLowerCase();
-        if (key === 'roulette' || key === 'auto_roulette') {
+        if (key === 'auto_roulette' || key === 'auto-roulette') {
+            // Auto Roulette is the live table: a countdown clock beside a small wheel.
+            return '<ellipse cx="60" cy="106" rx="43" ry="7" fill="#020806" opacity=".55"/>'
+                + '<rect x="8" y="20" width="104" height="80" rx="16" fill="#0d3b28" stroke="#34d399" stroke-width="2.5"/>'
+                + '<circle cx="40" cy="60" r="25" fill="#07130e" stroke="#f5cf72" stroke-width="4"/>'
+                + '<g stroke="#94a3b8" stroke-width="2"><path d="M40 40v3M40 77v3M20 60h3M57 60h3"/></g>'
+                + '<path d="M40 60V46M40 60l11 7" stroke="#e2e8f0" stroke-width="3.5" stroke-linecap="round"/>'
+                + '<circle cx="40" cy="60" r="3.5" fill="#34d399"/>'
+                + '<g transform="translate(82 61)">'
+                + '<circle r="20" fill="#1f2937" stroke="#fbbf24" stroke-width="3"/>'
+                + '<path d="M0 0 0-19a19 19 0 0 1 16 9z" fill="#dc2626"/>'
+                + '<path d="M0 0l16-10a19 19 0 0 1 2 14z" fill="#0f172a"/>'
+                + '<path d="M0 0l-18-1a19 19 0 0 1 8-16z" fill="#dc2626"/>'
+                + '<path d="M0 0l-10 16a19 19 0 0 1-8-17z" fill="#0f172a"/>'
+                + '<circle r="5" fill="#fbbf24"/></g>'
+                + '<circle cx="82" cy="25" r="4" fill="#fbbf24"/>';
+        }
+        if (key === 'roulette') {
             return '<ellipse cx="60" cy="104" rx="43" ry="8" fill="#020806" opacity=".55"/><g transform="rotate(-10 60 58)"><circle cx="60" cy="58" r="43" fill="#3d1e12" stroke="#d6a45b" stroke-width="4"/><circle cx="60" cy="58" r="34" fill="#07130e" stroke="#f5cf72" stroke-width="2"/><path d="M60 58V24a34 34 0 0 1 24 10z" fill="#0e7a4c"/><path d="M60 58l24-24a34 34 0 0 1 10 24z" fill="#b91c35"/><path d="M60 58h34a34 34 0 0 1-10 24z" fill="#20252b"/><path d="M60 58l24 24a34 34 0 0 1-24 10z" fill="#b91c35"/><circle cx="60" cy="58" r="13" fill="#5b3521" stroke="#dcae61" stroke-width="3"/><circle cx="60" cy="58" r="5" fill="#e8edf0"/></g><g transform="translate(75 80)"><ellipse cx="0" cy="16" rx="23" ry="7" fill="#020806" opacity=".45"/><circle cx="-12" cy="8" r="13" fill="#111827" stroke="#e5e7eb" stroke-width="2"/><circle cx="8" cy="15" r="13" fill="#b91c35" stroke="#fecaca" stroke-width="2"/><circle cx="20" cy="5" r="13" fill="#198754" stroke="#86efac" stroke-width="2"/></g>';
         }
-        if (key === 'dice' || key === 'sic_bo') {
+        if (key === 'sic_bo' || key === 'sic-bo') {
+            // Three dice, not one: Sic Bo reads at a glance next to plain Dice.
+            return '<ellipse cx="60" cy="106" rx="44" ry="8" fill="#07030d" opacity=".5"/>'
+                + '<g transform="rotate(-14 38 54)"><rect x="13" y="29" width="48" height="48" rx="12" fill="#f8fafc" stroke="#c4b5fd" stroke-width="2.5"/><g fill="#4c1d95"><circle cx="25" cy="41" r="4.5"/><circle cx="49" cy="65" r="4.5"/></g></g>'
+                + '<g transform="rotate(10 69 46)"><rect x="45" y="21" width="46" height="46" rx="11" fill="#ede9fe" stroke="#ddd6fe" stroke-width="2.5"/><g fill="#4c1d95"><circle cx="56" cy="32" r="4.2"/><circle cx="80" cy="32" r="4.2"/><circle cx="68" cy="44" r="4.2"/><circle cx="56" cy="56" r="4.2"/><circle cx="80" cy="56" r="4.2"/></g></g>'
+                + '<g transform="rotate(-6 85 84)"><rect x="65" y="65" width="40" height="40" rx="10" fill="#ddd6fe" stroke="#c4b5fd" stroke-width="2.5"/><g fill="#4c1d95"><circle cx="75" cy="75" r="3.8"/><circle cx="85" cy="85" r="3.8"/><circle cx="95" cy="95" r="3.8"/></g></g>';
+        }
+        if (key === 'dice') {
             return '<ellipse cx="61" cy="105" rx="44" ry="8" fill="#07030d" opacity=".5"/><g transform="rotate(-12 46 54)"><rect x="19" y="24" width="54" height="54" rx="12" fill="#c5b5ef" stroke="#eee9ff" stroke-width="2"/><path d="M31 24h30l12 11H31z" fill="#fff" opacity=".38"/><g fill="#3d235f"><circle cx="33" cy="38" r="5"/><circle cx="59" cy="64" r="5"/><circle cx="46" cy="51" r="5"/></g></g><g transform="rotate(13 82 82)"><rect x="58" y="57" width="48" height="48" rx="11" fill="#57349a" stroke="#bba1e8" stroke-width="2"/><g fill="#2a1648"><circle cx="70" cy="69" r="4"/><circle cx="82" cy="69" r="4"/><circle cx="94" cy="69" r="4"/><circle cx="70" cy="93" r="4"/><circle cx="94" cy="93" r="4"/></g></g>';
         }
         if (key === 'coinflip') {

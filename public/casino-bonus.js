@@ -241,8 +241,8 @@
                 `<div class="cbh-table">
                     <div class="cbh-table-row"><span>Return to player</span><strong>99.00%</strong></div>
                     <div class="cbh-table-row"><span>House edge</span><strong>1.00%</strong></div>
-                    <div class="cbh-table-row"><span>Max win</span><strong>$10,000</strong></div>
-                    <div class="cbh-table-row"><span>Min / max bet</span><strong>$0.10 / $5,000</strong></div>
+                    <div class="cbh-table-row"><span>Max win</span><strong>$250,000</strong></div>
+                    <div class="cbh-table-row"><span>Min / max bet</span><strong>$0.10 / $25,000</strong></div>
                  </div>`, '', '')}
             ${card('📤', 'Export history', 'Download your last 5,000 settled bets as CSV.',
                 `<p class="cbh-copy">A spreadsheet of game, stake, multiplier, payout and time.</p>`,

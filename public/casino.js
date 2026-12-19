@@ -86,7 +86,7 @@
     const GAME_META = {
         dice: { name: 'Dice', icon: '\u{1F3B2}', desc: 'Roll under your target.', grad: 'linear-gradient(135deg,#0f2027,#203a43,#2c5364)' },
         coinflip: { name: 'Coinflip', icon: '\u{1FA99}', desc: 'Heads or tails.', grad: 'linear-gradient(135deg,#3a1c0b,#7a3b12,#b5651d)' },
-        limbo: { name: 'Limbo', icon: '\u{1F3AF}', desc: 'Pick a target multiplier.', grad: 'linear-gradient(135deg,#1a0b3a,#3b1c7a,#5b2bb5)' },
+        limbo: { name: 'Limbo', icon: '\u{1F4C8}', desc: 'Pick a target multiplier.', grad: 'linear-gradient(135deg,#1a0b3a,#3b1c7a,#5b2bb5)' },
         crash: { name: 'Crash', icon: '\u{1F680}', desc: 'Cash out before the crash.', grad: 'linear-gradient(135deg,#0b1d2a,#123a52,#1c5a7a)' },
         plinko: { name: 'Plinko', icon: '\u{1F53B}', desc: 'Drop a ball, hit a multiplier.', grad: 'linear-gradient(135deg,#2a0b1a,#5b1c3a,#8a2b5b)' },
         slots: { name: 'Slots', icon: '\u{1F3B0}', desc: 'Five reels. Ten paylines. Bandit bonus.', grad: 'linear-gradient(135deg,#3d0d20,#7a1f34,#c08a2e)' },
@@ -97,8 +97,8 @@
         sic_bo: { name: 'Sic Bo', icon: '\u{1F3B2}', desc: 'Three dice, big or small.', grad: 'linear-gradient(135deg,#0b2a1a,#1c5b3a,#2b8a5b)' },
         baccarat: { name: 'Baccarat', icon: '\u{1F0CF}', desc: 'Player, Banker or Tie.', grad: 'linear-gradient(135deg,#1a0b2a,#3b1c5b,#5b2b8a)' },
         rps: { name: 'Rock Paper Scissors', icon: '\u{2702}\u{FE0F}', desc: 'Best of one, winner takes 1.97x.', grad: 'linear-gradient(135deg,#0b1a1a,#1c5b5b,#2b8a8a)' },
-        blackjack: { name: 'Blackjack', icon: '\u{1F0CF}', desc: 'Beat the dealer to 21. Hit, stand, double or split.', grad: 'linear-gradient(135deg,#081a11,#0d3d25,#17693f)' },
-        auto_roulette: { name: 'Auto Roulette', icon: '\u{1F3A1}', desc: 'Live table. 15s to bet, then the wheel spins.', grad: 'linear-gradient(135deg,#2a1c0b,#5b3a1c,#8a5b2b)' },
+        blackjack: { name: 'Blackjack', icon: '\u2660\uFE0F', desc: 'Beat the dealer to 21. Hit, stand, double or split.', grad: 'linear-gradient(135deg,#081a11,#0d3d25,#17693f)' },
+        auto_roulette: { name: 'Auto Roulette', icon: '\u{1F552}', desc: 'Live table. 15s to bet, then the wheel spins.', grad: 'linear-gradient(135deg,#2a1c0b,#5b3a1c,#8a5b2b)' },
         cross_road: { name: 'Cross the Road', icon: '\u{1F413}', desc: 'Cross lane by lane. Cash out before the traffic.', grad: 'linear-gradient(135deg,#2f2108,#5b3d0c,#9a6a10)' },
         slots_outlaw: { name: 'Outlaw Hoodies', icon: '\u{1F3F9}', desc: 'Revolvers, whiskey and dynamite. Outlaw wilds.', grad: 'linear-gradient(135deg,#10291a,#1c5230,#2c7a45)' },
         slots_candy: { name: 'Candyhood', icon: '\u{1F36C}', desc: 'Lollipops, candy bars and donuts. Sweet wilds.', grad: 'linear-gradient(135deg,#3a0f2a,#7a1f55,#c04a8a)' }
@@ -289,8 +289,23 @@
             <g><circle cx="25" cy="103" r="11" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/><circle cx="48" cy="105" r="11" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/><circle cx="71" cy="103" r="11" fill="#16a34a" stroke="#86efac" stroke-width="2"/></g>
         </svg>`
     };
-    // Auto Roulette shares the roulette thumbnail.
-    GAME_ART.auto_roulette = GAME_ART.roulette;
+    // Auto Roulette header art: a countdown clock beside the wheel, so it reads as
+    // the live table rather than the same picture as single-player Roulette.
+    GAME_ART.auto_roulette = `<svg viewBox="0 0 120 120" role="img" aria-label="Auto Roulette">
+        <ellipse cx="60" cy="106" rx="43" ry="7" fill="#020806" opacity=".55"/>
+        <rect x="8" y="20" width="104" height="80" rx="16" fill="#0d3b28" stroke="#34d399" stroke-width="2.5"/>
+        <circle cx="40" cy="60" r="25" fill="#07130e" stroke="#f5cf72" stroke-width="4"/>
+        <path d="M40 60V46M40 60l11 7" stroke="#e2e8f0" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="40" cy="60" r="3.5" fill="#34d399"/>
+        <g transform="translate(82 61)"><circle r="20" fill="#1f2937" stroke="#fbbf24" stroke-width="3"/>
+            <path d="M0 0 0-19a19 19 0 0 1 16 9z" fill="#dc2626"/>
+            <path d="M0 0l16-10a19 19 0 0 1 2 14z" fill="#0f172a"/>
+            <path d="M0 0l-18-1a19 19 0 0 1 8-16z" fill="#dc2626"/>
+            <path d="M0 0l-10 16a19 19 0 0 1-8-17z" fill="#0f172a"/>
+            <circle r="5" fill="#fbbf24"/>
+        </g>
+        <circle cx="82" cy="25" r="4" fill="#fbbf24"/>
+    </svg>`;
 
     /**
      * Shared lobby artwork component.
@@ -519,6 +534,8 @@
         cross_road: 'linear-gradient(145deg,#4a3008,#1a0f02)',
         slots_outlaw: 'linear-gradient(145deg,#173f25,#07150c)',
         slots_candy: 'linear-gradient(145deg,#4b1238,#190512)',
+        blackjack: 'linear-gradient(145deg,#081a11,#0d3d25)',
+        auto_roulette: 'linear-gradient(145deg,#0b3b28,#061b13)',
         fallback: 'linear-gradient(145deg,#1b3f55,#08131d)'
     };
 
@@ -915,6 +932,14 @@
                     <button class="casino-chip" type="button" data-bj-chip="double">2x</button>
                     <button class="casino-chip" type="button" data-bj-chip="max">Max</button>
                 </div>
+                <div class="bj-quick-chips" role="group" aria-label="Quick bet amounts">
+                    <button class="bj-quick-chip" type="button" data-bj-quick="1">$1</button>
+                    <button class="bj-quick-chip" type="button" data-bj-quick="5">$5</button>
+                    <button class="bj-quick-chip" type="button" data-bj-quick="25">$25</button>
+                    <button class="bj-quick-chip" type="button" data-bj-quick="100">$100</button>
+                    <button class="bj-quick-chip" type="button" data-bj-quick="500">$500</button>
+                    <button class="bj-quick-chip" type="button" data-bj-quick="1000">$1,000</button>
+                </div>
                 <p class="casino-bet-limits">${BET_LIMITS_COPY}</p>
                 <p class="casino-currency-note" id="bj-currency-note"></p>
             </div>
@@ -951,6 +976,10 @@
         let hand = null;
         let busy = false;
         let seenCards = new Set();
+        let roundKey = null;
+        let dealStep = 0;
+        let holeShown = false;
+        const statsCounted = new Set();
         let lastBet = 1;
         try { lastBet = Number(localStorage.getItem('hoodbits:blackjack-bet')) || 1; } catch { /* storage blocked */ }
         betInput.value = Math.min(MAX_BET, Math.max(MIN_BET, lastBet)).toFixed(2);
@@ -998,14 +1027,17 @@
             return card;
         }
 
-        function addCards(host, cards, prefix, { hideHole = false } = {}) {
+        // A card seen before stays still. New cards get the next deal slot, so cards
+        // fall one at a time instead of in pairs. `slots` lets the first four cards of
+        // a fresh round follow the real deal order: player, dealer, player, dealer.
+        function addCards(host, cards, prefix, { slots = null } = {}) {
             cards.forEach((label, index) => {
-                const hole = hideHole && index === 1;
-                const key = hole ? `${prefix}-hole` : `${prefix}-${index}-${label}`;
-                const node = cardNode(label, hole);
+                const key = `${prefix}-${index}-${label}`;
+                const node = cardNode(label);
                 if (!seenCards.has(key)) {
                     node.classList.add('is-new');
-                    node.style.setProperty('--deal-i', String(index));
+                    const slot = slots && slots[index] != null ? slots[index] : dealStep++;
+                    node.style.setProperty('--deal-i', String(slot));
                     seenCards.add(key);
                 }
                 host.append(node);
@@ -1014,11 +1046,11 @@
 
         const handResultLabel = (text) => String(text || '').replace('blackjack', 'BLACKJACK').toUpperCase();
 
-        function renderHands(data) {
+        function renderHands(data, { freshDeal = false } = {}) {
             handList.replaceChildren();
             const hands = Array.isArray(data.hands) && data.hands.length
                 ? data.hands
-                : [{ cards: data.player || [], total: data.playerTotal, active: true, bet: data.bet }];
+                : [{ cards: data.player || [], total: data.playerTotal, active: true, bet: data.bet, doubled: data.doubled }];
             hands.forEach((item, index) => {
                 const box = document.createElement('div');
                 box.className = 'bj-hand' + (item.active && data.status === 'player' ? ' is-active' : '')
@@ -1030,16 +1062,23 @@
                 label.textContent = hands.length > 1 ? `HAND ${index + 1}` : 'YOUR HAND';
                 const total = document.createElement('span');
                 total.className = 'bj-hand-total';
-                total.textContent = item.total != null ? item.total : '--';
+                const soft = item.soft && !item.outcome ? ' \u00B7 soft' : '';
+                total.textContent = (item.total != null ? item.total : '--') + soft;
+                if (item.total > 21) {
+                    total.classList.add('is-bust');
+                    total.textContent = item.total + ' BUST';
+                }
                 head.append(label, total);
                 const cards = document.createElement('div');
                 cards.className = 'bj-hand-cards';
-                addCards(cards, item.cards || [], `p${index}`);
+                addCards(cards, item.cards || [], `p${index}`, {
+                    slots: freshDeal && index === 0 ? [0, 2] : null
+                });
                 box.append(head, cards);
-                if (hands.length > 1) {
+                if (hands.length > 1 || item.doubled || item.blackjack || item.outcome) {
                     const stake = document.createElement('span');
                     stake.className = 'bj-hand-stake';
-                    stake.textContent = money(item.bet) + (item.doubled ? ' · DOUBLED' : '');
+                    stake.textContent = money(item.bet) + (item.doubled ? ' \u00B7 DOUBLED' : '') + (item.blackjack ? ' \u00B7 BLACKJACK' : '');
                     box.append(stake);
                 }
                 if (item.outcome) {
@@ -1055,6 +1094,10 @@
         function paintHand(data) {
             if (!data) {
                 hand = null;
+                roundKey = null;
+                seenCards = new Set();
+                dealStep = 0;
+                holeShown = false;
                 dealerCards.replaceChildren(cardNode('A♠', true), cardNode('K♥', true));
                 dealerCards.querySelectorAll('.bj-card').forEach((card, i) => { card.style.setProperty('--deal-i', String(i)); card.classList.add('is-new'); });
                 dealerTotal.textContent = '--';
@@ -1065,33 +1108,66 @@
                 dealBtn.textContent = 'Deal';
                 dealBtn.disabled = playableBalance() < 0.1;
                 betInput.disabled = false;
-                controls.querySelectorAll('[data-bj-chip]').forEach((button) => { button.disabled = false; });
+                controls.querySelectorAll('[data-bj-chip], [data-bj-quick]').forEach((button) => { button.disabled = false; });
                 return;
+            }
+            // A new hand id means a new round: forget the previous cards so the fresh
+            // deal animates again. The same hand redrawn after a hit keeps its history.
+            if (data.handId != null && data.handId !== roundKey) {
+                roundKey = data.handId;
+                seenCards = new Set();
+                dealStep = 4;
+                holeShown = false;
             }
             hand = data.status === 'player' ? data : null;
             const settled = data.status === 'settled';
             const activeHand = !settled && Array.isArray(data.hands) ? data.hands[data.activeIndex] : null;
+            const firstPaint = seenCards.size === 0;
+            if (firstPaint) dealStep = 4;
 
             dealerCards.replaceChildren();
             if (settled) {
-                addCards(dealerCards, data.dealer || [], 'd-settled');
+                const dealer = data.dealer || [];
+                dealer.forEach((label, index) => {
+                    const wasHole = index === 1 && holeShown;
+                    const key = index === 1 ? 'd-hole' : `d-${index}-${label}`;
+                    const node = cardNode(label);
+                    if (wasHole) {
+                        // The hole card turns over instead of dealing again from the shoe.
+                        node.classList.add('is-flip');
+                        seenCards.add(key);
+                    } else if (!seenCards.has(key)) {
+                        node.classList.add('is-new');
+                        const slot = firstPaint ? (index === 0 ? 1 : index === 1 ? 3 : dealStep++) : dealStep++;
+                        node.style.setProperty('--deal-i', String(slot));
+                        seenCards.add(key);
+                    }
+                    dealerCards.append(node);
+                });
+                holeShown = false;
             } else {
-                addCards(dealerCards, data.dealer || [], 'd');
+                addCards(dealerCards, data.dealer || [], 'd', { slots: firstPaint ? [1, 3] : null });
                 // The server deliberately withholds the hole card while the hand is live.
                 // The table still deals it face down, so the second card is a real back.
                 if (data.dealerHidden !== false) {
                     const hole = cardNode('', true);
-                    hole.classList.add('is-new');
-                    hole.style.setProperty('--deal-i', '1');
+                    if (!seenCards.has('d-hole')) {
+                        hole.classList.add('is-new');
+                        hole.style.setProperty('--deal-i', String(firstPaint ? 3 : dealStep++));
+                        seenCards.add('d-hole');
+                    }
                     dealerCards.append(hole);
+                    holeShown = true;
+                } else {
+                    holeShown = false;
                 }
             }
-            dealerTotal.textContent = settled ? data.dealerTotal : data.dealerTotal;
-            renderHands(data);
+            dealerTotal.textContent = String(data.dealerTotal != null ? data.dealerTotal : '--');
+            renderHands(data, { freshDeal: firstPaint });
 
             betInput.disabled = !settled;
-            controls.querySelectorAll('[data-bj-chip]').forEach((button) => { button.disabled = !settled; });
-            dealBtn.textContent = settled ? 'Deal again' : 'In hand';
+            controls.querySelectorAll('[data-bj-chip], [data-bj-quick]').forEach((button) => { button.disabled = !settled; });
+            dealBtn.textContent = settled ? 'Deal again' : 'Hand in play';
             dealBtn.disabled = !settled || playableBalance() < 0.1;
             setActions(!settled, data);
 
@@ -1100,21 +1176,56 @@
                 const push = data.push;
                 message.className = 'bj-table-message is-result ' + (won ? 'is-win' : push ? 'is-push' : 'is-loss');
                 const title = data.natural && won ? 'BLACKJACK' : won ? 'YOU WIN' : push ? 'PUSH' : 'DEALER WINS';
-                message.innerHTML = `<strong>${title}</strong><span>${data.outcome === 'bust' ? 'Busted over 21' : data.dealerTotal > 21 ? 'Dealer busted' : 'Hand complete'} · ${won ? '+' : ''}${money(data.net)}</span>`;
-                stats.hands += 1;
-                if (won) stats.wins += 1;
-                stats.net = Math.round((stats.net + Number(data.net || 0)) * 100) / 100;
-                paintStats();
+                const net = Number(data.net) || 0;
+                const netText = (net >= 0 ? '+' : '-') + money(Math.abs(net));
+                const settledHands = Array.isArray(data.hands) ? data.hands : [];
+                let detail;
+                if (settledHands.length > 1) {
+                    const handWins = settledHands.filter((item) => item.win).length;
+                    const handPushes = settledHands.filter((item) => item.push).length;
+                    const handLosses = settledHands.length - handWins - handPushes;
+                    detail = `${handWins} won \u00B7 ${handPushes} push \u00B7 ${handLosses} lost \u00B7 ${netText}`;
+                } else if (data.outcome === 'blackjack') {
+                    detail = `Blackjack pays 2.475\u00D7 \u00B7 ${netText}`;
+                } else if (data.outcome === 'bust') {
+                    detail = `Busted over 21 \u00B7 ${netText}`;
+                } else if (data.outcome === 'push') {
+                    detail = 'Push \u00B7 stake returned';
+                } else if (won && data.dealerTotal > 21) {
+                    detail = `Dealer busted \u00B7 ${netText}`;
+                } else if (won) {
+                    detail = `You beat ${data.dealerTotal} \u00B7 ${netText}`;
+                } else {
+                    detail = `Dealer ${data.dealerTotal} beats ${data.playerTotal} \u00B7 ${netText}`;
+                }
+                message.innerHTML = `<strong>${title}</strong><span>${detail}</span>`;
+                const statKey = data.betNumber != null ? String(data.betNumber) : `hand-${data.handId}`;
+                if (!statsCounted.has(statKey)) {
+                    statsCounted.add(statKey);
+                    stats.hands += 1;
+                    if (won) stats.wins += 1;
+                    stats.net = Math.round((stats.net + net) * 100) / 100;
+                    paintStats();
+                }
                 setBalance(data.playBalance ?? data.balance);
                 if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
                 refreshCommit();
                 loadHistory();
-                lastBet = Number(data.bet) || lastBet;
+                // After a split or double the total wager is bigger than the base bet.
+                // Remember the original stake, not the round total, for the next deal.
+                const firstHand = settledHands[0];
+                const baseBet = firstHand
+                    ? Number(firstHand.bet) / (firstHand.doubled ? 2 : 1)
+                    : Number(data.bet);
+                lastBet = Number.isFinite(baseBet) && baseBet > 0 ? baseBet : (Number(data.bet) || lastBet);
                 try { localStorage.setItem('hoodbits:blackjack-bet', String(lastBet)); } catch { /* storage blocked */ }
                 if (!betInput.value || Number(betInput.value) <= 0) betInput.value = lastBet.toFixed(2);
             } else {
                 message.className = 'bj-table-message is-live';
-                message.innerHTML = `<strong>YOUR MOVE</strong><span>${activeHand ? `Hand ${(data.activeIndex || 0) + 1} · ${activeHand.total}` : 'Choose hit, stand, double or split.'}</span>`;
+                const moveHint = data.activeIndex > 0 || (Array.isArray(data.hands) && data.hands.length > 1)
+                    ? `Hand ${(data.activeIndex || 0) + 1} of ${data.hands.length}`
+                    : 'Your hand';
+                message.innerHTML = `<strong>YOUR MOVE</strong><span>${activeHand ? `${moveHint} \u00B7 ${activeHand.total}${activeHand.soft ? ' (soft)' : ''}` : 'Choose hit, stand, double or split.'}</span>`;
                 setBalance(data.playBalance ?? data.balance);
                 if (typeof window.refreshBalance === 'function') window.refreshBalance({ silent: true });
             }
@@ -1141,6 +1252,15 @@
                     method: 'POST',
                     body: JSON.stringify({ handId: hand.handId, action: move })
                 });
+                // After a split the second hand keeps the old second card. Mark that card
+                // as already seen so only the two new cards deal in.
+                if (move === 'split' && Array.isArray(hand.hands)) {
+                    const activeIndex = Number(hand.activeIndex) || 0;
+                    const oldCards = hand.hands[activeIndex]?.cards || [];
+                    if (oldCards.length >= 2) {
+                        seenCards.add(`p${activeIndex + 1}-0-${oldCards[1]}`);
+                    }
+                }
                 paintHand(data);
             } catch (err) {
                 setError(err.message || 'The table could not complete that move.');
@@ -1196,6 +1316,12 @@
                 betInput.value = clampBet(button.dataset.bjChip === 'half' ? value / 2
                     : button.dataset.bjChip === 'double' ? value * 2
                         : Math.min(playableBalance(), MAX_BET)).toFixed(2);
+            });
+        });
+        controls.querySelectorAll('[data-bj-quick]').forEach((button) => {
+            button.addEventListener('click', () => {
+                if (hand) return;
+                betInput.value = clampBet(Number(button.dataset.bjQuick) || MIN_BET).toFixed(2);
             });
         });
         dealBtn.addEventListener('click', deal);
@@ -1463,13 +1589,26 @@
             const addChip = (key) => {
                 if (chips.has(key)) {
                     chips.delete(key);
+                    betError.textContent = '';
+                    betError.style.display = 'none';
                 } else {
+                    if (chips.size >= 18) {
+                        betError.textContent = 'Place at most 18 chips on one spin.';
+                        betError.style.display = 'block';
+                        return;
+                    }
+                    if (total() + chipValue() > MAX_BET) {
+                        betError.textContent = `The table maximum is $${MAX_BET.toLocaleString('en-US')} per spin.`;
+                        betError.style.display = 'block';
+                        return;
+                    }
                     if (total() + chipValue() > playableBalance()) {
                         betError.textContent = 'That chip is more than your available balance.';
                         betError.style.display = 'block';
                         return;
                     }
                     betError.textContent = '';
+                    betError.style.display = 'none';
                     if (key === 'color:red') chips.delete('color:black');
                     if (key === 'color:black') chips.delete('color:red');
                     chips.set(key, chipValue());
@@ -1502,7 +1641,7 @@
             mk('RED', 'color:red'); mk('BLACK', 'color:black'); mk('EVEN', 'parity:even'); mk('ODD', 'parity:odd');
             board.append(outside, totalRow);
             params.append(el('label', null, 'Place your chips'), board);
-            params.append(el('p', 'casino-rb-hint', 'Pick a chip value, then click a number or outside bet to place it. Chips ride one spin; click a cell again to take its chip back. One colour per spin.'));
+            params.append(el('p', 'casino-rb-hint', 'Pick a chip value, then click a number or outside bet to place it. Chips ride one spin; click a cell again to take its chip back. One colour per spin, up to 18 chips.'));
             paint();
             bind(() => {
                 if (!chips.size) {
@@ -1510,6 +1649,8 @@
                     betError.style.display = 'block';
                     return;
                 }
+                betError.textContent = '';
+                betError.style.display = 'none';
                 const bets = [...chips.entries()].map(([key, amount]) => {
                     const at = key.indexOf(':');
                     return { pick: key.slice(0, at), value: key.slice(at + 1), amount };
@@ -1535,8 +1676,13 @@
                 b.addEventListener('click', () => {
                     if (selected.has(n)) { selected.delete(n); b.classList.remove('is-on'); }
                     else if (selected.size < 10) { selected.add(n); b.classList.add('is-on'); }
-                    else { kenoError.textContent = 'Pick up to 10 numbers.'; kenoError.style.display = 'block'; }
+                    else {
+                        kenoError.textContent = 'Pick up to 10 numbers.';
+                        kenoError.style.display = 'block';
+                        return;
+                    }
                     count.textContent = selected.size + ' / 10 picked';
+                    if (selected.size >= 1) { kenoError.textContent = ''; kenoError.style.display = 'none'; }
                 });
                 grid.append(b);
             }
@@ -1548,6 +1694,7 @@
             params.append(wrapK, kenoError);
             bind(() => {
                 if (selected.size < 1) { kenoError.textContent = 'Pick at least one number.'; kenoError.style.display = 'block'; return; }
+                kenoError.textContent = ''; kenoError.style.display = 'none';
                 doPlay(slug, { picks: [...selected].sort((a, b) => a - b) }, bet, canvasHost, result, play);
             });
         } else if (slug === 'dragon_tiger') {
@@ -1557,10 +1704,10 @@
         } else if (slug === 'sic_bo') {
             // The full table: big/small, any triple, an exact total (4-17) and a single face (1-6).
             // The server already settles sum: and single: bets, so this exposes the whole game.
-            const sums = seg(Array.from({ length: 14 }, (_, i) => ({ value: String(i + 4), label: String(i + 4) })));
+            const sums = seg(Array.from({ length: 16 }, (_, i) => ({ value: String(i + 3), label: String(i + 3) })));
             const faces = seg(Array.from({ length: 6 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })));
             const sumsRow = el('div', 'casino-sicbo-detail');
-            sumsRow.append(el('label', null, 'Exact total (4-17)'), sums.node);
+            sumsRow.append(el('label', null, 'Exact total (3-18)'), sums.node);
             const facesRow = el('div', 'casino-sicbo-detail');
             facesRow.append(el('label', null, 'Single number (1-6)'), faces.node);
             sumsRow.hidden = true;
@@ -1652,7 +1799,7 @@
     async function doPlay(slug, params, bet, host, resultEl, playBtn) {
         let settled = false;
         const betError = host.querySelector('.casino-bet-error') || playBtn.parentElement?.querySelector('.casino-bet-error');
-        const clearError = () => { if (betError) betError.textContent = ''; };
+        const clearError = () => { if (betError) { betError.textContent = ''; betError.style.display = 'none'; } };
         const showError = (msg) => { if (betError) { betError.textContent = msg; betError.style.display = 'block'; } };
 
         if (!token()) { showError('Sign in to play.'); return; }
@@ -2045,10 +2192,28 @@
         outlaw: { wildStamp: 'OUTLAW' }
     };
 
+    function slotSymbolLabel(id, theme = 'bandit') {
+        const info = SLOT_SYMBOL_INFO[id] || {};
+        const skin = SLOT_THEME_SYMBOLS[theme] || {};
+        return skin[id]?.emoji || skin[info.type]?.emoji || info.label || id;
+    }
+
+    // The bonus copy names the scatter by the theme's own symbol: a candy machine pays
+    // in gifts, not safes, and calling it "Bandit Bonus" on a candy cabinet read as a bug.
+    function slotThemeCopy(theme = 'bandit') {
+        if (theme === 'candy') {
+            return { scatters: 'gifts', scatterTitle: '3 GIFTS', bonus: 'CANDY BONUS', bonusTitle: 'Candy Bonus' };
+        }
+        if (theme === 'outlaw') {
+            return { scatters: 'safes', scatterTitle: '3 SAFES', bonus: 'OUTLAW BONUS', bonusTitle: 'Outlaw Bonus' };
+        }
+        return { scatters: 'safes', scatterTitle: '3 SAFES', bonus: 'BANDIT BONUS', bonusTitle: 'Bandit Bonus' };
+    }
+
     function slotSymbolNode(id, theme = 'bandit') {
         const info = SLOT_SYMBOL_INFO[id] || SLOT_SYMBOL_INFO.ten;
         const skin = SLOT_THEME_SYMBOLS[theme] || {};
-        const label = skin[id]?.emoji || info.label;
+        const label = skin[id]?.emoji || skin[info.type]?.emoji || info.label;
         const cell = el('div', 'slot-cell slot-sym-' + id + ' slot-theme-' + theme);
         if (info.type === 'royal') {
             cell.innerHTML = `<span class="slot-royal">${info.label}</span><span class="slot-royal-mark">${theme === 'candy' ? '\u2665' : '\u2666'}</span>`;
@@ -2454,6 +2619,7 @@ function animateSlots(data, host, slug) {
         }
 
         const theme = slug === 'slots_outlaw' ? 'outlaw' : slug === 'slots_candy' ? 'candy' : 'bandit';
+        const themeCopy = slotThemeCopy(theme);
         const machine = el('div', `slot-machine is-${theme}` + (data.win ? ' is-win' : ''));
         const cabinet = el('div', 'slot-cabinet');
         const marquee = el('div', 'slot-marquee');
@@ -2577,9 +2743,9 @@ function animateSlots(data, host, slug) {
             } else if (wins.length) {
                 const total = wins.reduce((sum, w) => sum + Number(w.bet || 0), 0);
                 winbar.innerHTML = `<span class="slot-winbar-total">${wins.length} line${wins.length === 1 ? '' : 's'} \u00B7 ${total.toFixed(2)}x</span>`
-                    + wins.slice(0, 4).map((w) => `<span class="slot-line-chip">L${w.line + 1} ${SLOT_SYMBOL_INFO[w.symbol]?.label || w.symbol} \u00D7${w.count}</span>`).join('');
+                    + wins.slice(0, 4).map((w) => `<span class="slot-line-chip">L${w.line + 1} ${slotSymbolLabel(w.symbol, theme)} \u00D7${w.count}</span>`).join('');
             } else if (safeCells.length >= 3) {
-                winbar.innerHTML = `<span class="slot-winbar-total">${safeCells.length} safes \u00B7 Bandit Bonus</span>`
+                winbar.innerHTML = `<span class="slot-winbar-total">${safeCells.length} ${themeCopy.scatters} \u00B7 ${themeCopy.bonusTitle}</span>`
                     + '<span class="slot-line-chip">Free spins incoming</span>';
             }
             return safeCells.length;
@@ -2587,10 +2753,10 @@ function animateSlots(data, host, slug) {
 
         async function bonusRound(bonus) {
             const intro = el('div', 'slot-bonus-intro');
-            intro.innerHTML = '<span class="slot-bonus-kicker">3 SAFES UNLOCKED</span>'
-                + '<strong class="slot-bonus-title">BANDIT BONUS</strong>'
+            intro.innerHTML = `<span class="slot-bonus-kicker">${themeCopy.scatterTitle} UNLOCKED</span>`
+                + `<strong class="slot-bonus-title">${themeCopy.bonus}</strong>`
                 + `<span class="slot-bonus-award">${bonus.awarded} FREE SPINS</span>`
-                + '<span class="slot-bonus-copy">Every wild sticks \u00B7 3 safes add 2 more spins</span>';
+                + `<span class="slot-bonus-copy">Every wild sticks \u00B7 3 ${themeCopy.scatters} add 2 more spins</span>`;
             frame.append(intro);
             cabinet.classList.add('is-bonus');
             await wait(reduce ? 500 : 1500);
@@ -2606,7 +2772,7 @@ function animateSlots(data, host, slug) {
             const skip = el('button', 'slot-hud-skip', 'Skip bonus');
             skip.type = 'button';
             skip.addEventListener('click', () => { skipped = true; skip.disabled = true; skip.textContent = 'Finishing\u2026'; });
-            hud.innerHTML = '<span class="slot-hud-kicker">BANDIT BONUS</span>';
+            hud.innerHTML = `<span class="slot-hud-kicker">${themeCopy.bonus}</span>`;
             const stats = el('div', 'slot-hud-stats');
             stats.append(spinLabel, stickyLabel, totalLabel, skip);
             hud.append(stats);
@@ -4080,7 +4246,7 @@ function animateWheel(data, host) {
                 for (let bIdx = 0; bIdx <= rows; bIdx += 1) {
                     const bx = padX + bIdx * bw;
                     const win = bIdx === bucket && p >= 1;
-                    ctx.fillStyle = win ? (r.win ? '#10b981' : '#ef4444') : 'rgba(71,85,105,0.85)';
+                    ctx.fillStyle = win ? (r.push ? '#38bdf8' : r.win ? '#10b981' : '#ef4444') : 'rgba(71,85,105,0.85)';
                     ctx.fillRect(bx + 1, by, bw - 2, 22);
                     ctx.fillStyle = '#e2e8f0';
                     ctx.font = 'bold 8px sans-serif';
@@ -4146,47 +4312,69 @@ function animateWheel(data, host) {
 
     function animateBaccarat(data, host, params) {
         const r = data.result || {};
-        const stepMs = Number(params && params.revealMs) > 0 ? Number(params.revealMs) : 350;
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const stepMs = reduce ? 40 : (Number(params && params.revealMs) > 0 ? Number(params.revealMs) : 350);
         const wrap = el('div', 'casino-baccarat');
         // A deck the cards are dealt from, so the reveal reads as dealing, not popping in.
         const deck = el('div', 'casino-deck');
         for (let i = 0; i < 3; i += 1) deck.append(el('span', 'casino-deck-card'));
         wrap.append(deck);
+        const baccaratValue = (cards) => cards.reduce((sum, label) => {
+            const rank = String(label).slice(0, -1);
+            return sum + (rank === 'A' ? 1 : ['10', 'J', 'Q', 'K'].includes(rank) ? 0 : Number(rank));
+        }, 0) % 10;
         const hand = (name) => {
             const box = el('div', 'casino-baccarat-hand ' + name);
-            box.append(el('span', 'casino-hand-label', name === 'player' ? 'Player' : 'Banker'));
+            const labelEl = el('span', 'casino-hand-label', name === 'player' ? 'Player' : 'Banker');
             const row = el('div', 'casino-hand-cards');
-            // Total stays empty until the last card lands, so the number never
+            // Total stays empty until two cards are down, so the number never
             // appears before the cards it counts.
             const totalEl = el('span', 'casino-hand-total', '');
-            box.append(row, totalEl);
+            box.append(labelEl, row, totalEl);
             box.totalEl = totalEl;
+            box.labelEl = labelEl;
+            box.cards = [];
             return box;
         };
         const ph = hand('player');
         const bh = hand('banker');
         wrap.append(ph, bh);
         host.append(wrap);
-        // Deal each hand's cards one by one from the deck, then mark the outcome.
-        const revealCards = (box, cards) => {
-            if (!cards || cards.length === 0) return Promise.resolve();
-            return new Promise((resolve) => {
-                let i = 0;
-                const iv = setInterval(() => {
-                    if (i >= cards.length) { clearInterval(iv); resolve(); return; }
-                    const row = box.querySelector('.casino-hand-cards');
-                    if (row.children.length <= i) row.append(cardNode(cards[i]));
-                    i += 1;
-                }, stepMs);
-            });
+        const pCards = Array.isArray(r.playerHand) ? r.playerHand.slice() : [];
+        const bCards = Array.isArray(r.bankerHand) ? r.bankerHand.slice() : [];
+        // Real baccarat order: player, banker, player, banker, then the third cards.
+        const order = [];
+        for (let i = 0; i < 2; i += 1) {
+            if (pCards[i]) order.push(['player', pCards[i]]);
+            if (bCards[i]) order.push(['banker', bCards[i]]);
+        }
+        if (pCards[2]) order.push(['player', pCards[2]]);
+        if (bCards[2]) order.push(['banker', bCards[2]]);
+        const paintTotal = (box) => {
+            if (box.cards.length < 2) return;
+            box.totalEl.textContent = String(baccaratValue(box.cards));
+            box.totalEl.classList.add('is-live');
         };
-        return Promise.all([revealCards(ph, r.playerHand), revealCards(bh, r.bankerHand)]).then(() => {
-            ph.totalEl.textContent = String(r.playerTotal);
-            bh.totalEl.textContent = String(r.bankerTotal);
+        return order.reduce((chain, [side, label]) => chain.then(() => {
+            const box = side === 'player' ? ph : bh;
+            box.row.append(cardNode(label));
+            box.cards.push(label);
+            paintTotal(box);
+            return wait(stepMs);
+        }), Promise.resolve()).then(() => {
+            const pTotal = r.playerTotal != null ? r.playerTotal : baccaratValue(pCards);
+            const bTotal = r.bankerTotal != null ? r.bankerTotal : baccaratValue(bCards);
+            ph.totalEl.textContent = String(pTotal);
+            bh.totalEl.textContent = String(bTotal);
+            ph.totalEl.classList.remove('is-live');
+            bh.totalEl.classList.remove('is-live');
+            // A two-card 8 or 9 is a natural: neither side draws a third card.
+            if (pCards.length === 2 && pTotal >= 8) ph.labelEl.textContent = 'Player \u00B7 Natural';
+            if (bCards.length === 2 && bTotal >= 8) bh.labelEl.textContent = 'Banker \u00B7 Natural';
             if (r.outcome === 'player') ph.classList.add('is-win');
             else if (r.outcome === 'banker') bh.classList.add('is-win');
             else { ph.classList.add('is-tie'); bh.classList.add('is-tie'); }
-            wrap.append(resultBadge(`${r.outcome} · ${r.playerTotal}–${r.bankerTotal}`, r.win ? 'win' : 'loss'));
+            wrap.append(resultBadge(`${r.outcome} \u00B7 ${pTotal}\u2013${bTotal}`, r.win ? 'win' : 'loss'));
         });
     }
 

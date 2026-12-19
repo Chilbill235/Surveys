@@ -25866,7 +25866,9 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
 }@media (max-width: 680px) {
     /* The generic phone stage reserves a short, clipped box for table games.
        A five-reel cabinet needs its full height, so the slot stage owns it. */
-    .casino-game-page[data-game="slots"] .casino-visual {
+    .casino-game-page[data-game="slots"] .casino-visual,
+    .casino-game-page[data-game="slots_outlaw"] .casino-visual,
+    .casino-game-page[data-game="slots_candy"] .casino-visual {
         height: auto;
         min-height: 0;
         overflow: visible;
@@ -25877,14 +25879,18 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.72); backdrop-filter: blur(4px);
     }
     /* The fixed Play button lives inside the stage. The generic stage clips its
        overflow, which also clipped the button out of the viewport on a phone. */
-    .casino-game-page[data-game="slots"] .casino-stage {
+    .casino-game-page[data-game="slots"] .casino-stage,
+    .casino-game-page[data-game="slots_outlaw"] .casino-stage,
+    .casino-game-page[data-game="slots_candy"] .casino-stage {
         overflow: visible;
         z-index: 2;
     }
     /* The page-enter animation leaves translateY(0) behind. A transformed ancestor
        becomes the containing block for position: fixed, which pinned Play to the
        bottom of the document rather than the phone viewport. */
-    .casino-game-page[data-game="slots"] {
+    .casino-game-page[data-game="slots"],
+    .casino-game-page[data-game="slots_outlaw"],
+    .casino-game-page[data-game="slots_candy"] {
         transform: none !important;
         animation: none !important;
     }
@@ -26648,4 +26654,68 @@ body {
 /* Auto Roulette bet cards: keep the win/loss toast above the footer on short screens. */
 @media (max-width: 720px) {
     .ar-toast { bottom: 150px; padding: 12px 20px; font-size: 0.95rem; text-align: center; max-width: calc(100vw - 32px); }
+}
+
+/* ---------------------------------------------------------------------------
+   Game upgrades: Blackjack dealing/flip and quick chips, Baccarat totals
+   --------------------------------------------------------------------------- */
+
+/* Cards fall one at a time in the real order: player, dealer, player, dealer. */
+.bj-card.is-new {
+    animation-delay: calc(var(--deal-i, 0) * 140ms);
+    animation-duration: 360ms;
+}
+@keyframes bj-flip {
+    from { opacity: 0.35; transform: rotateY(90deg) scale(0.96); }
+    to { opacity: 1; }
+}
+.bj-card.is-flip {
+    animation: bj-flip 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: 120ms;
+}
+.bj-hand-total.is-bust { color: #fecaca; background: rgb(127 29 29 / 0.65); border-color: rgb(248 113 113 / 0.55); }
+.bj-hand-stake { letter-spacing: 0.02em; }
+.bj-quick-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+.bj-quick-chip {
+    min-height: 34px;
+    padding: 0 11px;
+    border: 1px solid rgb(134 239 172 / 0.24);
+    border-radius: 999px;
+    background: rgb(6 24 15 / 0.82);
+    color: #cdebd8;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.bj-quick-chip:hover:not(:disabled) { background: #14261b; border-color: #3f8a60; color: #f0fdf4; }
+.bj-quick-chip:disabled { opacity: 0.42; cursor: not-allowed; }
+.bj-quick-chip:focus-visible { outline: 2px solid #4ade80; outline-offset: 2px; }
+
+/* Baccarat running total while the cards are still landing. */
+.casino-hand-total.is-live { color: #86efac; }
+
+@media (max-width: 600px) {
+    .bj-quick-chip { min-height: 40px; padding: 0 13px; font-size: 0.76rem; }
+    .bj-hands { gap: 6px; }
+    .bj-hand { flex: 1 1 150px; min-width: 0; max-width: 260px; padding: 8px 6px 6px; }
+    .bj-hand .bj-card { width: 50px; height: 72px; margin-left: -24px; border-radius: 7px; }
+    .bj-hand .bj-card-suit { font-size: 1.35rem; }
+    .bj-hand .bj-card-corner { top: 4px; left: 5px; font-size: 0.68rem; }
+    .bj-hand .bj-card-corner.is-bottom { top: auto; right: 5px; bottom: 4px; left: auto; }
+    .bj-actions .bj-action { min-height: 48px; }
+}
+@media (max-width: 400px) {
+    .bj-hand { flex-basis: 132px; }
+    .bj-hand .bj-card { width: 46px; height: 66px; margin-left: -24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bj-card.is-flip { animation: none; }
+    .bj-card.is-new { animation-delay: 0ms; }
 }
