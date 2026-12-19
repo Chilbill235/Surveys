@@ -1521,22 +1521,31 @@
             const s = seg([{ value: 'heads', label: 'Heads', icon: '\u{1FA99}' }, { value: 'tails', label: 'Tails', icon: '\u{1FA99}' }]);
             params.append(el('label', null, 'Call the side'), s.node);
             bind(() => doPlay(slug, { side: s.value() }, bet, canvasHost, result, play));
-        } else if (slug === 'limbo') {
-            const out = el('output', 'casino-slider-val', '2.00x');
+        } else if (slug === 'limbo' || slug === 'crash') {
+            // The range gives quick control up to 20x; the number box reaches the full
+            // server limit of 100000x for players who want a long shot.
+            const out = el('input', 'casino-slider-val casino-slider-input');
+            out.type = 'number'; out.min = '1.01'; out.max = '100000'; out.step = '0.01'; out.value = '2.00';
+            out.inputMode = 'decimal';
+            out.setAttribute('aria-label', slug === 'limbo' ? 'Target multiplier' : 'Auto-cashout multiplier');
             const r = el('input', 'casino-slider'); r.type = 'range'; r.min = '1.01'; r.max = '20'; r.step = '0.01'; r.value = '2';
-            r.addEventListener('input', () => { out.textContent = Number(r.value).toFixed(2) + 'x'; });
-            const limboRow = el('div', 'casino-slider-row');
-            limboRow.append(r, out);
-            params.append(el('label', null, 'Target multiplier'), limboRow);
-            bind(() => doPlay(slug, { target: Number(r.value) }, bet, canvasHost, result, play));
-        } else if (slug === 'crash') {
-            const out = el('output', 'casino-slider-val', '2.00x');
-            const r = el('input', 'casino-slider'); r.type = 'range'; r.min = '1.01'; r.max = '20'; r.step = '0.01'; r.value = '2';
-            r.addEventListener('input', () => { out.textContent = Number(r.value).toFixed(2) + 'x'; });
-            const crashRow = el('div', 'casino-slider-row');
-            crashRow.append(r, out);
-            params.append(el('label', null, 'Auto-cashout'), crashRow);
-            bind(() => doPlay(slug, { autoCashout: Number(r.value) }, bet, canvasHost, result, play));
+            r.addEventListener('input', () => { out.value = Number(r.value).toFixed(2); });
+            out.addEventListener('input', () => {
+                const v = Number(out.value);
+                if (Number.isFinite(v)) r.value = String(Math.min(20, Math.max(1.01, v)));
+            });
+            const readTarget = () => {
+                let v = Number(out.value);
+                if (!Number.isFinite(v)) v = 2;
+                v = Math.min(100000, Math.max(1.01, Math.round(v * 100) / 100));
+                out.value = v.toFixed(2);
+                return v;
+            };
+            const row = el('div', 'casino-slider-row');
+            row.append(r, out);
+            params.append(el('label', null, slug === 'limbo' ? 'Target multiplier' : 'Auto-cashout'), row);
+            if (slug === 'limbo') bind(() => doPlay(slug, { target: readTarget() }, bet, canvasHost, result, play));
+            else bind(() => doPlay(slug, { autoCashout: readTarget() }, bet, canvasHost, result, play));
         } else if (slug === 'plinko') {
             const s = seg([{ value: '8', label: '8 rows' }, { value: '12', label: '12 rows' }, { value: '16', label: '16 rows' }]);
             params.append(el('label', null, 'Difficulty'), s.node);
@@ -1864,7 +1873,10 @@
                 // (plinko, crash) would otherwise never resolve and leave the Play
                 // button disabled forever. Race it against a bound so the result
                 // and the controls always come back.
-                await Promise.race([animate(slug, data, host, params), wait(slug === 'slots' ? 14000 : 9000)]);
+                // Slots can run a bonus with many free spins, so they get a longer bound.
+                // The themed variants use their own slugs, so match the family, not one name.
+                const animLimit = slug.startsWith('slots') ? 45000 : 9000;
+                await Promise.race([animate(slug, data, host, params), wait(animLimit)]);
             } catch (animError) {
                 // A visual glitch must not hide a settled result.
                 console.warn('[casino] animation failed', animError);

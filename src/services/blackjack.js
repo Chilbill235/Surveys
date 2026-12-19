@@ -599,7 +599,8 @@ async function action(userId, { handId, action: move } = {}) {
                 if (handTotal(second.cards) >= 21) second.done = true;
             }
             hands.splice(activeIndex, 1, first, second);
-            activeIndex = first.done ? activeIndex + 1 : activeIndex;
+            // Leave activeIndex on the first new hand. The shared check below moves on
+            // when that hand is already done (a split ace or a split 21).
             actions.push('split');
         } else if (step === 'hit') {
             active.cards.push(draw());
@@ -610,9 +611,12 @@ async function action(userId, { handId, action: move } = {}) {
             actions.push('stand');
         }
 
-        // Move to the next hand that still needs a decision.
-        if (active.done) {
-            const next = hands.findIndex((hand, index) => index > activeIndex && !hand.done);
+        // Move to the next hand that still needs a decision. Read the fresh hand at
+        // activeIndex: after a split, `active` points at the hand that was replaced,
+        // so testing its `.done` skipped a finished split hand and could leave the
+        // game waiting on a hand that was already complete.
+        if (hands[activeIndex] && hands[activeIndex].done) {
+            const next = hands.findIndex((hand, index) => index >= activeIndex && !hand.done);
             if (next !== -1) activeIndex = next;
         }
         const allDone = hands.every((hand) => hand.done);

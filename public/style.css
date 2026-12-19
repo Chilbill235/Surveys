@@ -26701,6 +26701,23 @@ body {
 /* Baccarat running total while the cards are still landing. */
 .casino-hand-total.is-live { color: #86efac; }
 
+/* Editable multiplier box beside the Limbo/Crash slider (full 1.01-100000 range). */
+.casino-slider-input {
+    width: 92px;
+    min-width: 92px;
+    padding: 7px 8px;
+    border: 1px solid rgb(148 163 184 / 0.3);
+    border-radius: 9px;
+    background: #0b1220;
+    color: #e2e8f0;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.casino-slider-input:focus { outline: none; border-color: #34d399; box-shadow: 0 0 0 3px rgb(52 211 153 / 0.16); }
+
 @media (max-width: 600px) {
     .bj-quick-chip { min-height: 40px; padding: 0 13px; font-size: 0.76rem; }
     .bj-hands { gap: 6px; }

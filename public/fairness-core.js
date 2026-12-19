@@ -649,7 +649,19 @@
             multiplier
         };
     }
-    function bjRank(card) { return String(card).slice(0, -1); }
+    // The mirror deals card objects ({ rank, suit }), while the server deals labels
+    // ("10♠"). Rank must come from the object's rank number; String(card) made every
+    // rank "[object Objec", so any two cards looked like a pair and aces were not aces.
+    function bjRank(card) {
+        if (card && typeof card === 'object') {
+            if (card.rank === 14) return 'A';
+            if (card.rank === 13) return 'K';
+            if (card.rank === 12) return 'Q';
+            if (card.rank === 11) return 'J';
+            return String(card.rank);
+        }
+        return String(card).slice(0, -1);
+    }
     function playBlackjack(stream, params) {
         const actions = Array.isArray(params.actions) ? params.actions.map((a) => String(a).toLowerCase()) : [];
         const shoe = makeShoe(stream, 8);
@@ -691,6 +703,7 @@
             } else if (step === 'stand') {
                 active.done = true;
             } else if (step === 'double') {
+                if (active.cards.length !== 2) return { error: 'Blackjack double after a hit.' };
                 active.cards.push(shoe.draw());
                 active.doubled = true;
                 active.done = true;
@@ -699,6 +712,9 @@
                     return { error: 'Blackjack split on cards that cannot split.' };
                 }
                 if (hands.length >= 4) return { error: 'Blackjack split into more than four hands.' };
+                if (bjRank(active.cards[0]) === 'A' && hands.length > 1) {
+                    return { error: 'Blackjack split of aces twice.' };
+                }
                 const [firstCard, secondCard] = active.cards;
                 const fromSplitAces = bjRank(firstCard) === 'A';
                 const first = { cards: [firstCard, shoe.draw()], done: false, fromSplit: true, doubled: false };
@@ -711,12 +727,11 @@
                     if (bjTotal(second.cards) >= 21) second.done = true;
                 }
                 hands.splice(activeIndex, 1, first, second);
-                activeIndex = first.done ? activeIndex + 1 : activeIndex;
             } else {
                 return { error: `Unknown blackjack action: ${step}` };
             }
-            if (active.done) {
-                const next = hands.findIndex((hand, index) => index > activeIndex && !hand.done);
+            if (hands[activeIndex] && hands[activeIndex].done) {
+                const next = hands.findIndex((hand, index) => index >= activeIndex && !hand.done);
                 if (next !== -1) activeIndex = next;
             }
             if (hands.every((hand) => hand.done)) return finish();
