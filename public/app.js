@@ -9315,13 +9315,13 @@ async function loadCasinoToolFeed(kind) {
             const data = await requestJson('/api/casino/hot-games', { cache: 'no-store' });
             const games = Array.isArray(data.games) ? data.games : [];
             host.innerHTML = games.length
-                ? games.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(entry.game)}</span><strong>${casinoToolsMoney(entry.volume)}</strong><small>${Number(entry.bets || 0)} bets</small></div>`).join('')
+                ? games.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(formatGameName(entry.game))}</span><strong>${casinoToolsMoney(entry.volume)}</strong><small>${Number(entry.bets || 0)} bets</small></div>`).join('')
                 : '<p class="st-empty">No games have been played yet.</p>';
         } else {
             const data = await requestJson('/api/casino/big-wins', { cache: 'no-store' });
             const wins = Array.isArray(data.wins) ? data.wins : [];
             host.innerHTML = wins.length
-                ? wins.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(entry.player)} · ${escapeHtml(entry.game)}</span><strong>${casinoToolsMoney(entry.payout)}</strong><small>${Number(entry.multiplier || 0).toFixed(2)}x</small></div>`).join('')
+                ? wins.slice(0, 5).map((entry) => `<div class="account-tools-feed-row"><span>${escapeHtml(entry.player)} · ${escapeHtml(formatGameName(entry.game))}</span><strong>${casinoToolsMoney(entry.payout)}</strong><small>${Number(entry.multiplier || 0).toFixed(2)}x</small></div>`).join('')
                 : '<p class="st-empty">No big wins in the last day.</p>';
         }
     } catch {
@@ -9568,9 +9568,12 @@ function getGameIcon(game) {
 
 function formatGameName(game) {
     const names = {
-        dice: 'Dice', coinflip: 'Coinflip', limbo: 'Limbo', crash: 'Crash',
+        dice: 'Dice', coinflip: 'CoinFlip', limbo: 'Limbo', crash: 'Crash',
         plinko: 'Plinko', slots: 'Slots', roulette: 'Roulette', wheel: 'Wheel',
-        keno: 'Keno', dragon_tiger: 'Dragon Tiger', sic_bo: 'Sic Bo', baccarat: 'Baccarat', rps: 'Rock Paper Scissors'
+        keno: 'Keno', dragon_tiger: 'Dragon Tiger', sic_bo: 'Sic Bo', baccarat: 'Baccarat',
+        rps: 'Rock Paper Scissors', cross_road: 'Cross the Road', blackjack: 'Blackjack',
+        auto_roulette: 'Auto Roulette', outlaw_hoodies: 'Outlaw Hoodies', candyhood: 'Candyhood',
+        slots_outlaw: 'Outlaw Hoodies', slots_candy: 'Candyhood'
     };
     return names[game] || game;
 }
@@ -9630,12 +9633,62 @@ function activityStatus(status) {
     return { label: normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Pending', tone: 'is-pending' };
 }
 
+function renderActivityEmpty(tbody, message) {
+    const wrapper = tbody.closest('.history-table-wrapper');
+    const panel = tbody.closest('.history-panel');
+    if (wrapper) wrapper.hidden = true;
+    if (!panel) {
+        tbody.innerHTML = `<tr class="history-empty-row"><td colspan="6">${escapeHtml(message)}</td></tr>`;
+        return;
+    }
+    let box = panel.querySelector('.history-empty-state');
+    if (!box) {
+        box = document.createElement('div');
+        box.className = 'history-empty-state';
+        panel.insertBefore(box, wrapper || panel.firstChild);
+    }
+    const copy = {
+        all: ['Nothing here yet', 'Your bets, deposits, withdrawals, rewards, and tips will appear here once you play.'],
+        deposits: ['No deposits yet', 'Your deposits and their confirmation status will appear here once you send crypto.'],
+        withdrawals: ['No withdrawals yet', 'Your payout requests and transaction statuses will appear here once you withdraw.'],
+        bets: ['No bets yet', 'Your settled game rounds will appear here once you place a bet.'],
+        rewards: ['No rewards yet', 'Your rakeback, reloads, level rewards, and account credits will appear here.'],
+        tips: ['No tips yet', 'Tips you send and receive will appear here once you tip another player.']
+    }[currentHistoryTab] || ['Nothing here yet', 'Your activity will appear here once you play.'];
+    const title = document.createElement('strong');
+    title.className = 'history-empty-title';
+    title.textContent = message || copy[0];
+    const text = document.createElement('p');
+    text.className = 'history-empty-copy';
+    text.textContent = copy[1];
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'button button-accent history-empty-action';
+    action.textContent = currentHistoryTab === 'withdrawals' || currentHistoryTab === 'deposits' ? 'Go to Cashier' : 'Explore Originals';
+    action.addEventListener('click', () => {
+        if (currentHistoryTab === 'withdrawals' || currentHistoryTab === 'deposits') {
+            const cashier = document.getElementById('header-wallet-btn');
+            if (cashier && !cashier.disabled) cashier.click();
+        } else {
+            window.location.href = '/casino/originals';
+        }
+    });
+    box.replaceChildren(title, text, action);
+    box.hidden = false;
+    tbody.replaceChildren();
+}
+
 function renderActivityTable(tbody, rows) {
     if (!tbody) return;
     if (!rows.length) {
-        tbody.innerHTML = '<tr class="history-empty-row"><td colspan="6">Nothing here yet. Your activity will appear as soon as you play.</td></tr>';
+        renderActivityEmpty(tbody, '');
         return;
     }
+    const wrapper = tbody.closest('.history-table-wrapper');
+    if (wrapper) wrapper.hidden = false;
+    const panel = tbody.closest('.history-panel');
+    const emptyBox = panel ? panel.querySelector('.history-empty-state') : null;
+    if (emptyBox) emptyBox.hidden = true;
     tbody.innerHTML = rows.map((row) => {
         const status = activityStatus(row.status);
         const rawStatus = String(row.status || '').toLowerCase();
@@ -9664,19 +9717,20 @@ function renderActivityTable(tbody, rows) {
         const amount = Number(row.amount) || 0;
         const amountTone = row.type === 'withdrawal' || row.status === 'sent' ? 'is-negative'
             : row.status === 'lost' ? 'is-muted' : 'is-positive';
+        const titleText = row.type === 'bet' ? formatGameName(row.title) : (row.title || row.type);
         return `
-            <tr>
-                <td>
+            <tr class="activity-row">
+                <td class="activity-cell-activity" data-label="Activity">
                     <div class="activity-name">
                         <span class="activity-icon activity-icon-${escapeHtml(row.type)}">${activityIcon(row.type)}</span>
-                        <span>${escapeHtml(row.title || row.type)}</span>
+                        <span>${escapeHtml(titleText)}</span>
                     </div>
                 </td>
-                <td><span class="activity-detail">${escapeHtml(row.detail || '—')}</span></td>
-                <td><span class="activity-amount ${amountTone}">${row.type === 'withdrawal' || row.status === 'sent' ? '−' : ''}${formatCurrency(amount)} <small>${escapeHtml(row.currency || 'USD')}</small></span></td>
-                <td><span class="tx-status ${status.tone}">${status.label}</span></td>
-                <td>${referenceCell}</td>
-                <td><time class="activity-time" datetime="${escapeHtml(row.createdAt || '')}">${formatDateTime(row.createdAt)}</time></td>
+                <td class="activity-cell-detail" data-label="Details"><span class="activity-detail">${escapeHtml(row.detail || '—')}</span></td>
+                <td class="activity-cell-amount" data-label="Amount"><span class="activity-amount ${amountTone}">${row.type === 'withdrawal' || row.status === 'sent' ? '−' : ''}${formatCurrency(amount)} <small>${escapeHtml(row.currency || 'USD')}</small></span></td>
+                <td class="activity-cell-status" data-label="Status"><span class="tx-status ${status.tone}">${status.label}</span></td>
+                <td class="activity-cell-reference" data-label="Reference">${referenceCell}</td>
+                <td class="activity-cell-time" data-label="Time"><time class="activity-time" datetime="${escapeHtml(row.createdAt || '')}">${formatDateTime(row.createdAt)}</time></td>
             </tr>
         `;
     }).join('');
@@ -9739,7 +9793,7 @@ async function loadHistoryTab(tab, page = 0) {
             HISTORY_PAGE_SIZE
         );
     } catch (error) {
-        if (tbody) tbody.innerHTML = `<tr class="history-empty-row"><td colspan="6">${escapeHtml(error.message || 'Could not load your history.')}</td></tr>`;
+        if (tbody) renderActivityEmpty(tbody, error.message || 'Could not load your history.');
     } finally {
         state.loading = false;
     }

@@ -726,13 +726,41 @@
             '</div>' +
             '</div>';
 
+        // Search, category and sort controls for the Originals catalog.
+        const toolbar = el('div', 'lobby-toolbar');
+        toolbar.innerHTML =
+            '<label class="lobby-search"><span class="visually-hidden">Search games</span>' +
+            '<input type="search" id="lobby-game-search" placeholder="Search games" autocomplete="off" spellcheck="false"></label>' +
+            '<div class="lobby-filter-pills" role="group" aria-label="Game categories">' +
+            '<button type="button" class="lobby-filter-pill is-active" data-lobby-category="all" aria-pressed="true">All</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="instant" aria-pressed="false">Instant</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="table" aria-pressed="false">Table</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="cards" aria-pressed="false">Cards</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="arcade" aria-pressed="false">Arcade</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="multiplier" aria-pressed="false">Multiplier</button>' +
+            '<button type="button" class="lobby-filter-pill" data-lobby-category="favorites" aria-pressed="false">Favorites</button>' +
+            '</div>' +
+            '<label class="lobby-sort"><span class="visually-hidden">Sort games</span>' +
+            '<select id="lobby-game-sort"><option value="popular">Popular</option><option value="az">A\u2013Z</option></select></label>';
+        gamesSection.append(toolbar);
+
         const viewport = el('div', 'casino-grid-viewport');
         const grid = el('div', 'casino-grid');
         grid.id = 'games';
         grid.setAttribute('aria-label', 'Original casino games');
         grid.tabIndex = 0;
         syncLobbyFavorites();
-        for (const slug of ORDER) {
+
+        const LOBBY_CATEGORY = {
+            dice: 'instant', coinflip: 'instant', limbo: 'multiplier', crash: 'multiplier',
+            plinko: 'arcade', slots: 'arcade', slots_outlaw: 'arcade', slots_candy: 'arcade',
+            roulette: 'table', wheel: 'multiplier', keno: 'instant', dragon_tiger: 'cards',
+            sic_bo: 'table', baccarat: 'cards', rps: 'instant', cross_road: 'arcade',
+            blackjack: 'cards', auto_roulette: 'table'
+        };
+        const lobbyView = { query: '', category: 'all', sort: 'popular' };
+
+        const appendLobbyTile = (slug) => {
             const m = GAME_META[slug];
             const tileWrap = el('div', 'casino-tile-wrap');
             tileWrap.dataset.game = slug;
@@ -759,6 +787,10 @@
                 if (active) lobbyFavorites.delete(slug);
                 else lobbyFavorites.add(slug);
                 writeCasinoFavorites(lobbyFavorites);
+                if (lobbyView.category === 'favorites') {
+                    paintLobbyGames();
+                    return;
+                }
                 const nowActive = !active;
                 favorite.classList.toggle('is-active', nowActive);
                 favorite.setAttribute('aria-pressed', nowActive ? 'true' : 'false');
@@ -767,7 +799,33 @@
 
             tileWrap.append(card, favorite);
             grid.append(tileWrap);
-        }
+        };
+
+        const visibleLobbySlugs = () => {
+            const q = lobbyView.query.trim().toLowerCase();
+            let list = ORDER.filter((slug) => {
+                const m = GAME_META[slug];
+                if (q && !m.name.toLowerCase().includes(q) && !m.desc.toLowerCase().includes(q)) return false;
+                if (lobbyView.category === 'favorites') return lobbyFavorites.has(slug);
+                if (lobbyView.category !== 'all' && LOBBY_CATEGORY[slug] !== lobbyView.category) return false;
+                return true;
+            });
+            if (lobbyView.sort === 'az') list = list.slice().sort((a, b) => GAME_META[a].name.localeCompare(GAME_META[b].name));
+            return list;
+        };
+
+        const paintLobbyGames = () => {
+            grid.replaceChildren();
+            const slugs = visibleLobbySlugs();
+            if (!slugs.length) {
+                const empty = el('p', 'casino-grid-empty');
+                empty.textContent = 'No games match your filters.';
+                grid.append(empty);
+            } else {
+                for (const slug of slugs) appendLobbyTile(slug);
+            }
+        };
+
         viewport.append(grid);
         gamesSection.append(viewport);
         // The Originals index is the catalogue: the games, the live feed and the footer. The
@@ -799,6 +857,38 @@
             carouselObserver.observe(grid);
         }
         requestAnimationFrame(updateCarouselControls);
+
+        // Wire the catalog toolbar and paint the first set of tiles.
+        const searchInput = toolbar.querySelector('#lobby-game-search');
+        const sortSelect = toolbar.querySelector('#lobby-game-sort');
+        if (searchInput) {
+            searchInput.addEventListener('input', () => {
+                lobbyView.query = searchInput.value || '';
+                paintLobbyGames();
+                updateCarouselControls();
+            });
+        }
+        if (sortSelect) {
+            sortSelect.addEventListener('change', () => {
+                lobbyView.sort = sortSelect.value === 'az' ? 'az' : 'popular';
+                paintLobbyGames();
+                updateCarouselControls();
+            });
+        }
+        toolbar.querySelectorAll('[data-lobby-category]').forEach((pill) => {
+            pill.addEventListener('click', () => {
+                const category = pill.dataset.lobbyCategory || 'all';
+                lobbyView.category = category;
+                toolbar.querySelectorAll('[data-lobby-category]').forEach((other) => {
+                    const on = other === pill;
+                    other.classList.toggle('is-active', on);
+                    other.setAttribute('aria-pressed', on ? 'true' : 'false');
+                });
+                paintLobbyGames();
+                updateCarouselControls();
+            });
+        });
+        paintLobbyGames();
 
         // Live Bets section
         const liveBets = el('section', 'casino-live-bets');
@@ -845,55 +935,30 @@
     // -------------------------------------------------------------- single game
     function renderGame(root, slug) {
         const m = GAME_META[slug];
-        root.innerHTML = '';
         if (slug === 'auto_roulette') {
             renderAutoRoulette(root, m);
             return;
         }
-        const wrap = el('div', 'casino-game-page');
-        // Lets the mobile stylesheet treat table games differently from animated ones.
-        wrap.dataset.game = slug;
-
-        const top = el('div', 'casino-game-top');
-        top.innerHTML =
-            `<div class="casino-game-heading"><div><h1>${m.name}</h1><p>${m.desc}</p></div><span class="casino-game-art">${GAME_ART[slug]}</span></div>` +
-            `<button type="button" class="casino-fair-btn" id="casino-fair-btn" aria-haspopup="dialog" aria-label="Open ${m.name} fairness" title="Open ${m.name} fairness">` +
-            `<span class="casino-fair-btn-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>` +
-            `<span>Fairness</span></button>` +
-            `<a class="casino-back" href="/casino/originals" aria-label="Back to lobby">&larr; <span class="casino-back-text">Back to lobby</span></a>`;
-        wrap.append(top);
-        // The race follows the player into the game they are playing from, rather than being
-        // something they have to go back to the lobby to check.
-        wrap.append(renderRaceStrip());
-
-        const roundbar = el('div', 'casino-roundbar');
-        roundbar.innerHTML =
-            `<span class="casino-round-num">Round <strong id="casino-round">&mdash;</strong></span>` +
-            `<span class="casino-round-hint">Settled play</span>` +
-            `<span class="casino-commit" id="casino-commit" hidden>` +
-            `<span class="casino-commit-lock" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>` +
-            `<span>Seed locked</span><code id="casino-commit-hash"></code></span>`;
-        wrap.append(roundbar);
-
-        const stage = el('div', 'casino-stage');
-        stage.append(buildStage(slug));
-        wrap.append(stage);
-
-        const hist = el('div', 'casino-history');
-        hist.innerHTML = '<span class="casino-history-title">Your recent plays</span><div id="casino-history-list" class="casino-history-list">Loading&hellip;</div>';
-        wrap.append(hist);
-
-        root.append(wrap);
-        document.getElementById('casino-fair-btn')?.addEventListener('click', () => {
-            if (window.HoodbitsFairness) {
-                // Rounds only: a player mid-session wants the commitment for the next
-                // round and the proofs of this game's settled rounds, not the nine-field
-                // verify form. That lives on `/fairness`, one link away in the sheet.
-                window.HoodbitsFairness.open({ game: slug, commit: state.commit, mode: 'rounds' });
-            } else {
-                window.location.href = '/fairness';
+        // Every game mounts inside the one shared GameShell: heading, Favorite, Fairness,
+        // Back to lobby, race strip, round bar, stage and recent plays.
+        const shell = window.HoodbitsGameShell.mount(root, {
+            slug,
+            name: m.name,
+            desc: m.desc,
+            art: GAME_ART[slug] || '',
+            raceNode: renderRaceStrip(),
+            onFair: () => {
+                if (window.HoodbitsFairness) {
+                    // Rounds only: a player mid-session wants the commitment for the next
+                    // round and the proofs of this game's settled rounds, not the nine-field
+                    // verify form. That lives on `/fairness`, one link away in the sheet.
+                    window.HoodbitsFairness.open({ game: slug, commit: state.commit, mode: 'rounds' });
+                } else {
+                    window.location.href = '/fairness';
+                }
             }
         });
+        shell.stage.append(buildStage(slug));
         refreshCommit();
         loadHistory();
     }
@@ -1974,11 +2039,16 @@
     function countMoney(node, from, to) {
         const start = performance.now();
         const dur = 500;
+        let lastTick = 0;
         const step = (now) => {
             const p = Math.min(1, (now - start) / dur);
             const eased = 1 - Math.pow(1 - p, 3);
             node.textContent = money(from + (to - from) * eased);
             node.classList.add('is-bump');
+            if (now - lastTick > 90) {
+                lastTick = now;
+                try { window.HoodbitsSounds?.play('tick'); } catch { /* audio is optional */ }
+            }
             if (p < 1) requestAnimationFrame(step);
             else { node.textContent = money(to); setTimeout(() => node.classList.remove('is-bump'), 120); }
         };
@@ -2010,6 +2080,13 @@
             else if (r.cpu) detail = `${r.pick} vs ${r.cpu}`;
         }
         const label = data.push ? 'Push' : data.win ? 'Win ' + money(data.payout) : 'No win';
+        try {
+            if (window.HoodbitsSounds) {
+                if (data.push) window.HoodbitsSounds.play('cashout');
+                else if (data.win) window.HoodbitsSounds.play('win', { multiplier: Number(data.multiplier) || 0 });
+                else window.HoodbitsSounds.play('loss');
+            }
+        } catch { /* a sound failure must not stop the result from painting */ }
         if (data.win) {
             // Count the payout up from zero so a win reads as a payout, not a static label.
             elx.innerHTML = `<strong>Win <span class="casino-result-amount">${money(0)}</span></strong>`
@@ -2049,6 +2126,9 @@
     // -------------------------------------------------------------- animation
     async function animate(slug, data, host, params) {
         host.innerHTML = '';
+        if (slug === 'coinflip') {
+            try { window.HoodbitsSounds?.play('flip'); } catch { /* audio is optional */ }
+        }
         if (slug === 'crash') return animateCrash(data, host);
         if (slug === 'plinko') return animatePlinko(data, host);
         if (slug === 'slots' || slug === 'slots_outlaw' || slug === 'slots_candy') return animateSlots(data, host, slug);
@@ -2941,31 +3021,21 @@ function getTileCenterScroll(targetNumber, containerWidth, tileWidth, loopOffset
 }
 
 function renderAutoRoulette(root, m) {
-  const wrap = el("div", "casino-game-page casino-ar-new");
-
-  wrap.innerHTML = `
-    <header class="ar-header">
-      <button class="ar-back" aria-label="Back to lobby">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
-      </button>
-      <div class="ar-header-center">
-        <h1 class="ar-title">ROULETTE</h1>
-        <p class="ar-subtitle">One wheel for everyone</p>
-      </div>
-      <div class="ar-header-actions">
-        <button class="ar-fair-btn" id="ar-fair-btn" aria-label="How It Works">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
-          <span>How It Works</span>
-        </button>
-        <button class="ar-fav-btn" id="ar-fav-btn" aria-label="Add to favorites">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 7 8.26 12 2"/></svg>
-        </button>
-        <a class="ar-fav-btn ar-race-btn" href="/leaderboard" hidden aria-label="Weekly race leaderboard" title="Weekly race">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v3a3 3 0 0 1-3 3M7 5H4v3a3 3 0 0 0 3 3"/></svg>
-        </a>
-      </div>
-    </header>
-
+  // Auto Roulette is one of the 18 games, so it mounts in the same shared GameShell as
+  // every other table. It keeps its own arena and betting footer inside the shell stage.
+  const shell = window.HoodbitsGameShell.mount(root, {
+    slug: "auto_roulette",
+    name: m.name,
+    desc: m.desc,
+    art: GAME_ART.auto_roulette || "",
+    variant: "casino-ar-new",
+    includeRoundbar: false,
+    includeHistory: false,
+    onFair: () => openFairnessSheet(),
+    howItWorks: () => openHowItWorks()
+  });
+  const wrap = shell.wrap;
+  shell.stage.innerHTML = `
     <main class="ar-arena">
       <div class="ar-status-bar">
         <div class="ar-control-bar">
@@ -3064,7 +3134,6 @@ function renderAutoRoulette(root, m) {
       <div class="ar-bet-error" id="ar-bet-error" role="alert"></div>
     </footer>
   `;
-  root.append(wrap);
   // Currency belongs under the bets, where it reads as context for the whole footer
   // instead of squeezing the amount field into a second row.
   const bettingFooter = wrap.querySelector('.ar-betting');
@@ -3102,42 +3171,19 @@ function renderAutoRoulette(root, m) {
   const betCards = wrap.querySelectorAll(".ar-bet-card");
   const modeTabs = wrap.querySelectorAll(".ar-mode-tab");
   const betChips = wrap.querySelectorAll(".ar-chip");
-  const backBtn = wrap.querySelector(".ar-back");
   const soundBtn = wrap.querySelector("#ar-sound-btn");
   const fairBtnSmall = wrap.querySelector("#ar-fair-btn-small");
-  const fairBtn = wrap.querySelector("#ar-fair-btn");
-  const favBtn = wrap.querySelector("#ar-fav-btn");
 
   // Build reel track
   const trackHtml = buildReelTrack().innerHTML;
   reelTrack.innerHTML = trackHtml;
 
-  // Back button
-  backBtn.addEventListener("click", () => { window.location.href = "/casino/originals"; });
-
-  // Fairness: the header's button explains this table, the shield beside the sound
-  // button shows the round history. Both used to leave for `/fairness`, away from
-  // the table and without the round the player was watching.
-  fairBtn.addEventListener("click", () => { openHowItWorks(); });
-  fairBtnSmall.addEventListener("click", () => { openFairnessSheet(); });
+  // Back, Favorite, How It Works and Fairness come from the shared GameShell. The small
+  // shield beside the sound button still opens the live round history for this table.
+  if (fairBtnSmall) fairBtnSmall.addEventListener("click", () => { openFairnessSheet(); });
   // The previous rolls are the way into the full history: the pill shows the
   // last few, the sheet shows the last hundred.
   previousBtnEl.addEventListener("click", () => { openHistorySheet(); });
-  // Favorites are shared with the lobby tiles, so the star on this table survives a reload.
-  const paintFav = () => {
-    const on = readCasinoFavorites().has("auto_roulette");
-    favBtn.classList.toggle("is-active", on);
-    favBtn.setAttribute("aria-pressed", String(on));
-    favBtn.setAttribute("aria-label", on ? "Remove Auto Roulette from favorites" : "Add Auto Roulette to favorites");
-  };
-  paintFav();
-  window.addEventListener("casino:favorites-changed", paintFav);
-  favBtn.addEventListener("click", () => {
-    const favorites = readCasinoFavorites();
-    if (favorites.has("auto_roulette")) favorites.delete("auto_roulette");
-    else favorites.add("auto_roulette");
-    writeCasinoFavorites(favorites);
-  });
 
   // The last table state, so a sheet opened between polls still has the rounds
   // and the commitment it needs.
@@ -3390,7 +3436,7 @@ function renderAutoRoulette(root, m) {
   function closeModal(overlay) {
     if (!overlay) return;
     overlay.remove();
-    const opener = document.getElementById("ar-fair-btn-small") || document.getElementById("ar-fair-btn") || document.getElementById("ar-previous-btn");
+    const opener = document.getElementById("casino-fair-btn") || document.getElementById("ar-fair-btn-small") || document.getElementById("ar-previous-btn");
     if (opener) opener.focus();
   }
 

@@ -229,3 +229,153 @@ function initNotificationSounds() {
 // and the one that gets forgotten is the one nobody notices until a reader says deposits
 // stopped making a noise.
 window.playNotificationSound = playNotificationSound;
+
+/* ==========================================================================
+   Originals game sound engine
+   --------------------------------------------------------------------------
+   Short synthesised cues for game actions. No audio files: every sound is an
+   oscillator or a noise buffer with a gain envelope. The existing notification
+   sounds above are unchanged; this engine is exposed on window.HoodbitsSounds.
+
+   Settings (master enabled, volume 0..1, per-category toggles) persist in
+   localStorage under ONE key. Categories: ui, game, bigWins.
+   ========================================================================== */
+(function () {
+    const ENGINE_KEY = 'hoodbitsSoundSettings';
+    const DEFAULTS = { enabled: true, volume: 0.7, categories: { ui: true, game: true, bigWins: true } };
+    const EVENT_CATEGORY = {
+        click: 'ui', betLock: 'game', tick: 'game', win: 'game',
+        cashout: 'game', loss: 'game', bust: 'game', flip: 'game'
+    };
+
+    function loadSettings() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(ENGINE_KEY) || 'null');
+            if (raw && typeof raw === 'object') {
+                return {
+                    enabled: raw.enabled !== false,
+                    volume: Math.min(1, Math.max(0, Number(raw.volume)))
+                        || (raw.volume === 0 ? 0 : DEFAULTS.volume),
+                    categories: Object.assign({}, DEFAULTS.categories, raw.categories || {})
+                };
+            }
+        } catch {
+            // Fall back to defaults when storage is unavailable or malformed.
+        }
+        return JSON.parse(JSON.stringify(DEFAULTS));
+    }
+
+    let settings = loadSettings();
+
+    function saveSettings() {
+        try { localStorage.setItem(ENGINE_KEY, JSON.stringify(settings)); } catch { /* page-view only */ }
+    }
+
+    function context() {
+        const ctx = getAudioContext();
+        return ctx || null;
+    }
+
+    function note(ctx, frequency, startAt, duration, peak, type, slideTo) {
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.type = type || 'sine';
+        oscillator.frequency.setValueAtTime(frequency, startAt);
+        if (slideTo) oscillator.frequency.exponentialRampToValueAtTime(slideTo, startAt + duration);
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), startAt + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+        oscillator.start(startAt);
+        oscillator.stop(startAt + duration + 0.02);
+    }
+
+    function noise(ctx, startAt, duration, peak) {
+        const frames = Math.floor(ctx.sampleRate * duration);
+        const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < frames; i += 1) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / frames);
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2200, startAt);
+        filter.frequency.exponentialRampToValueAtTime(180, startAt + duration);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(peak, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        source.start(startAt);
+        source.stop(startAt + duration + 0.02);
+    }
+
+    function play(name, options) {
+        if (!settings.enabled) return false;
+        if (EVENT_CATEGORY[name] === 'bigWins') return false;
+        const category = EVENT_CATEGORY[name] || 'game';
+        const allowed = name === 'win' && Number(options && options.multiplier) >= 10
+            ? settings.categories.bigWins
+            : settings.categories[category];
+        if (!allowed) return false;
+        const ctx = context();
+        if (!ctx) return false;
+        const now = ctx.currentTime;
+        const v = settings.volume;
+        if (name === 'click') {
+            note(ctx, 1200, now, 0.03, 0.05 * v, 'triangle');
+        } else if (name === 'betLock') {
+            note(ctx, 520, now, 0.08, 0.08 * v, 'triangle');
+            note(ctx, 780, now + 0.05, 0.1, 0.07 * v, 'triangle');
+        } else if (name === 'tick') {
+            note(ctx, 900, now, 0.025, 0.04 * v, 'triangle');
+        } else if (name === 'win') {
+            const multiplier = Number(options && options.multiplier) || 2;
+            const base = [523.25, 659.25, 783.99, 1046.5];
+            const extra = multiplier >= 10 ? [1318.5, 1568] : [];
+            base.concat(extra).forEach((freq, index) => {
+                note(ctx, freq, now + index * 0.07, 0.16, 0.075 * v, 'sine');
+            });
+        } else if (name === 'cashout') {
+            note(ctx, 880, now, 0.12, 0.07 * v, 'sine');
+            note(ctx, 1318.5, now + 0.06, 0.18, 0.075 * v, 'sine');
+        } else if (name === 'loss') {
+            note(ctx, 190, now, 0.16, 0.06 * v, 'sawtooth', 120);
+        } else if (name === 'bust') {
+            noise(ctx, now, 0.35, 0.12 * v);
+        } else if (name === 'flip') {
+            note(ctx, 600, now, 0.16, 0.05 * v, 'sine', 1200);
+            note(ctx, 1500, now + 0.16, 0.05, 0.05 * v, 'triangle');
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    window.HoodbitsSounds = {
+        play,
+        getSettings() { return JSON.parse(JSON.stringify(settings)); },
+        setEnabled(on) { settings.enabled = Boolean(on); saveSettings(); },
+        setVolume(value) {
+            const v = Number(value);
+            if (!Number.isFinite(v)) return;
+            settings.volume = Math.min(1, Math.max(0, v));
+            saveSettings();
+        },
+        setCategory(category, on) {
+            if (!Object.prototype.hasOwnProperty.call(settings.categories, category)) return;
+            settings.categories[category] = Boolean(on);
+            saveSettings();
+        },
+        unlock() { context(); }
+    };
+
+    // Autoplay-safe unlock: the first pointer or key gesture creates/resumes the context.
+    ['pointerdown', 'keydown'].forEach((eventName) => {
+        window.addEventListener(eventName, () => context(), { once: true, passive: true });
+    });
+})();

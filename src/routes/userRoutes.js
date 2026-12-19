@@ -2593,7 +2593,8 @@ router.get('/casino/live-bets', async (req, res) => {
         const query = `
             SELECT cb.game, cb.bet, cb.multiplier, cb.payout, cb.win, cb.created_at,
                    cb.bet_number,
-                   u.username, u.display_name
+                   u.username, u.display_name,
+                   COALESCE((to_jsonb(u)->>'privacy_show_bets')::boolean, TRUE) AS show_bets
             FROM casino_bets cb
             JOIN users u ON u.id = cb.user_id
             WHERE 1=1 ${whereClause}
@@ -2604,7 +2605,9 @@ router.get('/casino/live-bets', async (req, res) => {
         const result = await pool.query(query, params);
         const bets = result.rows.map(row => ({
             game: row.game,
-            player: row.display_name || row.username,
+            player: row.show_bets === false && tab !== 'my-bets'
+                ? 'Hidden'
+                : (row.display_name || row.username),
             bet: Number(row.bet),
             multiplier: Number(row.multiplier),
             payout: Number(row.payout),
@@ -2941,8 +2944,30 @@ router.get('/transactions', async (req, res) => {
         const bets = `
             SELECT 'bet' AS type,
                    cb.bet_number::text AS record_id,
-                   COALESCE(cb.game, 'Casino') AS title,
-                   'Stake ' || to_char(cb.bet, 'FM999999990.00') || ' at '
+                   CASE cb.game
+                       WHEN 'rps' THEN 'Rock Paper Scissors'
+                       WHEN 'dragon_tiger' THEN 'Dragon Tiger'
+                       WHEN 'cross_road' THEN 'Cross the Road'
+                       WHEN 'coinflip' THEN 'CoinFlip'
+                       WHEN 'sic_bo' THEN 'Sic Bo'
+                       WHEN 'auto_roulette' THEN 'Auto Roulette'
+                       WHEN 'outlaw_hoodies' THEN 'Outlaw Hoodies'
+                       WHEN 'candyhood' THEN 'Candyhood'
+                       WHEN 'slots_outlaw' THEN 'Outlaw Hoodies'
+                       WHEN 'slots_candy' THEN 'Candyhood'
+                       WHEN 'blackjack' THEN 'Blackjack'
+                       WHEN 'baccarat' THEN 'Baccarat'
+                       WHEN 'plinko' THEN 'Plinko'
+                       WHEN 'limbo' THEN 'Limbo'
+                       WHEN 'keno' THEN 'Keno'
+                       WHEN 'roulette' THEN 'Roulette'
+                       WHEN 'wheel' THEN 'Wheel'
+                       WHEN 'crash' THEN 'Crash'
+                       WHEN 'dice' THEN 'Dice'
+                       WHEN 'slots' THEN 'Slots'
+                       ELSE COALESCE(cb.game, 'Casino')
+                   END AS title,
+                   'Stake $' || to_char(cb.bet, 'FM999999990.00') || ' · '
                        || to_char(COALESCE(cb.multiplier, 0), 'FM999990.00') || 'x' AS detail,
                    COALESCE(cb.payout, 0) AS amount,
                    COALESCE(cb.currency, 'USD') AS currency,

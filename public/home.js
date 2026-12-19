@@ -69,6 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initHomeCarousel();
     initHomeLiveBets();
     loadHomeGames();
+    loadHeroConfig();
 
     const retry = document.getElementById('casino-preview-retry');
     if (retry) {
@@ -79,8 +80,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+/** Fills the hero KPI strip from the public runtime config. */
+async function loadHeroConfig() {
+    try {
+        const response = await fetch('/api/v1/config', { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const config = await response.json();
+        if (!config || typeof config !== 'object') return;
+        const originals = document.getElementById('hb-hero-originals');
+        if (originals && Array.isArray(config.games)) originals.textContent = String(config.games.length);
+        const edge = document.getElementById('hb-hero-edge');
+        if (edge && config.economics && Number.isFinite(Number(config.economics.rtpBps))) {
+            const edgePct = (10000 - Number(config.economics.rtpBps)) / 100;
+            edge.textContent = `${edgePct % 1 === 0 ? edgePct.toFixed(0) : edgePct.toFixed(2)}%`;
+        }
+        const minBet = document.getElementById('hb-hero-minbet');
+        if (minBet && config.economics && Number.isFinite(Number(config.economics.minBetUsdCents))) {
+            minBet.textContent = `$${(Number(config.economics.minBetUsdCents) / 100).toFixed(2)}`;
+        }
+    } catch {
+        // The fallback numbers already in the markup stay in place.
+    }
+}
+
 /**
- * Fades each section in as it comes into view. */
+ * Fades each section in as it comes into view.
+ */
 function initRevealOnScroll() {
     const sections = document.querySelectorAll('.home-shell > section');
     if (!sections.length) return;
@@ -180,6 +205,8 @@ async function loadHomeGames() {
 
         clearSkeletons(grid);
         hideError();
+        const originalsCount = document.getElementById('hb-hero-originals');
+        if (originalsCount) originalsCount.textContent = String(data.games.length);
         renderGamePreview(grid, data.games);
     } catch (error) {
         if (error.name === 'AbortError') {
@@ -332,6 +359,24 @@ function initHomeLiveBets() {
     let activeTab = 'all-bets';
     let requestId = 0;
     let activeController = null;
+    let currentBets = [];
+
+    const openFromRow = (row) => {
+        const index = Number(row.dataset.betIndex);
+        if (!Number.isInteger(index) || !currentBets[index]) return;
+        openLiveBetReceipt(currentBets[index]);
+    };
+    body.addEventListener('click', (event) => {
+        const row = event.target.closest('tr[data-bet-index]');
+        if (row && body.contains(row)) openFromRow(row);
+    });
+    body.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('tr[data-bet-index]');
+        if (!row || !body.contains(row)) return;
+        event.preventDefault();
+        openFromRow(row);
+    });
     const load = async () => {
         const currentRequest = ++requestId;
         if (activeController) activeController.abort();
@@ -350,7 +395,10 @@ function initHomeLiveBets() {
             if (!response.ok) throw new Error(`Live bets endpoint returned ${response.status}.`);
             const data = await response.json();
             if (!data || !Array.isArray(data.bets)) throw new Error('The live bets response was not valid.');
-            if (currentRequest === requestId) renderHomeLiveBets(body, data.bets);
+            if (currentRequest === requestId) {
+                currentBets = data.bets;
+                renderHomeLiveBets(body, data.bets);
+            }
         } catch {
             if (currentRequest === requestId) {
                 renderHomeLiveBetsMessage(body, controller.signal.aborted
@@ -400,7 +448,8 @@ function renderHomeLiveBets(body, bets) {
     }
 
     const fragment = document.createDocumentFragment();
-    for (const bet of bets) {
+    for (let betIndex = 0; betIndex < bets.length; betIndex += 1) {
+        const bet = bets[betIndex];
         const multiplier = bet.multiplier == null || bet.multiplier === '' ? NaN : Number(bet.multiplier);
         // A settled bet's `win` is the truth, and its multiplier is only what it
         // paid: `multiplier > 1` painted a losing 36.63x roulette number bet
@@ -408,6 +457,9 @@ function renderHomeLiveBets(body, bets) {
         const isWin = bet.win === true;
         const paidMultiplier = Number(bet.payout) > 0 && Number.isFinite(multiplier) ? multiplier : 0;
         const row = document.createElement('tr');
+        row.dataset.betIndex = String(betIndex);
+        row.tabIndex = 0;
+        row.setAttribute('aria-label', `Open bet receipt for ${HOME_GAME_LABELS[bet.game] || bet.game || 'game'}`);
         const values = [
             bet.betNumber == null ? '—' : `#${bet.betNumber}`,
             HOME_GAME_LABELS[bet.game] || bet.game || '—',
@@ -427,6 +479,52 @@ function renderHomeLiveBets(body, bets) {
         fragment.append(row);
     }
     body.replaceChildren(fragment);
+}
+
+function openLiveBetReceipt(bet) {
+    const dialog = document.getElementById('live-bet-dialog');
+    const receipt = document.getElementById('live-bet-receipt');
+    const note = document.getElementById('live-bet-receipt-note');
+    const verifyLink = document.getElementById('live-bet-verify-link');
+    if (!dialog || !receipt) return;
+
+    const multiplier = bet.multiplier == null || bet.multiplier === '' ? NaN : Number(bet.multiplier);
+    const isWin = bet.win === true;
+    const paidMultiplier = Number(bet.payout) > 0 && Number.isFinite(multiplier) ? multiplier : 0;
+    const rows = [
+        ['Bet number', bet.betNumber == null ? '—' : `#${bet.betNumber}`],
+        ['Game', HOME_GAME_LABELS[bet.game] || bet.game || '—'],
+        ['Player', bet.player || '—'],
+        ['Bet', formatHomeMoney(bet.bet)],
+        ['Multiplier', Number.isFinite(multiplier) ? `${paidMultiplier.toFixed(2)}x` : '—'],
+        ['Payout', formatHomeMoney(bet.payout)],
+        ['Result', isWin ? 'Win' : 'Loss'],
+        ['Settled', bet.createdAt ? new Date(bet.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'medium' }) : '—'],
+    ];
+    const fragment = document.createDocumentFragment();
+    for (const [label, value] of rows) {
+        const dt = document.createElement('dt');
+        dt.textContent = label;
+        const dd = document.createElement('dd');
+        dd.textContent = String(value);
+        fragment.append(dt, dd);
+    }
+    receipt.replaceChildren(fragment);
+    if (note) {
+        note.textContent = bet.betNumber == null
+            ? 'This bet has no public number, so it cannot be reopened on the fairness page.'
+            : 'Share this bet number with the player. The fairness page recomputes the round from the revealed seed.';
+    }
+    if (verifyLink) {
+        verifyLink.href = bet.betNumber == null
+            ? '/fairness'
+            : `/fairness?bet=${encodeURIComponent(bet.betNumber)}`;
+    }
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+    } else {
+        dialog.setAttribute('open', '');
+    }
 }
 
 function renderHomeLiveBetsMessage(body, message) {

@@ -719,16 +719,53 @@ body[data-page="casino"] .casino-carousel-controls { display: none; }
 .cross-road.is-win .cr-caption { color: #6ee7b7; }
 .cross-road.is-bust .cr-caption { color: #fca5a5; }
 
-/* The game heading, Fairness button and Back button share one row on a phone; the copy
-   must stop before the two controls rather than running underneath them. */
+/* The shared GameShell action row: How It Works (optional), Favorite, Fairness and Back. */
+.casino-game-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+
+.casino-fav-btn.is-active {
+    border-color: #fbbf24;
+    color: #fbbf24;
+}
+
+.casino-fav-btn.is-active .casino-fair-btn-icon { color: #fbbf24; }
+
+/* Auto Roulette uses the shared shell but keeps its own dark arena and betting footer. */
+.casino-ar-new .casino-stage {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+    overflow: visible;
+}
+
+.casino-ar-new .casino-stage::before { display: none; }
+
+.casino-ar-new .casino-game-heading h1 {
+    color: #f8fafc;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.casino-ar-new .casino-game-heading p { color: #8695a8; }
+.casino-ar-new .casino-back { color: #c7d3e2; }
+
+/* The game heading and the shell actions share one row on a phone; the copy must shrink
+   before the icon buttons rather than pushing the row wider than the screen. */
 @media (max-width: 720px) {
     body[data-page="casino"] .casino-game-page { padding-left: 12px; padding-right: 12px; }
-    .casino-game-top { align-items: flex-start; gap: 8px; flex-wrap: nowrap; }
-    .casino-game-heading { min-width: 0; max-width: calc(100% - 112px); }
-    .casino-game-heading h1 { font-size: clamp(1.45rem, 7vw, 2rem); }
-    .casino-game-heading p { font-size: 0.72rem; line-height: 1.4; }
+    .casino-game-top { align-items: center; gap: 8px; flex-wrap: nowrap; }
+    .casino-game-heading { min-width: 0; max-width: none; flex: 1 1 auto; }
+    .casino-game-heading h1 { font-size: clamp(1.45rem, 7vw, 2rem); overflow-wrap: anywhere; }
+    .casino-game-heading p { font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
     .casino-game-heading .casino-game-art { display: none; }
     .casino-fair-btn span:not(.casino-fair-btn-icon) { display: none; }
+    .casino-game-actions { gap: 6px; }
     .casino-back-text { display: none; }
 }
 
@@ -5155,3 +5192,178 @@ body.site-sidebar-expanded .site-sidebar-rail-link:nth-of-type(7) { transition-d
     /* An address with no QR beside it takes the full row rather than half of one. */
     #cashier-deposit-qr[hidden] + #cashier-deposit-address-section { grid-column: 1 / -1; }
 }
+
+/* ==========================================================================
+   Floating support launcher clearance and clock stability
+   ========================================================================== */
+
+/* Reserve space at the end of the home page so the floating support launcher
+   never sits on top of the last Live Bets rows or the footer. */
+:root {
+    --floating-clearance: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+body[data-casino-home="true"] main.casino-shell {
+    padding-bottom: calc(var(--floating-clearance, 88px) + 8px);
+}
+
+body[data-casino-home="true"] .site-footer {
+    margin-bottom: calc(var(--floating-clearance, 88px) * 0.35);
+}
+
+/* While a modal dialog is open the page behind it is inactive, so a floating
+   support bubble on top of the scrim is wrong and gets in the way. */
+body:has(dialog[open]) .helpdesk-launcher {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Tabular numerals keep the ticking clock from shifting the header each second. */
+body .topbar .topbar-clock #topbar-clock-time,
+body .topbar .topbar-clock .topbar-clock-date {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Live bet rows on the home page open the receipt inspector. */
+.casino-live-bets-table tbody tr[data-bet-index] {
+    cursor: pointer;
+}
+.casino-live-bets-table tbody tr[data-bet-index]:focus-visible {
+    outline: 2px solid var(--accent, #22c55e);
+    outline-offset: -2px;
+}
+
+/* Receipt inspector dialog on the home page. */
+.dialog.live-bet-dialog {
+    max-width: 480px;
+    width: calc(100% - 24px);
+}
+.live-bet-receipt {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 16px;
+    margin: 0 0 14px;
+}
+.live-bet-receipt dt {
+    color: var(--muted, #94a3b8);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.live-bet-receipt dd {
+    margin: 0;
+    text-align: right;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.live-bet-receipt-note {
+    margin: 0 0 16px;
+    color: var(--muted, #94a3b8);
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+/* Global footer clearance so the floating support launcher never covers the
+   final footer links on any page. */
+footer.site-footer {
+    padding-bottom: calc(var(--floating-clearance, 88px));
+}
+
+/* ==========================================================================
+   Originals catalog toolbar: search, category pills and sort
+   ========================================================================== */
+
+.lobby-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 16px;
+}
+.lobby-search {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+.lobby-search input,
+.lobby-sort select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--border, rgba(255,255,255,.12));
+    border-radius: 10px;
+    background: var(--surface-2, #111b16);
+    color: var(--ink, #f4f8f6);
+    font: inherit;
+    font-size: 0.88rem;
+}
+.lobby-sort {
+    flex: 0 0 auto;
+}
+.lobby-sort select { width: auto; }
+.lobby-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1 1 100%;
+}
+.lobby-filter-pill {
+    appearance: none;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--border, rgba(255,255,255,.12));
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted, #a4b5ac);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.lobby-filter-pill:hover { color: var(--ink, #f4f8f6); }
+.lobby-filter-pill.is-active {
+    color: #041009;
+    background: #22c55e;
+    border-color: #22c55e;
+}
+.lobby-filter-pill:focus-visible {
+    outline: 2px solid #22c55e;
+    outline-offset: 2px;
+}
+.casino-grid-empty {
+    grid-column: 1 / -1;
+    padding: 28px 12px;
+    text-align: center;
+    color: var(--muted, #a4b5ac);
+}
+
+/* History empty state: rendered outside the table so it never sits under
+   column headers or inside a scrolling wrapper. */
+.history-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 44px 24px;
+    border: 1px solid var(--border, rgba(255,255,255,.12));
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 96%, #0b0f14);
+    text-align: center;
+}
+.history-empty-title {
+    color: var(--ink, #f4f8f6);
+    font-size: 1.02rem;
+    font-weight: 750;
+}
+.history-empty-copy {
+    max-width: 42ch;
+    margin: 0;
+    color: var(--muted, #a4b5ac);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.history-empty-action { margin-top: 4px; }

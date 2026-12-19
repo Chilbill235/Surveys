@@ -2028,3 +2028,202 @@ body[data-root-home] .site-sidebar #site-sidebar-account-links:not([hidden]) { d
     font-size: 0.78rem;
     font-weight: 800;
 }
+
+/* ==========================================================================
+   Mobile account, history and tab remediation
+   ========================================================================== */
+
+@media (max-width: 560px) {
+    /* Balanced 3x2 account tab grid: Profile, Settings, History / Tools,
+       Limits, Rewards. Staff moderation keeps its own full-width row. */
+    body .account-tabs-row .account-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    body .account-tabs-row .account-tab {
+        min-height: 64px;
+    }
+    body .account-tabs-row .account-tab span {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        word-break: keep-all;
+    }
+    body .account-tabs-row .account-tabs-logout,
+    body .account-tabs-logout {
+        min-height: 40px;
+        color: #d6dde2;
+    }
+    body .account-tabs-logout svg {
+        color: #9fb3c8;
+        opacity: 1;
+    }
+    body .account-tabs-logout:hover svg {
+        color: #fecaca;
+    }
+
+    /* History filters fit in two rows of three instead of scrolling. */
+    body.account-page .history-sub-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        overflow: visible;
+        gap: 4px;
+    }
+    body.account-page .history-sub-tab {
+        flex: 1 1 auto;
+        padding: 9px 4px;
+        font-size: 0.78rem;
+        text-align: center;
+    }
+}
+
+/* History becomes a stacked card list on phones. Every field fits the
+   viewport with no horizontal scrolling and no clipped column headers. */
+@media (max-width: 760px) {
+    body.account-page .history-table-wrapper {
+        overflow: visible;
+        border: 0;
+        background: transparent;
+    }
+    body.account-page .activity-table {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+    body.account-page .activity-table thead { display: none; }
+    body.account-page .activity-table tbody {
+        display: grid;
+        gap: 10px;
+    }
+    body.account-page .activity-table tbody tr.activity-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "activity status"
+            "detail detail"
+            "amount amount"
+            "reference time";
+        gap: 8px 12px;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--surface) 96%, #0b0f14);
+    }
+    body.account-page .activity-table tbody tr.activity-row:hover { background: color-mix(in srgb, var(--surface) 96%, #0b0f14); }
+    body.account-page .activity-table tbody td {
+        display: block;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+        font-size: 0.86rem;
+    }
+    body.account-page .activity-cell-activity { grid-area: activity; min-width: 0; }
+    body.account-page .activity-cell-status { grid-area: status; justify-self: end; align-self: start; }
+    body.account-page .activity-cell-detail { grid-area: detail; min-width: 0; }
+    body.account-page .activity-cell-amount { grid-area: amount; }
+    body.account-page .activity-cell-reference { grid-area: reference; justify-self: start; min-width: 0; }
+    body.account-page .activity-cell-time { grid-area: time; justify-self: end; text-align: right; }
+    body.account-page .activity-name { white-space: normal; min-width: 0; }
+    body.account-page .activity-name > span:last-child { overflow-wrap: anywhere; }
+    body.account-page .activity-detail { overflow-wrap: anywhere; }
+    body.account-page .activity-amount { font-size: 1rem; }
+    body.account-page .tx-hash,
+    body.account-page .tx-link { overflow-wrap: anywhere; }
+
+    body.account-page .activity-table tbody tr.history-empty-row {
+        display: block;
+        padding: 28px 16px;
+        text-align: center;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--surface) 96%, #0b0f14);
+    }
+    body.account-page .history-empty-row td {
+        display: block;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: var(--muted);
+        line-height: 1.5;
+    }
+
+    /* Keep the page content clear of the floating support launcher. */
+    body.account-page main.page-shell {
+        padding-bottom: calc(var(--floating-clearance, 96px) + 16px);
+    }
+}
+
+/* ==========================================================================
+   Phone header: two rows, clock removed from the top bar
+   --------------------------------------------------------------------------
+   Row 1: hamburger + wordmark on the left, notification bell and avatar on
+   the right. Row 2: balance selector on the left, Cashier button on the right.
+   The live clock is hidden here on phones; its date/time is available from
+   the profile menu instead of crowding the row.
+   ========================================================================== */
+@media (max-width: 767px) {
+    body .topbar,
+    body[data-page="casino"] .casino-topbar,
+    body[data-root-home] .casino-topbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 10px;
+        row-gap: 8px;
+        padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+        overflow-x: clip;
+    }
+    body .topbar > .topbar-lead,
+    body[data-page="casino"] .casino-topbar > .topbar-lead {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+    body .topbar > .account-tools,
+    body[data-page="casino"] .casino-topbar > .account-tools {
+        grid-column: 2;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        min-width: 0;
+    }
+    body .topbar .topbar-clock.topbar-clock,
+    body[data-page="casino"] .casino-topbar .topbar-clock.topbar-clock {
+        display: none !important;
+    }
+    body .topbar > .topbar-wallet,
+    body[data-page="casino"] .casino-topbar > .topbar-wallet,
+    body[data-root-home] .casino-topbar > .topbar-wallet {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        min-width: 0;
+        margin-left: 0;
+        padding-top: 8px;
+        border-top: 1px solid rgb(255 255 255 / 0.08);
+    }
+    body .topbar > .topbar-wallet > .balance-cluster {
+        margin-right: auto;
+        min-width: 0;
+    }
+    body .topbar > .topbar-wallet #header-wallet-btn,
+    body[data-page="casino"] .casino-topbar .topbar-wallet .header-wallet {
+        display: inline-flex !important;
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+    body .topbar > .live-indicator {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        justify-self: center;
+        margin-top: 0;
+    }
+}

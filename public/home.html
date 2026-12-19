@@ -233,9 +233,9 @@
                         <a class="hb-hero-secondary" href="#casino-how">How it works</a>
                     </div>
                     <dl class="hb-hero-stats">
-                        <div><dt>Originals</dt><dd>18</dd></div>
-                        <div><dt>House edge</dt><dd>1%</dd></div>
-                        <div><dt>Min bet</dt><dd>$0.10</dd></div>
+                        <div><dt>Originals</dt><dd id="hb-hero-originals">18</dd></div>
+                        <div><dt>House edge</dt><dd id="hb-hero-edge">1%</dd></div>
+                        <div><dt>Min bet</dt><dd id="hb-hero-minbet">$0.10</dd></div>
                         <div><dt>Payouts</dt><dd>Instant</dd></div>
                     </dl>
                 </div>
@@ -478,6 +478,22 @@
             </p>
         </div>
     </noscript>
+
+    <!-- Live bet receipt inspector -->
+    <dialog class="dialog live-bet-dialog" id="live-bet-dialog" aria-labelledby="live-bet-dialog-title">
+        <div class="dialog-panel">
+            <div class="dialog-heading">
+                <div>
+                    <p class="eyebrow">Live bets</p>
+                    <h2 id="live-bet-dialog-title">Bet receipt</h2>
+                </div>
+                <button class="icon-button" type="button" data-close="live-bet-dialog" aria-label="Close">&times;</button>
+            </div>
+            <dl class="live-bet-receipt" id="live-bet-receipt"></dl>
+            <p class="live-bet-receipt-note" id="live-bet-receipt-note"></p>
+            <a class="button button-accent" id="live-bet-verify-link" href="/fairness">Verify on the fairness page</a>
+        </div>
+    </dialog>
 
     <!-- Contact support -->
     <dialog class="dialog dialog-contact" id="contact-dialog" aria-labelledby="contact-title">

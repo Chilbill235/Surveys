@@ -8,12 +8,14 @@ const helmet = require('helmet');
 const authRoutes = require('./routes/authRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const userRoutes = require('./routes/userRoutes');
+const v1Routes = require('./routes/v1Routes');
 const maintenanceRoutes = require('./routes/maintenanceRoutes');
 const { methodsFor, register: registerMethod } = require('./routes/methodRegistry');
 const paymentController = require('./controllers/paymentController');
 const { geoGuard } = require('./middlewares/geoGuard');
 const { reportServiceConfiguration } = require('./services/startupDiagnostics');
 const pool = require('./config/db');
+const runtimeConfig = require('./services/runtimeConfig');
 
 const app = express();
 
@@ -216,6 +218,12 @@ function sendHtml(res, fileName) {
 // Keeping one document means one header, one cashier, one set of dialogs to keep
 // correct rather than a copy per game.
 app.get(['/casino/originals', '/casino/originals/'], (req, res) => sendHtml(res, 'index.html'));
+
+// Short aliases: `/originals` and `/originals/<game>` point at the same casino shell.
+app.get(['/originals', '/originals/'], (req, res) => res.redirect(301, '/casino/originals'));
+app.get(['/originals/:game', '/originals/:game/'], (req, res) => {
+    res.redirect(301, `/casino/originals/${encodeURIComponent(req.params.game)}`);
+});
 
 // A single original game. The slug is validated client-side against the known game
 // list; an unknown slug renders the lobby rather than a dead page.
@@ -575,6 +583,20 @@ app.use(
 // an operator-only path into one an unauthenticated caller could enumerate and probe.
 app.use(maintenanceRoutes);
 
+// Public runtime configuration: game economics, assets and networks, limits and
+// feature flags. Conditional requests are answered with 304 from the ETag.
+app.get(['/api/v1/config', '/api/v1/config/'], (req, res) => {
+    const payload = runtimeConfig.getPublicConfig();
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.set('ETag', payload.etag);
+    if (req.headers['if-none-match'] === payload.etag) return res.status(304).end();
+    res.type('application/json; charset=utf-8').send(payload.body);
+});
+
+// Versioned API surface. Mounted before the legacy routers so /api/v1 never falls through
+// to the 404 handler at the end of the stack.
+app.use('/api/v1', v1Routes);
+
 // Public casino live bets API (no auth required)
 app.get('/api/casino/live-bets', async (req, res) => {
     try {
@@ -609,7 +631,8 @@ app.get('/api/casino/live-bets', async (req, res) => {
         const query = `
             SELECT cb.game, cb.bet, cb.multiplier, cb.payout, cb.win, cb.created_at,
                    cb.bet_number,
-                   u.username, u.display_name
+                   u.username, u.display_name,
+                   COALESCE((to_jsonb(u)->>'privacy_show_bets')::boolean, TRUE) AS show_bets
             FROM casino_bets cb
             JOIN users u ON u.id = cb.user_id
             WHERE 1=1 ${whereClause}
@@ -620,7 +643,7 @@ app.get('/api/casino/live-bets', async (req, res) => {
         const result = await pool.query(query, params);
         const bets = result.rows.map(row => ({
             game: row.game,
-            player: row.display_name || row.username,
+            player: row.show_bets === false ? 'Hidden' : (row.display_name || row.username),
             bet: Number(row.bet),
             multiplier: Number(row.multiplier),
             payout: Number(row.payout),
@@ -821,6 +844,30 @@ app.use((error, req, res, next) => {
 
 // Public casino routes that live in this file rather than a router still need registry
 // entries, or a wrong verb answers 404 instead of the 405 every other API path returns.
+registerMethod(/^\/api\/v1\/config\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/auth\/session\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/wallet\/balances\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/wallet\/deposit-address\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/wallet\/withdraw\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/wallet\/tip\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/wallet\/redeem\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/wallet\/transactions\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/fairness\/seed\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/fairness\/client-seed\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/fairness\/rotate\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/fairness\/verify\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/games\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/games\/[^/]+\/bet\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/games\/[^/]+\/step\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/games\/[^/]+\/cashout\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/games\/[^/]+\/active\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/bets\/live\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/bets\/mine\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/bets\/[^/]+\/verify\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/notifications\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/notifications\/read-all\/?$/, ['POST']);
+registerMethod(/^\/api\/v1\/favorites\/?$/, ['GET']);
+registerMethod(/^\/api\/v1\/favorites\/[^/]+\/?$/, ['POST', 'DELETE']);
 registerMethod(/^\/api\/casino\/live-bets\/?$/, ['GET']);
 registerMethod(/^\/api\/casino\/games\/?$/, ['GET']);
 registerMethod(/^\/api\/leaderboard\/?$/, ['GET']);
